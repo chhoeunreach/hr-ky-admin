@@ -61,6 +61,8 @@ class TelegramNotificationRuleController extends Controller
         $channelsById = $channels->keyBy('id');
         $eventOptions = TelegramGroup::eventOptions();
         $categorizedEvents = TelegramGroup::categorizedEventOptions();
+        $departments = Schema::hasTable('departments') ? Department::orderBy('dept_name')->get() : collect();
+        $departmentsById = $departments->keyBy('id');
 
         $totalRules = TelegramNotificationRule::count();
         $activeRules = TelegramNotificationRule::where('is_active', true)->count();
@@ -73,6 +75,8 @@ class TelegramNotificationRuleController extends Controller
             'channelsById',
             'eventOptions',
             'categorizedEvents',
+            'departments',
+            'departmentsById',
             'totalRules',
             'activeRules',
             'totalChannels'
@@ -98,7 +102,7 @@ class TelegramNotificationRuleController extends Controller
         ));
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request)
     {
         $this->authorize('create_telegram_group');
 
@@ -122,6 +126,8 @@ class TelegramNotificationRuleController extends Controller
             'branch_scope' => ['required', 'in:all,specific'],
             'branch_ids' => ['nullable', 'array'],
             'branch_ids.*' => ['integer'],
+            'department_ids' => ['nullable', 'array'],
+            'department_ids.*' => ['integer'],
             'channel_ids' => ['required', 'array', 'min:1'],
             'channel_ids.*' => ['integer'],
             'send_location' => ['nullable', 'boolean'],
@@ -133,12 +139,34 @@ class TelegramNotificationRuleController extends Controller
 
         $validated['event_keys'] = $eventKeys;
         $validated['event_key'] = $primaryEventKey;
+        $validated['branch_ids'] = ($request->input('branch_scope') === 'specific' && !empty($request->input('branch_ids')))
+            ? array_values(array_map('intval', array_filter($request->input('branch_ids'))))
+            : null;
+        $validated['department_ids'] = !empty($request->input('department_ids'))
+            ? array_values(array_map('intval', array_filter($request->input('department_ids'))))
+            : null;
         $validated['send_location'] = $request->boolean('send_location', true);
         $validated['send_selfie'] = $request->boolean('send_selfie', true);
         $validated['is_silent'] = $request->boolean('is_silent', false);
         $validated['is_active'] = $request->boolean('is_active', true);
 
-        TelegramNotificationRule::create($validated);
+        $rule = TelegramNotificationRule::create($validated);
+
+        if ($request->input('telegram_rule_modal') === '1' || $request->header('X-Telegram-Rule-Modal') === '1') {
+            session()->flash('success', 'វិធានការបញ្ជូនសារថ្មីត្រូវបានបង្កើតដោយជោគជ័យ (Notification Rule created successfully).');
+            return view('admin.telegramRule.common.modal-saved', [
+                'message' => 'វិធានការបញ្ជូនសារថ្មីត្រូវបានបង្កើតដោយជោគជ័យ (Notification Rule created successfully).',
+                'rule' => $rule,
+            ]);
+        }
+
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json([
+                'status' => true,
+                'message' => 'វិធានការបញ្ជូនសារថ្មីត្រូវបានបង្កើតដោយជោគជ័យ (Notification Rule created successfully).',
+                'rule' => $rule,
+            ]);
+        }
 
         return redirect()
             ->route('admin.telegram-rules.index')
@@ -166,7 +194,7 @@ class TelegramNotificationRuleController extends Controller
         ));
     }
 
-    public function update(Request $request, int $id): View|RedirectResponse
+    public function update(Request $request, int $id)
     {
         $this->authorize('edit_telegram_group');
 
@@ -192,6 +220,8 @@ class TelegramNotificationRuleController extends Controller
             'branch_scope' => ['required', 'in:all,specific'],
             'branch_ids' => ['nullable', 'array'],
             'branch_ids.*' => ['integer'],
+            'department_ids' => ['nullable', 'array'],
+            'department_ids.*' => ['integer'],
             'channel_ids' => ['required', 'array', 'min:1'],
             'channel_ids.*' => ['integer'],
             'send_location' => ['nullable', 'boolean'],
@@ -203,6 +233,12 @@ class TelegramNotificationRuleController extends Controller
 
         $validated['event_keys'] = $eventKeys;
         $validated['event_key'] = $primaryEventKey;
+        $validated['branch_ids'] = ($request->input('branch_scope') === 'specific' && !empty($request->input('branch_ids')))
+            ? array_values(array_map('intval', array_filter($request->input('branch_ids'))))
+            : null;
+        $validated['department_ids'] = !empty($request->input('department_ids'))
+            ? array_values(array_map('intval', array_filter($request->input('department_ids'))))
+            : null;
         $validated['send_location'] = $request->boolean('send_location', true);
         $validated['send_selfie'] = $request->boolean('send_selfie', true);
         $validated['is_silent'] = $request->boolean('is_silent', false);
@@ -211,7 +247,16 @@ class TelegramNotificationRuleController extends Controller
         $rule->update($validated);
 
         if ($request->input('telegram_rule_modal') === '1' || $request->header('X-Telegram-Rule-Modal') === '1') {
+            session()->flash('success', 'វិធានការបញ្ជូនសារត្រូវបានកែប្រែដោយជោគជ័យ (Notification Rule updated successfully).');
             return view('admin.telegramRule.common.modal-saved', [
+                'message' => 'វិធានការបញ្ជូនសារត្រូវបានកែប្រែដោយជោគជ័យ (Notification Rule updated successfully).',
+                'rule' => $rule,
+            ]);
+        }
+
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json([
+                'status' => true,
                 'message' => 'វិធានការបញ្ជូនសារត្រូវបានកែប្រែដោយជោគជ័យ (Notification Rule updated successfully).',
                 'rule' => $rule,
             ]);
@@ -227,10 +272,13 @@ class TelegramNotificationRuleController extends Controller
         $this->authorize('delete_telegram_group');
 
         try {
-            $rule = TelegramNotificationRule::findOrFail($id);
+            $rule = TelegramNotificationRule::find($id);
+            if (! $rule) {
+                throw new Exception(__('index.telegram_rule_not_found') ?: 'Notification rule not found.', 404);
+            }
             $rule->delete();
 
-            $message = 'វិធានការបញ្ជូនសារត្រូវបានលុបចេញ (Notification Rule deleted successfully).';
+            $message = __('index.telegram_rule_deleted') ?: 'វិធានការបញ្ជូនសារត្រូវបានលុបចេញ (Notification Rule deleted successfully).';
 
             if (request()->ajax() || request()->wantsJson()) {
                 return response()->json([
@@ -307,7 +355,7 @@ class TelegramNotificationRuleController extends Controller
             ->with('info', 'វិធានការទាំងអស់ត្រូវបានបង្កើតរួចរាល់ហើយ គ្មានទិន្នន័យថ្មីដែលត្រូវបង្កើតបន្ថែមទេ។ (All rules are already up to date).');
     }
 
-    public function testRule(int $id, TelegramService $telegramService): RedirectResponse
+    public function testRule(int $id, TelegramService $telegramService)
     {
         $this->authorize('test_telegram_group');
 

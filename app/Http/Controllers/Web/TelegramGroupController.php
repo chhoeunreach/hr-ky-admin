@@ -44,12 +44,25 @@ class TelegramGroupController extends Controller
             $totalChannels = TelegramGroup::count();
             $totalRules = Schema::hasTable('telegram_notification_rules') ? TelegramNotificationRule::count() : 0;
 
+            // Map active notification rules count for each channel
+            $rulesCountByChannel = [];
+            if (Schema::hasTable('telegram_notification_rules')) {
+                $allRules = TelegramNotificationRule::all(['id', 'name', 'channel_ids', 'is_active']);
+                foreach ($allRules as $rule) {
+                    $chIds = (array) ($rule->channel_ids ?? []);
+                    foreach ($chIds as $chId) {
+                        $rulesCountByChannel[$chId] = ($rulesCountByChannel[$chId] ?? 0) + 1;
+                    }
+                }
+            }
+
             return view($this->view . 'index', compact(
                 'telegramGroups',
                 'filterParameters',
                 'actionOptions',
                 'totalChannels',
-                'totalRules'
+                'totalRules',
+                'rulesCountByChannel'
             ));
         } catch (Exception $exception) {
             return redirect()->back()->with('danger', $exception->getMessage());
@@ -76,17 +89,18 @@ class TelegramGroupController extends Controller
 
         try {
             DB::beginTransaction();
-            $this->telegramGroupRepo->store($this->prepareTelegramGroupData($request->validated()));
+            $record = $this->telegramGroupRepo->store($this->prepareTelegramGroupData($request->validated()));
             DB::commit();
 
             if ($request->input('telegram_group_modal') === '1') {
-                session()->flash('success', 'Telegram group created successfully.');
-                return view($this->view . 'common.modal-saved', ['message' => 'Telegram group created successfully.']);
+                $msg = __('index.telegram_group_created');
+                session()->flash('success', $msg);
+                return view($this->view . 'common.modal-saved', ['message' => $msg, 'id' => $record->id ?? null]);
             }
 
             return redirect()
                 ->route('admin.telegram-groups.index')
-                ->with('success', 'Telegram group created successfully.');
+                ->with('success', __('index.telegram_group_created'));
         } catch (Exception $exception) {
             DB::rollBack();
 
@@ -132,13 +146,14 @@ class TelegramGroupController extends Controller
             DB::commit();
 
             if ($request->input('telegram_group_modal') === '1') {
-                session()->flash('success', 'Telegram group updated successfully.');
-                return view('admin.telegramGroup.common.modal-saved', ['message' => 'Telegram group updated successfully.']);
+                $msg = __('index.telegram_group_updated');
+                session()->flash('success', $msg);
+                return view('admin.telegramGroup.common.modal-saved', ['message' => $msg, 'id' => $telegramGroup->id]);
             }
 
             return redirect()
                 ->route('admin.telegram-groups.index')
-                ->with('success', 'Telegram group updated successfully.');
+                ->with('success', __('index.telegram_group_updated'));
         } catch (Exception $exception) {
             DB::rollBack();
 
@@ -355,7 +370,7 @@ class TelegramGroupController extends Controller
         try {
             $telegramGroup = $this->telegramGroupRepo->find($id);
             if (! $telegramGroup) {
-                throw new Exception('Telegram group not found.', 404);
+                throw new Exception(__('index.telegram_group_not_found') ?: 'Telegram channel/group not found.', 404);
             }
 
             DB::beginTransaction();
@@ -374,14 +389,16 @@ class TelegramGroupController extends Controller
 
             DB::commit();
 
+            $message = __('index.telegram_group_deleted') ?: 'Telegram group deleted successfully.';
+
             if (request()->ajax() || request()->wantsJson()) {
                 return response()->json([
                     'status' => true,
-                    'message' => 'Telegram group deleted successfully.',
+                    'message' => $message,
                 ]);
             }
 
-            return redirect()->back()->with('success', 'Telegram group deleted successfully.');
+            return redirect()->back()->with('success', $message);
         } catch (Exception $exception) {
             DB::rollBack();
 
