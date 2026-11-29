@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Helpers\AppHelper;
 use App\Http\Controllers\Controller;
+use App\Models\Branch;
 use App\Models\Delivery;
 use Carbon\Carbon;
 use Exception;
@@ -25,7 +26,11 @@ class DeliveryApiController extends Controller
     {
         try {
             $user = $request->user();
-            $delivery = Delivery::with(['user:id,name,phone,avatar', 'branch:id,name'])
+            $delivery = Delivery::with([
+                'user:id,name,phone,avatar',
+                'branch:id,name',
+                'destinationBranch:id,name,address,phone,branch_location_latitude,branch_location_longitude',
+            ])
                 ->where('user_id', $user->id)
                 ->whereIn('status', [Delivery::STATUS_PENDING, Delivery::STATUS_IN_TRANSIT, Delivery::STATUS_ARRIVED])
                 ->latest()
@@ -49,7 +54,11 @@ class DeliveryApiController extends Controller
     {
         try {
             $user = $request->user();
-            $query = Delivery::with(['user:id,name,phone,avatar', 'branch:id,name'])
+            $query = Delivery::with([
+                'user:id,name,phone,avatar',
+                'branch:id,name',
+                'destinationBranch:id,name',
+            ])
                 ->where('user_id', $user->id);
 
             $status = $request->get('status', 'all');
@@ -89,12 +98,27 @@ class DeliveryApiController extends Controller
     {
         try {
             $branches = Branch::withoutGlobalScope('branch')
-                ->select('id', 'name', 'address', 'branch_location_latitude', 'branch_location_longitude')
+                ->where('is_active', 1)
+                ->select('id', 'name', 'address', 'phone', 'branch_location_latitude', 'branch_location_longitude')
                 ->orderBy('name')
-                ->get();
+                ->get()
+                ->map(function ($b) {
+                    return [
+                        'id' => (int) $b->id,
+                        'name' => $b->name,
+                        'address' => $b->address ?? '',
+                        'phone' => $b->phone ?? '',
+                        'latitude' => $b->branch_location_latitude !== null ? (float) $b->branch_location_latitude : null,
+                        'longitude' => $b->branch_location_longitude !== null ? (float) $b->branch_location_longitude : null,
+                        'branch_location_latitude' => $b->branch_location_latitude !== null ? (float) $b->branch_location_latitude : null,
+                        'branch_location_longitude' => $b->branch_location_longitude !== null ? (float) $b->branch_location_longitude : null,
+                    ];
+                });
 
             return response()->json([
                 'status' => true,
+                'message' => 'Branches retrieved successfully',
+                'status_code' => 200,
                 'data' => $branches,
             ]);
         } catch (Exception $e) {
@@ -239,7 +263,11 @@ class DeliveryApiController extends Controller
                 'notes' => $validated['notes'] ?? null,
             ]);
 
-            $delivery->load(['user:id,name,phone,avatar', 'branch:id,name', 'destinationBranch:id,name']);
+            $delivery->load([
+                'user:id,name,phone,avatar',
+                'branch:id,name',
+                'destinationBranch:id,name,address,phone,branch_location_latitude,branch_location_longitude',
+            ]);
 
             // Initialize cache
             Cache::put("delivery_loc_{$delivery->id}", [
@@ -399,6 +427,70 @@ class DeliveryApiController extends Controller
             return response()->json([
                 'status' => true,
                 'message' => 'ទំនិញត្រូវបានប្រគល់ដោយជោគជ័យ (Delivered successfully)',
+                'status_code' => 200,
+                'data' => $delivery,
+            ]);
+        } catch (Exception $e) {
+            return AppHelper::sendErrorResponse($e->getMessage(), 500);
+        }
+    }
+
+    /**
+     * Mark delivery as arrived at destination branch
+     */
+    public function arrive(Request $request, $id): JsonResponse
+    {
+        try {
+            $user = $request->user();
+            $delivery = Delivery::where('id', $id)
+                ->where('user_id', $user->id)
+                ->firstOrFail();
+
+            if (!$delivery->is_active) {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'ការដឹកជញ្ជូននេះមិនស្ថិតក្នុងស្ថានភាពសកម្មឡើយ (Delivery is not active)',
+                    'status_code' => 400,
+                ], 400);
+            }
+
+            $validated = $request->validate([
+                'latitude' => ['nullable', 'numeric'],
+                'longitude' => ['nullable', 'numeric'],
+                'notes' => ['nullable', 'string'],
+            ]);
+
+            $now = Carbon::now();
+            $updateData = [
+                'status' => Delivery::STATUS_ARRIVED,
+            ];
+
+            if (isset($validated['latitude']) && isset($validated['longitude'])) {
+                $updateData['current_latitude'] = (float) $validated['latitude'];
+                $updateData['current_longitude'] = (float) $validated['longitude'];
+                $updateData['last_ping_at'] = $now;
+            }
+
+            if (!empty($validated['notes'])) {
+                $updateData['notes'] = $validated['notes'];
+            }
+
+            $delivery->update($updateData);
+
+            Cache::put("delivery_loc_{$delivery->id}", [
+                'lat' => $delivery->current_latitude,
+                'lng' => $delivery->current_longitude,
+                'heading' => $delivery->heading,
+                'speed' => 0.0,
+                'status' => Delivery::STATUS_ARRIVED,
+                'updated_at' => $now->toIso8601String(),
+            ], 86400);
+
+            $delivery->load(['user:id,name,phone,avatar', 'branch:id,name', 'destinationBranch:id,name']);
+
+            return response()->json([
+                'status' => true,
+                'message' => 'បានមកដល់សាខាគោលដៅដោយជោគជ័យ (Arrived at destination branch)',
                 'status_code' => 200,
                 'data' => $delivery,
             ]);

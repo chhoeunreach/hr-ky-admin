@@ -79,6 +79,7 @@ class Delivery extends Model
         'driver_selfie_url',
         'completion_selfie_url',
         'product_photo_urls',
+        'destination_branch_name',
     ];
 
     public function user()
@@ -94,6 +95,11 @@ class Delivery extends Model
     public function destinationBranch()
     {
         return $this->belongsTo(Branch::class, 'destination_branch_id');
+    }
+
+    public function getDestinationBranchNameAttribute(): ?string
+    {
+        return $this->destinationBranch?->name;
     }
 
     public function getTrackingUrlAttribute(): string
