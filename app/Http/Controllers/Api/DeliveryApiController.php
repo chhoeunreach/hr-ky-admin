@@ -6,6 +6,7 @@ use App\Helpers\AppHelper;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Delivery;
+use App\Services\Telegram\TelegramNotificationHub;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Http\JsonResponse;
@@ -279,6 +280,8 @@ class DeliveryApiController extends Controller
                 'updated_at' => Carbon::now()->toIso8601String(),
             ], 86400);
 
+            TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'started');
+
             return response()->json([
                 'status' => true,
                 'message' => 'ការដឹកជញ្ជូនត្រូវបានចាប់ផ្តើមដោយជោគជ័យ (Delivery started successfully)',
@@ -422,6 +425,8 @@ class DeliveryApiController extends Controller
                 'updated_at' => $now->toIso8601String(),
             ], 86400);
 
+            TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'completed');
+
             $delivery->load(['user:id,name,phone,avatar', 'branch:id,name']);
 
             return response()->json([
@@ -503,6 +508,8 @@ class DeliveryApiController extends Controller
                 'updated_at' => $now->toIso8601String(),
             ], 86400);
 
+            TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'arrived');
+
             $delivery->load(['user:id,name,phone,avatar', 'branch:id,name', 'destinationBranch:id,name']);
 
             return response()->json([
@@ -564,6 +571,8 @@ class DeliveryApiController extends Controller
             if (!empty($updateData)) {
                 $delivery->update($updateData);
             }
+
+            TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'handed_over');
 
             $delivery->load(['user:id,name,phone,avatar', 'branch:id,name', 'destinationBranch:id,name']);
 
@@ -629,6 +638,8 @@ class DeliveryApiController extends Controller
                 'updated_at' => $now->toIso8601String(),
             ], 86400);
 
+            TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'departed');
+
             $delivery->load(['user:id,name,phone,avatar', 'branch:id,name', 'destinationBranch:id,name']);
 
             return response()->json([
@@ -660,6 +671,8 @@ class DeliveryApiController extends Controller
             ]);
 
             Cache::forget("delivery_loc_{$delivery->id}");
+
+            TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'cancelled');
 
             return response()->json([
                 'status' => true,

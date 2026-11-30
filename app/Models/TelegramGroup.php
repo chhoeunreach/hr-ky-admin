@@ -27,6 +27,7 @@ class TelegramGroup extends Model
     public const ACTION_TRAINING = 'training';
     public const ACTION_SELL_OUT = 'sell_out';
     public const ACTION_BRANCH_ROUTE = 'branch_route';
+    public const ACTION_DELIVERY = 'delivery';
     public const ACTION_SYSTEM = 'system';
 
     // Attendance Events
@@ -39,6 +40,10 @@ class TelegramGroup extends Model
     public const EVENT_BRANCH_ROUTE_SUBMITTED = 'branch_route_submitted';
     public const EVENT_BRANCH_ROUTE_COMPLETED = 'branch_route_completed';
     public const EVENT_BRANCH_ROUTE_CANCELLED = 'branch_route_cancelled';
+
+    // Delivery events, separated by the two delivery modes.
+    public const EVENT_DELIVERY_BRANCH = 'delivery_branch';
+    public const EVENT_DELIVERY_CUSTOMER = 'delivery_customer';
 
     // Leave & Time Leave Events
     public const EVENT_LEAVE_REQUEST = 'leave_request';
@@ -139,6 +144,7 @@ class TelegramGroup extends Model
             self::ACTION_TRAINING => 'Training (ការបណ្តុះបណ្តាល)',
             self::ACTION_SELL_OUT => 'Sell Out (របាយការណ៍លក់)',
             self::ACTION_BRANCH_ROUTE => 'Branch Route (ការងារចេញក្រៅ)',
+            self::ACTION_DELIVERY => 'Delivery (ការដឹកជញ្ជូន)',
             self::ACTION_SYSTEM => 'System Alerts (ប្រព័ន្ធ/សុវត្ថិភាព)',
         ];
     }
@@ -228,6 +234,15 @@ class TelegramGroup extends Model
                     self::EVENT_BRANCH_ROUTE_SUBMITTED => 'Branch Route Started (ចាប់ផ្តើមចេញដំណើរ)',
                     self::EVENT_BRANCH_ROUTE_COMPLETED => 'Branch Route Completed (បញ្ចប់បេសកកម្ម)',
                     self::EVENT_BRANCH_ROUTE_CANCELLED => 'Branch Route Cancelled (បោះបង់បេសកកម្ម)',
+                ],
+            ],
+            'delivery' => [
+                'action_key' => self::ACTION_DELIVERY,
+                'label' => 'ការដឹកជញ្ជូន (Delivery)',
+                'icon' => 'truck',
+                'events' => [
+                    self::EVENT_DELIVERY_BRANCH => 'Branch Delivery (ដឹកតាមសាខា)',
+                    self::EVENT_DELIVERY_CUSTOMER => 'Customer Delivery (ដឹកអតិថិជន)',
                 ],
             ],
             'growth' => [
@@ -323,6 +338,9 @@ class TelegramGroup extends Model
             self::EVENT_BRANCH_ROUTE_SUBMITTED,
             self::EVENT_BRANCH_ROUTE_COMPLETED,
             self::EVENT_BRANCH_ROUTE_CANCELLED => self::ACTION_BRANCH_ROUTE,
+
+            self::EVENT_DELIVERY_BRANCH,
+            self::EVENT_DELIVERY_CUSTOMER => self::ACTION_DELIVERY,
 
             self::EVENT_SYSTEM_ALERT => self::ACTION_SYSTEM,
 

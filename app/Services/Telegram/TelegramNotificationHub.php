@@ -4,6 +4,7 @@ namespace App\Services\Telegram;
 
 use App\Jobs\SendTelegramEventNotification;
 use App\Models\AdvanceSalary;
+use App\Models\Delivery;
 use App\Models\Complaint;
 use App\Models\LeaveRequestMaster;
 use App\Models\PayrollQueueTicket;
@@ -547,6 +548,65 @@ class TelegramNotificationHub
             $message,
             $branch?->name
         );
+    }
+
+    /** Queue a Telegram update for either branch or customer delivery. */
+    public static function notifyDeliveryUpdate(Delivery $delivery, string $status): void
+    {
+        try {
+            $delivery->loadMissing(['user.branch', 'branch', 'destinationBranch']);
+            $isBranchDelivery = $delivery->delivery_type === Delivery::TYPE_BRANCH;
+            $eventKey = $isBranchDelivery
+                ? TelegramGroup::EVENT_DELIVERY_BRANCH
+                : TelegramGroup::EVENT_DELIVERY_CUSTOMER;
+
+            $employee = self::escape($delivery->user?->name ?? 'N/A');
+            $origin = self::escape($delivery->branch?->name
+                ?? $delivery->origin_address
+                ?? 'N/A');
+            $destination = self::escape($isBranchDelivery
+                ? ($delivery->destinationBranch?->name ?? 'N/A')
+                : ($delivery->customer_name ?: 'អតិថិជនទូទៅ'));
+            $statusLabel = match ($status) {
+                'started' => 'ចាប់ផ្តើមដឹក',
+                'arrived' => 'មកដល់គោលដៅ',
+                'handed_over' => 'ប្រគល់អីវ៉ាន់រួច',
+                'departed' => 'ចាកចេញពីសាខា',
+                'completed' => 'បញ្ចប់ការដឹក',
+                'cancelled' => 'បោះបង់ការដឹក',
+                default => $status,
+            };
+            $statusText = self::escape($statusLabel);
+            $trackingCode = self::escape($delivery->tracking_code ?? '');
+            $typeLabel = $isBranchDelivery ? 'ដឹកតាមសាខា' : 'ដឹកអតិថិជន';
+            $now = Carbon::now()->format('d/m/Y H:i');
+
+            $message = "🚚 <b>បច្ចុប្បន្នភាពការដឹកជញ្ជូន</b>\n"
+                . "━━━━━━━━━━━━━━━━━━━\n"
+                . "📦 <b>ប្រភេទ:</b> {$typeLabel}\n"
+                . "👤 <b>អ្នកដឹក:</b> {$employee}\n"
+                . "🏢 <b>ចេញពី:</b> {$origin}\n"
+                . "📍 <b>គោលដៅ:</b> {$destination}\n"
+                . "🔖 <b>លេខដឹក:</b> {$trackingCode}\n"
+                . "📊 <b>សកម្មភាព:</b> {$statusText}\n"
+                . "⏰ <b>ម៉ោង:</b> {$now}";
+
+            // Starting and final updates go to the origin group; intermediate
+            // updates go to the destination branch (or origin for customers).
+            $branchName = in_array($status, ['started', 'completed', 'cancelled'], true)
+                ? ($delivery->branch?->name ?? $delivery->origin_address)
+                : ($delivery->destinationBranch?->name
+                    ?? $delivery->branch?->name
+                    ?? $delivery->origin_address);
+
+            self::dispatch($eventKey, $message, $branchName);
+        } catch (\Throwable $e) {
+            Log::error('Failed to build delivery Telegram notification', [
+                'delivery_id' => $delivery->id,
+                'status' => $status,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**
