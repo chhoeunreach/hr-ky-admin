@@ -451,7 +451,7 @@ Route::group([
         /** office_time route */
         Route::resource('office-times', OfficeTimeController::class);
         Route::get('office-times/toggle-status/{id}', [OfficeTimeController::class, 'toggleStatus'])->name('office-times.toggle-status');
-        Route::get('office-times/delete/{id}', [OfficeTimeController::class, 'delete'])->name('office-times.delete');
+        Route::get('office-times/delete/{id}', [OfficeTimeController::class, 'confirmDelete'])->name('office-times.delete');
 
         /** branch_router route */
         Route::resource('routers', RouterController::class);

@@ -687,7 +687,8 @@ class UserRepository
 
     public function checkOfficeTime($officeTimeId)
     {
-        return User::where('office_time_id',$officeTimeId)->where('status','=','verified')->count();
+        return User::withoutGlobalScope('branch')
+            ->whereIn('office_time_id', (array) $officeTimeId)->where('status', 'verified')->count();
     }
 
 

@@ -7,7 +7,6 @@ use App\Models\OfficeTime;
 use App\Rules\NightShiftValidation;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\RequiredIf;
 use Illuminate\Validation\Rules\Enum;
 
 class OfficeTimeRequest extends FormRequest
@@ -25,9 +24,15 @@ class OfficeTimeRequest extends FormRequest
     public function prepareForValidation()
     {
 
-        if (!auth('admin')->check() && auth()->check()) {
+        if (!$this->usesBranchSelection() && !auth('admin')->check() && auth()->user()?->branch_id
+            && ($this->isMethod('POST') || !$this->has('branch_id'))) {
             $this->merge(['branch_id' => auth()->user()->branch_id]);
         }
+    }
+
+    private function usesBranchSelection(): bool
+    {
+        return !$this->isMethod('POST') && $this->hasAny(['branch_ids', 'schedule_version']);
     }
 
     /**
@@ -51,13 +56,19 @@ class OfficeTimeRequest extends FormRequest
             'checkin_after' => ['nullable','required_if:is_late_check_in,1'],
             'is_late_check_out' => ['nullable','required_if:shift_type,'.ShiftTypeEnum::night->value],
             'checkout_after' => ['nullable','required_if:is_late_check_out,1'],
-            'branch_id' => 'required|exists:branches,id',
+            ...($this->usesBranchSelection() ? [
+                'branch_id' => 'prohibited',
+                'branch_ids' => 'required|array',
+                'branch_ids.*' => 'required|integer|distinct|min:1',
+                'schedule_version' => 'required|string|size:64',
+            ] : ['branch_id' => 'required|integer|exists:branches,id']),
         ];
 
     }
     public function messages()
     {
         return [
+            'branch_ids.required' => __('index.office_time_invalid_branches'),
             'opening_time.required' => 'The opening time is required.',
             'opening_time.date_format' => 'The opening time must be in the format HH:MM.',
             'closing_time.required' => 'The closing time is required.',

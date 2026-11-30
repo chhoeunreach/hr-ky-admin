@@ -12,6 +12,9 @@ use App\Repositories\OfficeTimeRepository;
 use App\Repositories\UserRepository;
 use App\Requests\OfficeTime\OfficeTimeRequest;
 use App\Traits\CustomAuthorizesRequests;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -29,6 +32,7 @@ class OfficeTimeController extends Controller
         $this->authorize('list_office_time');
         try {
             $filterParameters = [
+                'company_id' => AppHelper::getAuthUserCompanyId(),
                 'branch_id' => $request->branch_id ?? null,
                 'shift_type' => $request->shift_type ?? null,
                 'category' => $request->category ?? null,
@@ -40,7 +44,7 @@ class OfficeTimeController extends Controller
             $shifts = ShiftTypeEnum::cases();
             $category = OfficeTime::CATEGORY;
 
-            $with=[];
+            $with = ['branch:id,name'];
             $officeTimes = $this->officeTimeRepo->getAllCompanyOfficeTime($filterParameters,$with);
             $with = ['branches:id,name'];
             $select = ['id', 'name'];
@@ -138,13 +142,15 @@ class OfficeTimeController extends Controller
     {
         $this->authorize('edit_office_time');
         try{
-            $officeTime = $this->officeTimeRepo->findCompanyOfficeTimeById($id);
+            $branches = $this->officeTimeBranches();
+            $schedules = $this->branchSchedules($branches);
+            $officeTime = $this->findSchedule($schedules, $id);
             $shifts = ShiftTypeEnum::cases();
             $category = OfficeTime::CATEGORY;
-            $companyId = AppHelper::getAuthUserCompanyId();
-            $selectBranch = ['id','name'];
-            $branch = $this->branchRepository->getLoggedInUserCompanyBranches($companyId,$selectBranch);
-            return view($this->view.'edit', compact('officeTime','shifts','category','branch'));
+            $branch = $officeTime->branch_id ? $this->matchingBranches($branches, $schedules, $officeTime) : $branches;
+            $scheduleVersion = $this->scheduleVersion($officeTime);
+
+            return view($this->view.'edit', compact('officeTime','shifts','category','branch','scheduleVersion'));
         }catch(\Exception $exception){
             return redirect()->back()->with('danger', $exception->getMessage());
         }
@@ -156,24 +162,6 @@ class OfficeTimeController extends Controller
         $this->authorize('edit_office_time');
         try{
             $validatedData = $request->validated();
-
-            $officeTime = $this->officeTimeRepo->findCompanyOfficeTimeById($id);
-            if(!$officeTime){
-                throw new \Exception(__('message.office_time_not_found'),404);
-            }
-
-            if(strtotime($validatedData['opening_time']) != strtotime($officeTime->opening_time) || strtotime($validatedData['closing_time']) != strtotime( $officeTime->closing_time)){
-                $officeTimeCheck = $this->officeTimeRepo->validateTime($validatedData['opening_time'],$validatedData['closing_time']);
-                if($officeTimeCheck){
-                    return redirect()->back()
-                        ->with('danger',
-                            __('message.office_time_already_exists', [
-                                'opening_time' => date('h:i A', strtotime($validatedData['opening_time'])),
-                                'closing_time' => date('h:i A', strtotime($validatedData['closing_time']))
-                            ])
-                        );
-                }
-            }
 
             $validatedData['is_early_check_in'] = $validatedData['is_early_check_in'] ?? 0;
             $validatedData['is_early_check_out'] = $validatedData['is_early_check_out'] ?? 0;
@@ -190,9 +178,53 @@ class OfficeTimeController extends Controller
 
                 $message = __('message.office_time_updated_night_shift');
             }
-            DB::beginTransaction();
-            $this->officeTimeRepo->update($officeTime,$validatedData);
-            DB::commit();
+            $branches = $this->officeTimeBranches();
+            $schedules = $this->branchSchedules($branches);
+            DB::transaction(function () use ($id, $validatedData, $branches, $schedules) {
+                $officeTime = $this->findSchedule($schedules, $id, true);
+                $branchIds = $validatedData['branch_ids'] ?? null;
+                $changes = $validatedData;
+                unset($changes['branch_ids'], $changes['schedule_version']);
+
+                if ($branchIds !== null) {
+                    $this->checkScheduleVersion($officeTime, $validatedData['schedule_version']);
+                    $targets = $this->selectedSchedules($schedules, $officeTime, $branchIds);
+                } else {
+                    $branchIds = [$changes['branch_id']];
+                    if (!$branches->contains('id', $changes['branch_id'])) {
+                        throw new \DomainException(__('index.office_time_invalid_branches'));
+                    }
+                    $targets = collect([$officeTime]);
+                }
+
+                $timeChanged = false;
+                foreach (['opening_time', 'closing_time'] as $field) {
+                    if (strtotime($changes[$field]) === strtotime($officeTime->$field)) {
+                        $changes[$field] = $officeTime->getRawOriginal($field);
+                    } else {
+                        $changes[$field] .= ':00';
+                        $timeChanged = true;
+                    }
+                }
+                if ($timeChanged || (isset($changes['branch_id']) && $changes['branch_id'] != $officeTime->branch_id)) {
+                    $duplicate = (clone $schedules)->whereIn('branch_id', $branchIds)
+                        ->whereNotIn('id', $targets->pluck('id'))
+                        ->where('opening_time', $changes['opening_time'])
+                        ->where('closing_time', $changes['closing_time'])
+                        ->exists();
+
+                    if ($duplicate) {
+                        throw new \DomainException(__('message.office_time_already_exists', [
+                            'opening_time' => date('h:i A', strtotime($changes['opening_time'])),
+                            'closing_time' => date('h:i A', strtotime($changes['closing_time'])),
+                        ]));
+                    }
+                }
+
+                foreach ($targets as $target) {
+                    $this->officeTimeRepo->update($target, $changes);
+                }
+            }, 3);
             return redirect()->route('admin.office-times.index')
                 ->with('success', $message);
         }catch(\Exception $exception){
@@ -219,25 +251,115 @@ class OfficeTimeController extends Controller
         }
     }
 
-    public function delete($id)
+    public function confirmDelete($id)
     {
         $this->authorize('delete_office_time');
         try {
-            $officeTime = $this->officeTimeRepo->findCompanyOfficeTimeById($id);
-            $checkUserOfficeTime = $this->userRepository->checkOfficeTime($id);
-            if ($checkUserOfficeTime > 0) {
-                return redirect()->back()->with('danger', __('message.office_time_delete_error'));
-            }
-            if (!$officeTime) {
-                throw new \Exception(__('message.office_time_not_found'), 404);
-            }
-            DB::beginTransaction();
-            $this->officeTimeRepo->delete($officeTime);
-            DB::commit();
-            return redirect()->back()->with('success',  __('message.office_time_deleted'));
+            $branches = $this->officeTimeBranches();
+            $schedules = $this->branchSchedules($branches);
+            $officeTime = $this->findSchedule($schedules, $id);
+            $branch = $this->matchingBranches($branches, $schedules, $officeTime);
+            $scheduleVersion = $this->scheduleVersion($officeTime);
+
+            return view($this->view.'delete', compact('officeTime', 'branch', 'scheduleVersion'));
         } catch (\Exception $exception) {
-            DB::rollBack();
-            return redirect()->back()->with('danger', $exception->getMessage());
+            return redirect()->route('admin.office-times.index')->with('danger', $exception->getMessage());
+        }
+    }
+
+    public function destroy(Request $request, $id)
+    {
+        $this->authorize('delete_office_time');
+        $validatedData = $request->validate([
+            'schedule_version' => 'required|string|size:64',
+            'branch_ids' => 'sometimes|required|array',
+            'branch_ids.*' => 'required|integer|distinct|min:1',
+        ]);
+
+        try {
+            $schedules = $this->branchSchedules($this->officeTimeBranches());
+            DB::transaction(function () use ($schedules, $id, $validatedData) {
+                $officeTime = $this->findSchedule($schedules, $id, true);
+                $this->checkScheduleVersion($officeTime, $validatedData['schedule_version']);
+                if (!$officeTime->branch_id && isset($validatedData['branch_ids'])) {
+                    throw new \DomainException(__('index.office_time_invalid_branches'));
+                }
+                $targets = $officeTime->branch_id
+                    ? $this->selectedSchedules($schedules, $officeTime, $validatedData['branch_ids'] ?? [])
+                    : collect([$officeTime]);
+
+                if ($this->userRepository->checkOfficeTime($targets->pluck('id')->all()) > 0) {
+                    throw new \DomainException(__('message.office_time_delete_error'));
+                }
+
+                foreach ($targets as $target) {
+                    $this->officeTimeRepo->delete($target);
+                }
+            }, 3);
+
+            return redirect()->route('admin.office-times.index')->with('success', __('message.office_time_deleted'));
+        } catch (QueryException $exception) {
+            if (str_starts_with((string) $exception->getCode(), '23')) {
+                return redirect()->back()->withInput()->with('danger', __('index.office_time_referenced'));
+            }
+
+            throw $exception;
+        } catch (\DomainException $exception) {
+            return redirect()->back()->withInput()->with('danger', $exception->getMessage());
+        }
+    }
+
+    private function officeTimeBranches(): Collection
+    {
+        $allowedBranchIds = AppHelper::branchIdsForFilter();
+
+        return $this->branchRepository
+            ->getLoggedInUserCompanyBranches(AppHelper::getAuthUserCompanyId(), ['id', 'name'])
+            ->when($allowedBranchIds !== null, fn ($branches) => $branches->whereIn('id', $allowedBranchIds))
+            ->sortBy('name');
+    }
+
+    private function branchSchedules(Collection $branches): Builder
+    {
+        return $this->officeTimeRepo->branchSchedules(AppHelper::getAuthUserCompanyId(), $branches->pluck('id')->all());
+    }
+
+    private function findSchedule(Builder $schedules, $id, bool $lock = false): OfficeTime
+    {
+        $officeTime = (clone $schedules)->whereKey($id)->when($lock, fn ($query) => $query->lockForUpdate())->first();
+
+        return $officeTime ?? throw new \DomainException(__('message.office_time_not_found'));
+    }
+
+    private function matchingBranches(Collection $branches, Builder $schedules, OfficeTime $officeTime): Collection
+    {
+        $branchIds = $this->officeTimeRepo->matchingSchedules(clone $schedules, $officeTime)
+            ->whereNotNull('branch_id')->distinct()->pluck('branch_id');
+
+        return $branches->whereIn('id', $branchIds);
+    }
+
+    private function selectedSchedules(Builder $schedules, OfficeTime $officeTime, array $branchIds): Collection
+    {
+        $targets = $this->officeTimeRepo->matchingSchedules(clone $schedules, $officeTime)
+            ->whereIn('branch_id', $branchIds)->orderBy('id')->lockForUpdate()->get();
+
+        if (!$officeTime->branch_id || !$branchIds || $targets->pluck('branch_id')->unique()->count() !== count($branchIds)) {
+            throw new \DomainException(__('index.office_time_invalid_branches'));
+        }
+
+        return $targets;
+    }
+
+    private function scheduleVersion(OfficeTime $officeTime): string
+    {
+        return hash('sha256', json_encode($officeTime->getRawOriginal(), JSON_THROW_ON_ERROR));
+    }
+
+    private function checkScheduleVersion(OfficeTime $officeTime, string $version): void
+    {
+        if (!hash_equals($this->scheduleVersion($officeTime), $version)) {
+            throw new \DomainException(__('index.office_time_schedule_changed'));
         }
     }
 }

@@ -2,7 +2,9 @@
 
 namespace App\Repositories;
 
+use App\Helpers\AppHelper;
 use App\Models\OfficeTime;
+use Illuminate\Database\Eloquent\Builder;
 
 class OfficeTimeRepository
 {
@@ -10,6 +12,7 @@ class OfficeTimeRepository
     public function getAllCompanyOfficeTime($filterParameters, $with = [], $select = ['*'])
     {
         return OfficeTime::with($with)->select($select)
+            ->when(isset($filterParameters['company_id']), fn ($query) => $query->where('company_id', $filterParameters['company_id']))
             ->when(isset($filterParameters['branch_id']), function ($query) use ($filterParameters) {
                 $query->where('branch_id', $filterParameters['branch_id']);
             })
@@ -30,6 +33,27 @@ class OfficeTimeRepository
     public function findCompanyOfficeTimeById($id, $select = ['*'])
     {
         return OfficeTime::select($select)->where('id', $id)->first();
+    }
+
+    public function branchSchedules(int $companyId, array $branchIds): Builder
+    {
+        return OfficeTime::where('company_id', $companyId)
+            ->where(function (Builder $query) use ($branchIds) {
+                $query->whereIn('branch_id', $branchIds);
+
+                if (AppHelper::canAccessBranch(null)) {
+                    $query->orWhereNull('branch_id');
+                }
+            });
+    }
+
+    public function matchingSchedules(Builder $query, OfficeTime $officeTime): Builder
+    {
+        return $query->where('shift', $officeTime->shift)
+            ->where('shift_type', $officeTime->shift_type)
+            ->where('category', $officeTime->category)
+            ->where('opening_time', $officeTime->getRawOriginal('opening_time'))
+            ->where('closing_time', $officeTime->getRawOriginal('closing_time'));
     }
 
     public function validateTime($startTime, $endTime)

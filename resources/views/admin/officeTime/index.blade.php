@@ -85,6 +85,7 @@
                             <th class="text-center">{{ __('index.opening_time') }}</th>
                             <th class="text-center">{{ __('index.closing_time') }} </th>
                             <th class="text-center">{{ __('index.shift') }}</th>
+                            <th class="text-center">{{ __('index.branch') }}</th>
                             <th class="text-center">{{ __('index.category') }}</th>
                             <th class="text-center">{{ __('index.status') }}</th>
                             @canany(['show_office_time','edit_office_time','delete_office_time'])
@@ -93,7 +94,6 @@
                         </tr>
                         </thead>
                         <tbody>
-                        <tr>
 
                         @forelse($officeTimes as $key => $value)
                             <tr>
@@ -101,6 +101,7 @@
                                 <td class="text-center">{{\App\Helpers\AttendanceHelper::changeTimeFormatForAttendanceView($value->opening_time)}}</td>
                                 <td class="text-center">{{\App\Helpers\AttendanceHelper::changeTimeFormatForAttendanceView($value->closing_time)}}</td>
                                 <td class="text-center">{{ucfirst($value->shift)}}</td>
+                                <td class="text-center">{{ $value->branch?->name }}</td>
                                 <td class="text-center">{{removeSpecialChars($value->category)}}</td>
 
                                 <td class="text-center">
@@ -136,8 +137,7 @@
 
                                         @can('delete_office_time')
                                             <li>
-                                                <a class="deleteOfficeTime"
-                                                   data-href="{{route('admin.office-times.delete',$value->id)}}" title="{{ __('index.delete') }}">
+                                                <a href="{{route('admin.office-times.delete',$value->id)}}" title="{{ __('index.delete') }}">
                                                     <i class="link-icon"  data-feather="delete"></i>
                                                 </a>
                                             </li>
