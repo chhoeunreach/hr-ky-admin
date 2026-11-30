@@ -55,17 +55,21 @@ class OfficeTimeController extends Controller
             $schedules = $this->branchSchedules($branches);
             $officeTimes = $this->officeTimeRepo->getAllCompanyOfficeTime(clone $schedules, $filters, $pageSize);
             $savedBranchIds = $this->officeTimeRepo->savedBranchIdsBySchedule($schedules, $officeTimes->getCollection());
+            $companyWideScheduleIds = $this->officeTimeRepo->companyWideScheduleIds(
+                AppHelper::getAuthUserCompanyId(),
+                $officeTimes->pluck('office_time_schedule_id')->unique()->all()
+            );
 
             if ($request->header('X-Office-Time-Results') === '1') {
                 return response()->json([
-                    'rows' => view($this->view.'common.list-rows', compact('officeTimes', 'branches', 'savedBranchIds'))->render(),
+                    'rows' => view($this->view.'common.list-rows', compact('officeTimes', 'branches', 'savedBranchIds', 'companyWideScheduleIds'))->render(),
                     'pagination' => view($this->view.'common.list-pagination', compact('officeTimes'))->render(),
                     'count' => number_format($officeTimes->total()),
                     'lastPage' => $officeTimes->lastPage(),
                 ]);
             }
 
-            return view($this->view . 'index', compact('officeTimes', 'savedBranchIds', 'filters', 'branches', 'shifts', 'category', 'pageSize', 'pageSizes'));
+            return view($this->view . 'index', compact('officeTimes', 'savedBranchIds', 'companyWideScheduleIds', 'filters', 'branches', 'shifts', 'category', 'pageSize', 'pageSizes'));
         } catch (\Exception $exception) {
             if ($request->header('X-Office-Time-Results') === '1') {
                 throw $exception;
@@ -96,15 +100,15 @@ class OfficeTimeController extends Controller
         $this->authorize('create_office_time');
         try {
             $validatedData = $request->validated();
-            $branchIds = $validatedData['branch_ids'] ?? [$validatedData['branch_id']];
             $schedule = $this->scheduleFields($validatedData);
             $schedule['company_id'] = AppHelper::getAuthUserCompanyId();
             $schedule['opening_time'] .= ':00';
             $schedule['closing_time'] .= ':00';
-            $branches = $this->officeTimeBranches();
-            $schedules = $this->branchSchedules($branches);
-
-            DB::transaction(function () use ($branches, $branchIds, $schedules, $schedule) {
+            DB::transaction(function () use ($validatedData, $schedule) {
+                $this->officeTimeRepo->lockCompanySchedules($schedule['company_id']);
+                $branches = $this->officeTimeBranches();
+                $branchIds = $this->selectedBranchIds($validatedData, $branches);
+                $schedules = $this->branchSchedules($branches);
                 $this->lockSelectedBranches($branches, $branchIds, $schedule['company_id']);
                 $missingBranchIds = $this->officeTimeRepo->unscheduledBranchIds(clone $schedules, $schedule, $branchIds);
                 $this->checkDuplicateHours($schedules, $missingBranchIds, $schedule);
@@ -166,12 +170,13 @@ class OfficeTimeController extends Controller
         try{
             $validatedData = $request->validated();
 
-            $branchIds = $validatedData['branch_ids'] ?? [$validatedData['branch_id']];
             $companyId = AppHelper::getAuthUserCompanyId();
-            $branches = $this->officeTimeBranches();
-            $schedules = $this->branchSchedules($branches);
 
-            DB::transaction(function () use ($id, $validatedData, $branches, $branchIds, $companyId, $schedules) {
+            DB::transaction(function () use ($id, $validatedData, $companyId) {
+                $this->officeTimeRepo->lockCompanySchedules($companyId);
+                $branches = $this->officeTimeBranches();
+                $branchIds = $this->selectedBranchIds($validatedData, $branches);
+                $schedules = $this->branchSchedules($branches);
                 $this->lockSelectedBranches($branches, $branchIds, $companyId);
                 $officeTime = $this->findSchedule($schedules, $id, true);
                 $changes = $this->scheduleFields($validatedData);
@@ -237,7 +242,9 @@ class OfficeTimeController extends Controller
                 return redirect()->back()->with('danger',  __('message.office_time_status_change_error'));
             }
             DB::beginTransaction();
-            $this->officeTimeRepo->toggleStatus($id);
+            $companyId = AppHelper::getAuthUserCompanyId();
+            $this->officeTimeRepo->lockCompanySchedules($companyId);
+            $this->officeTimeRepo->toggleStatus($id, $companyId);
             DB::commit();
             return redirect()->back()->with('success', __('message.status_changed'));
         } catch (\Exception $exception) {
@@ -297,8 +304,9 @@ class OfficeTimeController extends Controller
         $confirmParameters = $inModal ? ['id' => $id, 'office_time_modal' => '1'] : ['id' => $id];
 
         try {
-            $schedules = $this->branchSchedules($this->officeTimeBranches());
-            DB::transaction(function () use ($schedules, $id, $validatedData) {
+            DB::transaction(function () use ($id, $validatedData) {
+                $this->officeTimeRepo->lockCompanySchedules(AppHelper::getAuthUserCompanyId());
+                $schedules = $this->branchSchedules($this->officeTimeBranches());
                 $officeTime = $this->findSchedule($schedules, $id, true);
                 $this->checkScheduleVersion($officeTime, $validatedData['schedule_version']);
                 if (!$officeTime->branch_id && isset($validatedData['branch_ids'])) {
@@ -405,9 +413,16 @@ class OfficeTimeController extends Controller
             ->whereIn('id', array_intersect($branchIds, $branches->modelKeys()))
             ->orderBy('id')->lockForUpdate()->pluck('id');
 
-        if ($selected->count() !== count($branchIds)) {
+        if (!$branchIds || $selected->count() !== count($branchIds)) {
             throw new \DomainException(__('index.office_time_select_branches'));
         }
+    }
+
+    private function selectedBranchIds(array $validatedData, Collection $branches): array
+    {
+        return !empty($validatedData['select_all_branches'])
+            ? $branches->modelKeys()
+            : ($validatedData['branch_ids'] ?? [$validatedData['branch_id']]);
     }
 
     private function checkDuplicateHours(Builder $schedules, array $branchIds, array $schedule, array $excludedIds = []): void
@@ -422,7 +437,7 @@ class OfficeTimeController extends Controller
 
     private function scheduleFields(array $data): array
     {
-        $schedule = Arr::except($data, ['branch_id', 'branch_ids', 'schedule_version']);
+        $schedule = Arr::except($data, ['branch_id', 'branch_ids', 'schedule_version', 'select_all_branches']);
         foreach (OfficeTime::ATTENDANCE_RULES as $flag => $limit) {
             $schedule[$flag] = $schedule[$flag] ?? 0;
             $schedule[$limit] = $schedule[$flag] == 1 ? $schedule[$limit] : null;

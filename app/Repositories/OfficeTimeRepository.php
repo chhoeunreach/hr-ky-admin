@@ -3,10 +3,12 @@
 namespace App\Repositories;
 
 use App\Helpers\AppHelper;
+use App\Models\Branch;
 use App\Models\OfficeTime;
 use App\Models\OfficeTimeSchedule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection as BaseCollection;
 use Illuminate\Support\Arr;
@@ -19,6 +21,62 @@ class OfficeTimeRepository
     private const SCHEDULE_FIELDS = ['shift', 'shift_type', 'category', 'opening_time', 'closing_time'];
 
     private ?array $scheduleReferences = null;
+
+    public function lockCompanySchedules(int $companyId): void
+    {
+        DB::table('companies')->where('id', $companyId)->lockForUpdate()->first(['id']);
+    }
+
+    public function companyWideScheduleIds(int $companyId, array $visibleScheduleIds): array
+    {
+        if (!$visibleScheduleIds) {
+            return [];
+        }
+
+        return $this->companyWideSchedules($companyId)
+            ->whereIntegerInRaw('office_time_schedule_id', $visibleScheduleIds)
+            ->pluck('office_time_schedule_id')->map(fn ($id) => (int) $id)->all();
+    }
+
+    public function inheritCompanySchedules(Branch $branch): void
+    {
+        $now = now();
+        $assignments = $this->companyWideSchedules($branch->company_id, $branch->id)
+            ->selectRaw('? AS company_id, ? AS branch_id, ? AS created_by, ? AS updated_by, ? AS created_at, ? AS updated_at', [
+                $branch->company_id, $branch->id, $branch->created_by, $branch->updated_by, $now, $now,
+            ]);
+
+        DB::table(OfficeTimeSchedule::ASSIGNMENTS)->insertUsing([
+            'office_time_schedule_id', 'company_id', 'branch_id', 'created_by', 'updated_by', 'created_at', 'updated_at',
+        ], $assignments);
+    }
+
+    public function removeUnusedBranchAssignments(Branch $branch): void
+    {
+        $assignments = OfficeTime::withoutGlobalScopes()->where('company_id', $branch->company_id)
+            ->where('branch_id', $branch->id)->orderBy('id')->lockForUpdate()->get();
+
+        if ($this->referencedScheduleIds($assignments->modelKeys())) {
+            throw new \DomainException(__('index.office_time_branch_has_references'));
+        }
+
+        foreach ($assignments as $assignment) {
+            $this->delete($assignment);
+        }
+    }
+
+    private function companyWideSchedules(int $companyId, ?int $exceptBranchId = null): QueryBuilder
+    {
+        $branches = DB::table('branches')->where('company_id', $companyId)
+            ->when($exceptBranchId !== null, fn ($query) => $query->where('id', '!=', $exceptBranchId));
+        $branchCount = (clone $branches)->count();
+
+        return DB::table(OfficeTimeSchedule::ASSIGNMENTS)->select('office_time_schedule_id')
+            ->where('company_id', $companyId)
+            ->whereIn('branch_id', $branches->select('id'))
+            ->groupBy('office_time_schedule_id')
+            ->havingRaw('COUNT(DISTINCT branch_id) = ?', [$branchCount]);
+    }
 
     public function getAllCompanyOfficeTime(Builder $schedules, array $filters, string $pageSize): LengthAwarePaginator
     {
@@ -162,6 +220,10 @@ class OfficeTimeRepository
 
     public function referencedScheduleIds(array $scheduleIds): array
     {
+        if (!$scheduleIds) {
+            return [];
+        }
+
         $referencedIds = [];
         foreach ($this->scheduleReferences() as [$table, $column]) {
             $ids = DB::table($table)->whereIn($column, $scheduleIds)->distinct()->pluck($column)->all();
@@ -208,9 +270,9 @@ class OfficeTimeRepository
         }, 3);
     }
 
-    public function toggleStatus($id)
+    public function toggleStatus($id, int $companyId): void
     {
-        $officeTime = OfficeTime::whereKey($id)->lockForUpdate()->firstOrFail();
+        $officeTime = OfficeTime::where('company_id', $companyId)->whereKey($id)->lockForUpdate()->firstOrFail();
         $this->update($officeTime, ['is_active' => !$officeTime->is_active]);
     }
 

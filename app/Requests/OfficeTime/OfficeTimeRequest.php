@@ -60,6 +60,7 @@ class OfficeTimeRequest extends FormRequest
                 'branch_id' => 'prohibited',
                 'branch_ids' => 'required|array',
                 'branch_ids.*' => 'required|integer|distinct|min:1',
+                'select_all_branches' => 'sometimes|boolean',
                 'schedule_version' => $this->isMethod('POST') ? 'prohibited' : 'required|string|size:64',
             ] : ['branch_id' => 'required|integer|exists:branches,id']),
         ];

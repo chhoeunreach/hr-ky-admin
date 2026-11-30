@@ -8,6 +8,7 @@ use App\Http\Controllers\Web\OfficeTimeController;
 use App\Models\User;
 use App\Models\OfficeTime;
 use App\Models\OfficeTimeSchedule;
+use App\Repositories\BranchRepository;
 use App\Repositories\OfficeTimeRepository;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
@@ -33,10 +34,18 @@ class OfficeTimeBranchSelectionTest extends TestCase
             $table->string('slug');
             $table->boolean('status');
         });
+        Schema::create('companies', function (Blueprint $table) {
+            $table->id();
+        });
+        DB::table('companies')->insert([['id' => 1], ['id' => 2]]);
         Schema::create('branches', function (Blueprint $table) {
             $table->id();
             $table->string('name');
             $table->unsignedBigInteger('company_id');
+            $table->unsignedBigInteger('created_by')->nullable();
+            $table->unsignedBigInteger('updated_by')->nullable();
+            $table->json('payment_qr_codes')->nullable();
+            $table->timestamps();
         });
         Schema::create('office_times', function (Blueprint $table) {
             $table->id();
@@ -136,6 +145,41 @@ class OfficeTimeBranchSelectionTest extends TestCase
         $this->assertSame(3, DB::table(OfficeTimeSchedule::TABLE)->count());
         $this->assertDatabaseHas('users', ['office_time_id' => 2]);
         $this->assertDatabaseHas('transfers', ['office_time_id' => 3, 'old_office_time_id' => 2]);
+    }
+
+    public function test_all_branches_schedule_is_listed_once_and_inherited_by_new_branches(): void
+    {
+        $branchRepo = app(BranchRepository::class);
+        $branchCreatedBeforeSave = $branchRepo->store(['company_id' => 1, 'name' => 'New branch before save']);
+        $this->assertDatabaseMissing('office_times', ['branch_id' => $branchCreatedBeforeSave->id]);
+
+        $this->post(route('admin.office-times.store'), [
+            'branch_ids' => [1, 2, 3, 5], 'select_branches' => 1, 'select_all_branches' => 1,
+            'opening_time' => '08:00', 'closing_time' => '19:00', 'shift' => 'Company day',
+            'shift_type' => 'day', 'category' => 'full_timer',
+        ])->assertRedirect(route('admin.office-times.index'))->assertSessionHas('success');
+        $this->assertDatabaseHas('office_times', ['shift' => 'Company day', 'branch_id' => $branchCreatedBeforeSave->id]);
+
+        $branch = $branchRepo->store(['company_id' => 1, 'name' => 'Future Branch']);
+        $result = $this->get(route('admin.office-times.index', ['search' => 'Company day']))->assertOk();
+        $this->assertSame(1, $result->viewData('officeTimes')->total());
+        $result->assertSee('data-directory-value="'.__('index.all_branches').'"', false);
+        $schedules = app(OfficeTimeRepository::class)->getALlActiveOfficeTimeByBranchId($branch->id);
+        $this->assertSame(['Company day'], $schedules->pluck('shift')->all());
+        $this->assertSame($result->viewData('officeTimes')->first()->office_time_schedule_id, $schedules->first()->office_time_schedule_id);
+
+        DB::table('attendances')->insert(['office_time_id' => $schedules->first()->id]);
+        try {
+            $branchRepo->delete($branch);
+            $this->fail('Deleting an assigned branch should require reassigning its attendance.');
+        } catch (\DomainException $exception) {
+            $this->assertSame(__('index.office_time_branch_has_references'), $exception->getMessage());
+        }
+        $this->assertDatabaseHas('branches', ['id' => $branch->id]);
+        DB::table('attendances')->where('office_time_id', $schedules->first()->id)->delete();
+        $this->assertTrue($branchRepo->delete($branch));
+        $this->assertDatabaseMissing('office_times', ['branch_id' => $branch->id]);
+        $this->assertDatabaseHas('office_times', ['shift' => 'Company day', 'branch_id' => 1]);
     }
 
     public function test_directory_toolbar_searches_and_exports_the_filtered_office_times(): void
@@ -318,7 +362,7 @@ class OfficeTimeBranchSelectionTest extends TestCase
         $saved = DB::table('office_times')->where('shift', 'Early day shift')->orderBy('branch_id')->pluck('id', 'branch_id');
         $this->assertSame($branchIds, $saved->keys()->all());
         $this->get(route('admin.office-times.index', ['branch_id' => 1]))->assertOk()
-            ->assertSee('data-directory-value="Central, Different hours, North, South"', false);
+            ->assertSee('data-directory-value="'.__('index.all_branches').'"', false);
 
         foreach ($saved as $scheduleId) {
             $page = $this->get(route('admin.office-times.edit', $scheduleId))->assertOk();

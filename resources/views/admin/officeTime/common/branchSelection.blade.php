@@ -17,8 +17,12 @@
     @if($branch->isNotEmpty())
         <div class="form-check mb-2">
             <input class="form-check-input" type="checkbox" id="office-time-select-all"
+                   @if($submitSelectAll ?? false) name="select_all_branches" value="1" @endif
                    @checked($branch->every(fn ($value) => in_array($value->id, $selectedBranches)))>
             <label class="form-check-label fw-semibold" for="office-time-select-all">{{ __('index.select_all') }}</label>
+            @if($submitSelectAll ?? false)
+                <div class="form-text">{{ __('index.office_time_all_branches_help') }}</div>
+            @endif
         </div>
     @endif
     @foreach($branch as $value)

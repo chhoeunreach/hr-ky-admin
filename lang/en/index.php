@@ -1272,6 +1272,8 @@ return [
     'select_shift' => 'Select Shift',
     'delete_office_time_confirm' => 'Delete this office schedule?',
     'office_time_matching_branches' => 'Choose which branches with this schedule to include.',
+    'office_time_branch_has_references' => 'Reassign the records linked to this branch’s Office Time before deleting the branch.',
+    'office_time_all_branches_help' => 'Schedules available at every branch are added to new branches automatically.',
     'office_time_select_branches' => 'Select at least one branch you can access.',
     'office_time_edit_branches' => 'Matching schedules are updated. Selected branches without a match get a new schedule.',
     'office_time_invalid_branches' => 'Select at least one branch with this schedule. Every selected branch must still have the schedule.',

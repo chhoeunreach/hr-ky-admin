@@ -5,6 +5,7 @@ namespace App\Repositories;
 use App\Helpers\AppHelper;
 use App\Models\Branch;
 use App\Traits\ImageService;
+use Illuminate\Support\Facades\DB;
 
 class BranchRepository
 {
@@ -37,7 +38,14 @@ class BranchRepository
     {
         $validatedData = $this->prepareBranchUploads($validatedData);
 
-        return Branch::create($validatedData)->fresh();
+        return DB::transaction(function () use ($validatedData) {
+            $officeTimes = app(OfficeTimeRepository::class);
+            $officeTimes->lockCompanySchedules($validatedData['company_id']);
+            $branch = Branch::create($validatedData);
+            $officeTimes->inheritCompanySchedules($branch);
+
+            return $branch->fresh();
+        }, 3);
     }
 
     public function getLoggedInUserCompanyBranches($companyId,$select=['*'])
@@ -85,19 +93,23 @@ class BranchRepository
 
     public function delete(Branch $branch)
     {
-        if ($branch->logo) {
-            $this->removeImage(Branch::UPLOAD_PATH, $branch->logo);
-        }
+        return DB::transaction(function () use ($branch) {
+            $officeTimes = app(OfficeTimeRepository::class);
+            $officeTimes->lockCompanySchedules($branch->company_id);
+            $officeTimes->removeUnusedBranchAssignments($branch);
 
-        foreach (($branch->payment_qr_codes ?? []) as $paymentQrCode) {
-            if (!empty($paymentQrCode['qr_code'])) {
-                $this->removeImage(Branch::UPLOAD_PATH, $paymentQrCode['qr_code']);
+            if ($branch->logo) {
+                $this->removeImage(Branch::UPLOAD_PATH, $branch->logo);
             }
-        }
 
-        return $branch->delete();
+            foreach (($branch->payment_qr_codes ?? []) as $paymentQrCode) {
+                if (!empty($paymentQrCode['qr_code'])) {
+                    $this->removeImage(Branch::UPLOAD_PATH, $paymentQrCode['qr_code']);
+                }
+            }
 
-
+            return $branch->delete();
+        });
     }
 
     public function checkBranchHead($userId, $branchId=0)

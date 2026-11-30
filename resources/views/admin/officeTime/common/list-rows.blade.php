@@ -19,13 +19,14 @@
             $branchName = $branchNames->get($value->branch_id, __('index.unassigned'));
             $otherBranches = $branchNames->only($savedBranchIds->get($value->id, []))
                 ->except([$value->branch_id])->implode(', ');
-            $branchColumn = $otherBranches === '' ? $branchName : $branchName.', '.$otherBranches;
+            $allBranches = $value->branch_id && in_array((int) $value->office_time_schedule_id, $companyWideScheduleIds, true);
+            $branchColumn = $allBranches ? __('index.all_branches') : ($otherBranches === '' ? $branchName : $branchName.', '.$otherBranches);
         @endphp
         <td class="text-center text-wrap" data-directory-value="{{ $branchColumn }}">
-            @if($otherBranches !== '')
+            @if(!$allBranches && $otherBranches !== '')
                 <strong>{{ $branchName }}</strong>, {{ $otherBranches }}
             @else
-                {{ $branchName }}
+                {{ $branchColumn }}
             @endif
         </td>
         <td class="text-center">{{removeSpecialChars($value->category)}}</td>
