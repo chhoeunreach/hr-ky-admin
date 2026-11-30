@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Jobs\SendTelegramEventNotification;
 use App\Models\Admin;
+use App\Models\Delivery;
 use App\Models\TelegramGroup;
 use App\Models\User;
 use App\Services\Telegram\TelegramNotificationHub;
@@ -290,6 +291,51 @@ class TelegramEventNotificationTest extends TestCase
         $editResponse->assertSee('btn-deselect-all-events');
         $editResponse->assertSee(TelegramGroup::EVENT_RESIGNATION_REQUEST);
         $editResponse->assertSee('value="789"', false);
+    }
+
+    public function test_delivery_telegram_events_are_separated_by_delivery_type(): void
+    {
+        Queue::fake([SendTelegramEventNotification::class]);
+        config(['services.telegram.bot_token' => 'test-token-active']);
+
+        $origin = (new \App\Models\Branch)->forceFill(['id' => 1, 'name' => 'Origin']);
+        $destination = (new \App\Models\Branch)->forceFill(['id' => 2, 'name' => 'Destination']);
+        $user = (new User)->forceFill(['id' => 10, 'name' => 'Driver']);
+        $user->setRelation('branch', $origin);
+
+        $branchDelivery = (new Delivery)->forceFill([
+            'id' => 101,
+            'delivery_type' => Delivery::TYPE_BRANCH,
+            'tracking_code' => 'DEL-BRANCH-101',
+        ]);
+        $branchDelivery->setRelation('user', $user);
+        $branchDelivery->setRelation('branch', $origin);
+        $branchDelivery->setRelation('destinationBranch', $destination);
+
+        $customerDelivery = (new Delivery)->forceFill([
+            'id' => 102,
+            'delivery_type' => Delivery::TYPE_CUSTOMER,
+            'tracking_code' => 'DEL-CUSTOMER-102',
+            'customer_name' => 'Customer One',
+        ]);
+        $customerDelivery->setRelation('user', $user);
+        $customerDelivery->setRelation('branch', $origin);
+        $customerDelivery->setRelation('destinationBranch', null);
+
+        TelegramNotificationHub::notifyDeliveryUpdate($branchDelivery, 'started');
+        TelegramNotificationHub::notifyDeliveryUpdate($customerDelivery, 'completed');
+
+        Queue::assertPushed(SendTelegramEventNotification::class, 2);
+        Queue::assertPushed(SendTelegramEventNotification::class, function ($job) {
+            return $job->eventKey === TelegramGroup::EVENT_DELIVERY_BRANCH
+                && str_contains($job->messageText, 'ដឹកតាមសាខា')
+                && str_contains($job->messageText, 'DEL-BRANCH-101');
+        });
+        Queue::assertPushed(SendTelegramEventNotification::class, function ($job) {
+            return $job->eventKey === TelegramGroup::EVENT_DELIVERY_CUSTOMER
+                && str_contains($job->messageText, 'ដឹកអតិថិជន')
+                && str_contains($job->messageText, 'DEL-CUSTOMER-102');
+        });
     }
 
     public function test_telegram_notification_hub_formatters_and_events(): void
