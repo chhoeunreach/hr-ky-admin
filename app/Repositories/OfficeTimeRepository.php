@@ -105,9 +105,7 @@ class OfficeTimeRepository
         $representatives = $schedules->reorder()->selectRaw('MIN(id)')
             ->groupBy('office_time_schedule_id')
             ->groupByRaw('CASE WHEN branch_id IS NULL THEN id ELSE 0 END');
-        $results = OfficeTime::whereIn('id', $representatives)
-            ->orderByRaw('CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END')
-            ->orderBy('sort_order')->orderBy('id');
+        $results = $this->orderByRank(OfficeTime::whereIn('id', $representatives));
         $perPage = $pageSize === 'all' ? max(1, $results->count()) : (int) $pageSize;
 
         return $results->paginate($perPage)->withQueryString();
@@ -282,10 +280,17 @@ class OfficeTimeRepository
 
     public function getALlActiveOfficeTimeByBranchId($branchId, $select = ['*'])
     {
-        return OfficeTime::select($select)
+        $schedules = OfficeTime::select($select)
             ->where('branch_id', $branchId)
-            ->where('is_active', 1)
-            ->get();
+            ->where('is_active', 1);
+
+        return $this->orderByRank($schedules)->get();
+    }
+
+    private function orderByRank(Builder $schedules): Builder
+    {
+        return $schedules->orderByRaw('CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END')
+            ->orderBy('sort_order')->orderBy('id');
     }
 
     public function delete(OfficeTime $officeTime): void

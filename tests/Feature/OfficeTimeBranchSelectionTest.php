@@ -214,6 +214,29 @@ class OfficeTimeBranchSelectionTest extends TestCase
         $this->assertDatabaseHas('transfers', ['office_time_id' => 3, 'old_office_time_id' => 2]);
     }
 
+    public function test_employee_office_time_dropdown_loads_active_branch_schedules_in_rank_order(): void
+    {
+        Schema::create('departments', function (Blueprint $table) {
+            $table->id();
+            $table->string('dept_name');
+            $table->unsignedBigInteger('branch_id');
+            $table->unsignedBigInteger('company_id');
+            $table->boolean('is_active')->default(true);
+        });
+        $repo = app(OfficeTimeRepository::class);
+        foreach ([6 => 10, 7 => 2, 8 => 2, 9 => 0] as $id => $rank) {
+            $repo->store([
+                'id' => $id, 'company_id' => 1, 'branch_id' => 1,
+                'shift' => 'Ranked shift '.$id, 'shift_type' => 'day', 'category' => 'full_timer',
+                'opening_time' => '08:00', 'closing_time' => '17:00',
+                'sort_order' => $rank, 'is_active' => $id !== 9,
+            ]);
+        }
+
+        $response = $this->getJson('/admin/transfer/get-user-transfer-branch-data/1')->assertOk();
+        $this->assertSame([7, 8, 6, 1], array_column($response->json('officeTimes'), 'id'));
+    }
+
     public function test_rank_orders_shared_schedules_and_can_be_changed_or_cleared(): void
     {
         $fields = [
