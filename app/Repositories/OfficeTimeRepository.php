@@ -6,6 +6,7 @@ use App\Helpers\AppHelper;
 use App\Models\Branch;
 use App\Models\OfficeTime;
 use App\Models\OfficeTimeSchedule;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -176,6 +177,53 @@ class OfficeTimeRepository
         return $assigned->toBase()->mapWithKeys(fn (OfficeTime $officeTime) => [
             $officeTime->id => $savedBranches->get($officeTime->office_time_schedule_id, [$officeTime->branch_id]),
         ]);
+    }
+
+    public function employeeCounts(Builder $schedules, Collection $officeTimes, int $companyId, array $branchIds): array
+    {
+        if ($officeTimes->isEmpty()) {
+            return [];
+        }
+
+        $sharedIds = $officeTimes->whereNotNull('branch_id')->pluck('office_time_schedule_id')->unique()->all();
+        $unassignedIds = $officeTimes->whereNull('branch_id')->modelKeys();
+        $assignments = $schedules->where(function (Builder $query) use ($sharedIds, $unassignedIds) {
+            $query->where(fn ($shared) => $shared->whereNotNull('branch_id')->whereIntegerInRaw('office_time_schedule_id', $sharedIds))
+                ->orWhereIntegerInRaw('id', $unassignedIds);
+        })->get(['id', 'branch_id', 'office_time_schedule_id']);
+
+        $counts = $this->activeScheduleEmployees($companyId, $branchIds)
+            ->whereIntegerInRaw('office_time_id', $assignments->modelKeys())
+            ->selectRaw('office_time_id, COUNT(*) AS employee_count')
+            ->groupBy('office_time_id')->pluck('employee_count', 'office_time_id');
+        $sharedCounts = $assignments->whereNotNull('branch_id')->groupBy('office_time_schedule_id')
+            ->map(fn ($members) => $members->sum(fn ($assignment) => $counts->get($assignment->id, 0)));
+
+        return $officeTimes->mapWithKeys(fn (OfficeTime $schedule) => [
+            $schedule->id => (int) ($schedule->branch_id
+                ? $sharedCounts->get($schedule->office_time_schedule_id, 0)
+                : $counts->get($schedule->id, 0)),
+        ])->all();
+    }
+
+    public function employeesForSchedule(Builder $schedules, OfficeTime $officeTime, array $branchIds): LengthAwarePaginator
+    {
+        $assignments = $officeTime->branch_id
+            ? $schedules->whereNotNull('branch_id')->where('office_time_schedule_id', $officeTime->office_time_schedule_id)
+            : $schedules->whereKey($officeTime->id);
+
+        return $this->activeScheduleEmployees($officeTime->company_id, $branchIds)
+            ->whereIn('office_time_id', $assignments->select('office_times.id'))
+            ->orderBy('name')->orderBy('id')
+            ->paginate(25, ['id', 'name', 'employee_code', 'branch_id'])->withQueryString();
+    }
+
+    private function activeScheduleEmployees(int $companyId, array $branchIds): Builder
+    {
+        $visibleBranches = AppHelper::branchIdsForFilter($branchIds);
+
+        return User::where('users.company_id', $companyId)->where('status', 'verified')->where('is_active', 1)
+            ->when($visibleBranches !== null, fn ($query) => $query->whereIn('users.branch_id', $visibleBranches));
     }
 
     public function unscheduledBranchIds(Builder $schedules, array $schedule, array $branchIds): array

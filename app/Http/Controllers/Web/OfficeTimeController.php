@@ -38,9 +38,7 @@ class OfficeTimeController extends Controller
                 $request->only(['search', 'shift_type', 'category', 'is_active', 'per_page']),
                 fn ($value) => is_string($value) && $value !== ''
             );
-            $filters['branch_id'] = array_values(array_filter((array) $request->query('branch_id'), function ($id) {
-                return is_scalar($id) && filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) !== false;
-            }));
+            $filters['branch_id'] = $this->requestedBranchIds($request);
             $filters['search'] = trim($filters['search'] ?? '');
             if (!in_array($filters['is_active'] ?? null, ['0', '1'], true)) {
                 unset($filters['is_active']);
@@ -60,17 +58,23 @@ class OfficeTimeController extends Controller
                 AppHelper::getAuthUserCompanyId(),
                 $officeTimes->pluck('office_time_schedule_id')->unique()->all()
             );
+            $employeeCounts = $this->officeTimeRepo->employeeCounts(
+                (clone $schedules)->when($filters['branch_id'], fn ($query, $ids) => $query->whereIn('branch_id', $ids)),
+                $officeTimes->getCollection(),
+                AppHelper::getAuthUserCompanyId(),
+                $filters['branch_id']
+            );
 
             if ($request->header('X-Office-Time-Results') === '1') {
                 return response()->json([
-                    'rows' => view($this->view.'common.list-rows', compact('officeTimes', 'branches', 'savedBranchIds', 'companyWideScheduleIds'))->render(),
+                    'rows' => view($this->view.'common.list-rows', compact('officeTimes', 'branches', 'savedBranchIds', 'companyWideScheduleIds', 'employeeCounts', 'filters'))->render(),
                     'pagination' => view($this->view.'common.list-pagination', compact('officeTimes'))->render(),
                     'count' => number_format($officeTimes->total()),
                     'lastPage' => $officeTimes->lastPage(),
                 ]);
             }
 
-            return view($this->view . 'index', compact('officeTimes', 'savedBranchIds', 'companyWideScheduleIds', 'filters', 'branches', 'shifts', 'category', 'pageSize', 'pageSizes'));
+            return view($this->view . 'index', compact('officeTimes', 'savedBranchIds', 'companyWideScheduleIds', 'employeeCounts', 'filters', 'branches', 'shifts', 'category', 'pageSize', 'pageSizes'));
         } catch (\Exception $exception) {
             if ($request->header('X-Office-Time-Results') === '1') {
                 throw $exception;
@@ -78,6 +82,28 @@ class OfficeTimeController extends Controller
 
             return redirect()->back()->with('danger', $exception->getMessage());
         }
+    }
+
+    public function employees(Request $request, $id)
+    {
+        $this->authorize('list_office_time');
+        $this->authorize('list_employee');
+
+        $branches = $this->officeTimeBranches();
+        $schedules = $this->branchSchedules($branches);
+        $officeTime = (clone $schedules)->whereKey($id)->firstOrFail();
+        $branchIds = $this->requestedBranchIds($request);
+        $schedules->when($branchIds, fn ($query, $ids) => $query->whereIn('branch_id', $ids));
+        $employees = $this->officeTimeRepo->employeesForSchedule($schedules, $officeTime, $branchIds);
+
+        return view($this->view.'employees', compact('officeTime', 'employees', 'branches', 'branchIds'));
+    }
+
+    private function requestedBranchIds(Request $request): array
+    {
+        return array_values(array_filter((array) $request->query('branch_id'), function ($id) {
+            return is_scalar($id) && filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) !== false;
+        }));
     }
 
     public function create()

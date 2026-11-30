@@ -1287,6 +1287,7 @@ return [
     'office_time_replacement' => 'ម៉ោងការិយាល័យជំនួស',
     'office_time_recommended' => 'បានណែនាំ',
     'office_time_rank' => 'លំដាប់',
+    'office_time_employee_count' => 'បុគ្គលិកសកម្ម :count នាក់',
     'office_time_rank_help' => 'លេខតូចបង្ហាញមុន។ លំដាប់នេះអនុវត្តចំពោះកាលវិភាគរួម។',
     'office_time_rank_branch_access' => 'ការកែប្រែលំដាប់ត្រូវការសិទ្ធិចូលប្រើគ្រប់សាខាដែលប្រើកាលវិភាគនេះ។',
     'office_time_replacement_help' => 'បើអ្នកលុបកាលវិភាគនេះ ការចាត់តាំងបុគ្គលិក កំណត់ត្រាវត្តមាន និងកំណត់ត្រាផ្ទេរនឹងប្រើកាលវិភាគជំនួស។',

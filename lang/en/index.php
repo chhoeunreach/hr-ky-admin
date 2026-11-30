@@ -1284,6 +1284,7 @@ return [
     'office_time_replacement' => 'Replacement office time',
     'office_time_recommended' => 'Recommended',
     'office_time_rank' => 'Rank',
+    'office_time_employee_count' => '{1} :count active employee|[0,*] :count active employees',
     'office_time_rank_help' => 'Lower numbers appear first. Rank applies to the shared schedule.',
     'office_time_rank_branch_access' => 'Changing this rank requires access to every branch using the schedule.',
     'office_time_replacement_help' => 'If you delete this schedule, its employee assignments, attendance, and transfer records will use the replacement.',
