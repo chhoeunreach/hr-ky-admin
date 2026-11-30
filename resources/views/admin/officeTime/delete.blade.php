@@ -35,6 +35,7 @@
                         @php
                             $branchName = $branches->find($branchKey)?->name;
                             $options = $officeTime->branch_id ? $replacements->where('branch_id', $branchKey) : $replacements;
+                            $selectedReplacement = old("replacement_ids.$branchKey", $options->count() === 1 ? $options->first()->id : null);
                         @endphp
                         <fieldset class="mt-3" data-replacement-branch="{{ $branchKey }}">
                             <label class="form-label" for="office-time-replacement-{{ $branchKey }}">
@@ -44,7 +45,7 @@
                             <select class="form-select" id="office-time-replacement-{{ $branchKey }}" name="replacement_ids[{{ $branchKey }}]">
                                 <option value="">{{ __('index.select_office_time') }}</option>
                                 @foreach($options as $replacement)
-                                    <option value="{{ $replacement->id }}" @selected(old("replacement_ids.$branchKey") == $replacement->id)>
+                                    <option value="{{ $replacement->id }}" @selected($selectedReplacement == $replacement->id)>
                                         {{ $replacement->shift }} ({{ $replacement->opening_time }} – {{ $replacement->closing_time }})
                                         @if(!$officeTime->branch_id && $replacement->branch_id)
                                             — {{ $branches->find($replacement->branch_id)?->name }}
@@ -66,24 +67,39 @@
             </div>
         </div>
     </section>
+@endsection
+
+@section('scripts')
     @if($linkedTargets->isNotEmpty())
         <script>
-            (() => {
+            $(function () {
                 const form = document.getElementById('office-time-delete-form');
                 const groups = form.querySelectorAll('[data-replacement-branch]');
                 const updateReplacements = () => {
                     groups.forEach(group => {
                         const branch = document.getElementById('office-time-branch-' + group.dataset.replacementBranch);
                         const selected = !branch || branch.checked;
+                        const select = group.querySelector('select');
                         group.hidden = !selected;
-                        group.disabled = !selected;
-                        group.querySelector('select').required = selected;
+                        select.disabled = !selected;
+                        select.required = selected;
                     });
                 };
 
                 form.addEventListener('change', updateReplacements);
                 updateReplacements();
-            })();
+
+                $(form).find('[data-replacement-branch] select').filter(function () {
+                    return this.options.length > 1;
+                }).select2({
+                    width: '100%',
+                    placeholder: @json(__('index.select_office_time')),
+                    minimumResultsForSearch: 0,
+                    language: {
+                        noResults: () => @json(__('index.no_records_found')),
+                    },
+                });
+            });
         </script>
     @endif
 @endsection

@@ -352,6 +352,23 @@ class OfficeTimeBranchSelectionTest extends TestCase
         $this->get($url)->assertOk()->assertSee('replacement_ids[1]');
     }
 
+    public function test_delete_preselects_a_replacement_only_when_it_is_the_only_eligible_option(): void
+    {
+        $this->addReplacementSchedule(6, 1, 'Central replacement');
+        $this->addReplacementSchedule(7, 2, 'North morning');
+        $this->addReplacementSchedule(8, 2, 'North evening');
+        DB::table('attendances')->insert([['office_time_id' => 1], ['office_time_id' => 2]]);
+
+        $url = route('admin.office-times.delete', 1);
+        $preview = $this->get($url)->assertOk();
+        $this->assertMatchesRegularExpression('/<option value="6"\s+selected/', $preview->getContent());
+        $this->assertDoesNotMatchRegularExpression('/<option value="[78]"\s+selected/', $preview->getContent());
+        $this->assertDatabaseHas('attendances', ['office_time_id' => 1]);
+
+        $preview = $this->withSession(['_old_input' => ['replacement_ids' => [2 => 8]]])->get($url)->assertOk();
+        $this->assertMatchesRegularExpression('/<option value="8"\s+selected/', $preview->getContent());
+    }
+
     public function test_delete_works_with_the_existing_route_action_and_older_transfer_schema(): void
     {
         Schema::drop('transfers');
