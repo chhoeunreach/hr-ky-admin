@@ -19,6 +19,7 @@ class DeliveryApiController extends Controller
 {
     const PROOF_UPLOAD_PATH = 'uploads/delivery-proofs/';
     const COMPLETION_SELFIE_UPLOAD_PATH = 'uploads/delivery-completion-selfies/';
+    const ACTION_SELFIE_UPLOAD_PATH = 'uploads/delivery-action-selfies/';
 
     /**
      * Get driver's current active delivery (if any)
@@ -461,14 +462,17 @@ class DeliveryApiController extends Controller
 
             $validated = $request->validate([
                 'destination_branch_id' => ['nullable', 'integer'],
+                'arrival_selfie' => ['required', 'image', 'max:10240', 'mimes:jpg,jpeg,png,webp'],
                 'latitude' => ['nullable', 'numeric'],
                 'longitude' => ['nullable', 'numeric'],
                 'notes' => ['nullable', 'string'],
             ]);
 
+            $selfiePath = $this->storeActionSelfie($request, $delivery, 'arrival');
             $now = Carbon::now();
             $updateData = [
                 'status' => Delivery::STATUS_ARRIVED,
+                'notes' => ($delivery->notes ? $delivery->notes . "\n" : '') . 'មកដល់សាខា Selfie: ' . $selfiePath,
             ];
 
             if (!empty($validated['destination_branch_id'])) {
@@ -609,14 +613,17 @@ class DeliveryApiController extends Controller
 
             $validated = $request->validate([
                 'destination_branch_id' => ['nullable', 'integer', 'exists:branches,id'],
+                'departure_selfie' => ['required', 'image', 'max:10240', 'mimes:jpg,jpeg,png,webp'],
                 'latitude' => ['nullable', 'numeric'],
                 'longitude' => ['nullable', 'numeric'],
                 'notes' => ['nullable', 'string'],
             ]);
 
+            $selfiePath = $this->storeActionSelfie($request, $delivery, 'departure');
             $now = Carbon::now();
             $updateData = [
                 'status' => Delivery::STATUS_IN_TRANSIT,
+                'notes' => ($delivery->notes ? $delivery->notes . "\n" : '') . 'ចាកចេញពីសាខា Selfie: ' . $selfiePath,
             ];
 
             $departedFrom = $delivery->destinationBranch()->value('name')
@@ -644,7 +651,8 @@ class DeliveryApiController extends Controller
                 $updateData['destination_longitude'] = $nextBranch->branch_location_longitude;
 
                 $routeNote = 'ចាកចេញពីសាខា៖ ' . $departedFrom
-                    . ' ទៅកាន់សាខា៖ ' . $nextBranch->name;
+                    . ' ទៅកាន់សាខា៖ ' . $nextBranch->name
+                    . ' Selfie: ' . $selfiePath;
                 if (!empty($validated['notes'])) {
                     $routeNote .= ' (' . $validated['notes'] . ')';
                 }
@@ -790,4 +798,19 @@ class DeliveryApiController extends Controller
             return AppHelper::sendErrorResponse($e->getMessage(), 500);
         }
     }
+
+    /** Save a required selfie for an individual branch route action. */
+    private function storeActionSelfie(Request $request, Delivery $delivery, string $action): string
+    {
+        $file = $request->file($action === 'arrival' ? 'arrival_selfie' : 'departure_selfie');
+        $extension = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+        $directory = public_path(self::ACTION_SELFIE_UPLOAD_PATH);
+        if (!File::isDirectory($directory)) {
+            File::makeDirectory($directory, 0755, true, true);
+        }
+        $filename = Str::uuid() . '_' . $delivery->id . '_' . $action . '.' . $extension;
+        $file->move($directory, $filename);
+        return self::ACTION_SELFIE_UPLOAD_PATH . $filename;
+    }
+
 }
