@@ -492,6 +492,8 @@ Route::prefix('v1/delivery')->group(function () {
         Route::post('ping-location', [\App\Http\Controllers\Api\DeliveryApiController::class, 'pingLocation']);
         Route::post('{id}/ping-location', [\App\Http\Controllers\Api\DeliveryApiController::class, 'pingLocation']);
         Route::post('{id}/arrive', [\App\Http\Controllers\Api\DeliveryApiController::class, 'arrive']);
+        Route::post('{id}/handover', [\App\Http\Controllers\Api\DeliveryApiController::class, 'handover']);
+        Route::post('{id}/depart-branch', [\App\Http\Controllers\Api\DeliveryApiController::class, 'departBranch']);
         Route::post('{id}/complete', [\App\Http\Controllers\Api\DeliveryApiController::class, 'complete']);
         Route::post('{id}/cancel', [\App\Http\Controllers\Api\DeliveryApiController::class, 'cancel']);
     });

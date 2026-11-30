@@ -455,6 +455,7 @@ class DeliveryApiController extends Controller
             }
 
             $validated = $request->validate([
+                'destination_branch_id' => ['nullable', 'integer'],
                 'latitude' => ['nullable', 'numeric'],
                 'longitude' => ['nullable', 'numeric'],
                 'notes' => ['nullable', 'string'],
@@ -464,6 +465,22 @@ class DeliveryApiController extends Controller
             $updateData = [
                 'status' => Delivery::STATUS_ARRIVED,
             ];
+
+            if (!empty($validated['destination_branch_id'])) {
+                $targetBranch = Branch::withoutGlobalScope('branch')->find($validated['destination_branch_id']);
+                if ($targetBranch) {
+                    $updateData['destination_branch_id'] = $targetBranch->id;
+                    $updateData['customer_name'] = 'សាខា៖ ' . $targetBranch->name;
+                    $updateData['destination_address'] = $targetBranch->address ?? $targetBranch->name;
+                    if (!empty($targetBranch->phone)) {
+                        $updateData['customer_phone'] = $targetBranch->phone;
+                    }
+                    if ($targetBranch->branch_location_latitude !== null && $targetBranch->branch_location_longitude !== null) {
+                        $updateData['destination_latitude'] = (float) $targetBranch->branch_location_latitude;
+                        $updateData['destination_longitude'] = (float) $targetBranch->branch_location_longitude;
+                    }
+                }
+            }
 
             if (isset($validated['latitude']) && isset($validated['longitude'])) {
                 $updateData['current_latitude'] = (float) $validated['latitude'];
@@ -491,6 +508,132 @@ class DeliveryApiController extends Controller
             return response()->json([
                 'status' => true,
                 'message' => 'បានមកដល់សាខាគោលដៅដោយជោគជ័យ (Arrived at destination branch)',
+                'status_code' => 200,
+                'data' => $delivery,
+            ]);
+        } catch (Exception $e) {
+            return AppHelper::sendErrorResponse($e->getMessage(), 500);
+        }
+    }
+
+    /**
+     * Record handover of goods at branch (with optional proof photo)
+     */
+    public function handover(Request $request, $id): JsonResponse
+    {
+        try {
+            $user = $request->user();
+            $delivery = Delivery::where('id', $id)
+                ->where('user_id', $user->id)
+                ->firstOrFail();
+
+            if (!$delivery->is_active) {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'ការដឹកជញ្ជូននេះមិនស្ថិតក្នុងស្ថានភាពសកម្មឡើយ',
+                    'status_code' => 400,
+                ], 400);
+            }
+
+            $validated = $request->validate([
+                'proof_photo' => ['nullable', 'file', 'max:15360', 'mimes:jpg,jpeg,png,webp'],
+                'notes' => ['nullable', 'string'],
+            ]);
+
+            $proofPath = null;
+            if ($request->hasFile('proof_photo')) {
+                $file = $request->file('proof_photo');
+                $ext = strtolower($file->getClientOriginalExtension());
+                $dir = public_path(self::PROOF_UPLOAD_PATH);
+                if (!File::isDirectory($dir)) {
+                    File::makeDirectory($dir, 0755, true, true);
+                }
+                $filename = time() . '_' . $delivery->id . '_handover.' . $ext;
+                $file->move($dir, $filename);
+                $proofPath = self::PROOF_UPLOAD_PATH . $filename;
+            }
+
+            $updateData = [];
+            if ($proofPath) {
+                $updateData['proof_photo_path'] = $proofPath;
+            }
+            if (!empty($validated['notes'])) {
+                $updateData['notes'] = ($delivery->notes ? $delivery->notes . "\n" : '') . 'ប្រគល់ទំនិញ៖ ' . $validated['notes'];
+            }
+
+            if (!empty($updateData)) {
+                $delivery->update($updateData);
+            }
+
+            $delivery->load(['user:id,name,phone,avatar', 'branch:id,name', 'destinationBranch:id,name']);
+
+            return response()->json([
+                'status' => true,
+                'message' => 'បានប្រគល់ទំនិញដោយជោគជ័យ (Handed over goods)',
+                'status_code' => 200,
+                'data' => $delivery,
+            ]);
+        } catch (Exception $e) {
+            return AppHelper::sendErrorResponse($e->getMessage(), 500);
+        }
+    }
+
+    /**
+     * Driver departs from destination branch heading back to origin branch
+     */
+    public function departBranch(Request $request, $id): JsonResponse
+    {
+        try {
+            $user = $request->user();
+            $delivery = Delivery::where('id', $id)
+                ->where('user_id', $user->id)
+                ->firstOrFail();
+
+            if (!$delivery->is_active) {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'ការដឹកជញ្ជូននេះមិនស្ថិតក្នុងស្ថានភាពសកម្មឡើយ (Delivery is not active)',
+                    'status_code' => 400,
+                ], 400);
+            }
+
+            $validated = $request->validate([
+                'latitude' => ['nullable', 'numeric'],
+                'longitude' => ['nullable', 'numeric'],
+                'notes' => ['nullable', 'string'],
+            ]);
+
+            $now = Carbon::now();
+            $updateData = [
+                'status' => Delivery::STATUS_IN_TRANSIT,
+            ];
+
+            if (isset($validated['latitude']) && isset($validated['longitude'])) {
+                $updateData['current_latitude'] = (float) $validated['latitude'];
+                $updateData['current_longitude'] = (float) $validated['longitude'];
+                $updateData['last_ping_at'] = $now;
+            }
+
+            if (!empty($validated['notes'])) {
+                $updateData['notes'] = ($delivery->notes ? $delivery->notes . "\n" : '') . 'ចាកចេញពីសាខា៖ ' . $validated['notes'];
+            }
+
+            $delivery->update($updateData);
+
+            Cache::put("delivery_loc_{$delivery->id}", [
+                'lat' => $delivery->current_latitude,
+                'lng' => $delivery->current_longitude,
+                'heading' => $delivery->heading,
+                'speed' => 0.0,
+                'status' => Delivery::STATUS_IN_TRANSIT,
+                'updated_at' => $now->toIso8601String(),
+            ], 86400);
+
+            $delivery->load(['user:id,name,phone,avatar', 'branch:id,name', 'destinationBranch:id,name']);
+
+            return response()->json([
+                'status' => true,
+                'message' => 'បានចាកចេញពីសាខាដើម្បីធ្វើដំណើរត្រឡប់មកវិញ (Departed branch)',
                 'status_code' => 200,
                 'data' => $delivery,
             ]);
