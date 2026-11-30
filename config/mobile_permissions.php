@@ -71,6 +71,9 @@ return [
         'DeliveryApiController@active' => ['delivery', 'mobile.menu.delivery'],
         'DeliveryApiController@store' => ['delivery', 'mobile.menu.delivery'],
         'DeliveryApiController@pingLocation' => ['delivery', 'mobile.menu.delivery'],
+        'DeliveryApiController@arrive' => ['delivery', 'mobile.menu.delivery'],
+        'DeliveryApiController@handover' => ['delivery', 'mobile.menu.delivery'],
+        'DeliveryApiController@departBranch' => ['delivery', 'mobile.menu.delivery'],
         'DeliveryApiController@complete' => ['delivery', 'mobile.menu.delivery'],
         'DeliveryApiController@cancel' => ['delivery', 'mobile.menu.delivery'],
         // Web Admin Permissions Mapping
