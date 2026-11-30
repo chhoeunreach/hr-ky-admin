@@ -104,17 +104,23 @@ class OfficeTimeRepository
         $representatives = $schedules->reorder()->selectRaw('MIN(id)')
             ->groupBy('office_time_schedule_id')
             ->groupByRaw('CASE WHEN branch_id IS NULL THEN id ELSE 0 END');
-        $results = OfficeTime::whereIn('id', $representatives)->orderBy('id');
+        $results = OfficeTime::whereIn('id', $representatives)
+            ->orderByRaw('CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END')
+            ->orderBy('sort_order')->orderBy('id');
         $perPage = $pageSize === 'all' ? max(1, $results->count()) : (int) $pageSize;
 
         return $results->paginate($perPage)->withQueryString();
     }
 
-    public function store(array $validatedData): OfficeTime
+    public function store(array $validatedData, bool $updateExistingRank = true): OfficeTime
     {
-        return DB::transaction(function () use ($validatedData) {
+        return DB::transaction(function () use ($validatedData, $updateExistingRank) {
+            $scheduleId = OfficeTimeSchedule::resolveId($validatedData);
+            if ($updateExistingRank && array_key_exists('sort_order', $validatedData)) {
+                $this->setScheduleRank($scheduleId, $validatedData['sort_order']);
+            }
             $assignment = Arr::only($validatedData, ['id', 'company_id', 'branch_id', 'created_by', 'updated_by', 'created_at', 'updated_at']) + [
-                'office_time_schedule_id' => OfficeTimeSchedule::resolveId($validatedData),
+                'office_time_schedule_id' => $scheduleId,
                 'created_by' => Auth::id(),
                 'updated_by' => Auth::id(),
                 'created_at' => now(),
@@ -178,6 +184,30 @@ class OfficeTimeRepository
             ->where('schedule_fingerprint', OfficeTimeSchedule::fingerprint($schedule))->pluck('branch_id');
 
         return array_diff($branchIds, $existing->all());
+    }
+
+    public function canSetScheduleRank(int $scheduleId): bool
+    {
+        $allowedBranches = AppHelper::branchIdsForFilter();
+
+        return $allowedBranches === null || !DB::table(OfficeTimeSchedule::ASSIGNMENTS)
+            ->where('office_time_schedule_id', $scheduleId)
+            ->where(fn ($query) => $query->whereNull('branch_id')->orWhereNotIn('branch_id', $allowedBranches))
+            ->exists();
+    }
+
+    public function setScheduleRank(int $scheduleId, ?int $rank): void
+    {
+        $schedule = DB::table(OfficeTimeSchedule::TABLE)->where('id', $scheduleId);
+        $current = (clone $schedule)->lockForUpdate()->value('sort_order');
+        if (($current === null ? null : (int) $current) === $rank) {
+            return;
+        }
+        if (!$this->canSetScheduleRank($scheduleId)) {
+            throw new \DomainException(__('index.office_time_rank_branch_access'));
+        }
+
+        $schedule->update(['sort_order' => $rank]);
     }
 
     public function validateTime(Builder $schedules, array $branchIds, string $startTime, string $endTime, array $excludedIds): bool
@@ -308,6 +338,9 @@ class OfficeTimeRepository
     {
         DB::transaction(function () use ($officeTime, $validatedData) {
             $scheduleId = OfficeTimeSchedule::resolveId($validatedData + $officeTime->getRawOriginal());
+            if (array_key_exists('sort_order', $validatedData)) {
+                $this->setScheduleRank($scheduleId, $validatedData['sort_order']);
+            }
             $assignment = Arr::only($validatedData, ['branch_id']) + [
                 'office_time_schedule_id' => $scheduleId,
                 'updated_by' => Auth::id(),

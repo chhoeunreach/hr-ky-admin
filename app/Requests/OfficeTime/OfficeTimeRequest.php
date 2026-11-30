@@ -46,6 +46,7 @@ class OfficeTimeRequest extends FormRequest
             'opening_time' => 'required|date_format:H:i',
             'closing_time' => ['required','date_format:H:i',new NightShiftValidation($this->opening_time, $this->shift_type),],
             'shift' => ['required'],
+            'sort_order' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
             'category' => ['required',Rule::in(OfficeTime::CATEGORY)],
             'shift_type' => ['required', Rule::in(array_column(ShiftTypeEnum::cases(), 'value'))],
             'is_early_check_in' => ['nullable','required_if:shift_type,'.ShiftTypeEnum::night->value],
@@ -87,6 +88,11 @@ class OfficeTimeRequest extends FormRequest
             'is_late_check_in.required_if' => 'The late check-in is required when Shift Type is'.ucfirst(ShiftTypeEnum::night->value),
             'is_late_check_out.required_if' => 'The late check-out is required when Shift Type is'.ucfirst(ShiftTypeEnum::night->value),
         ];
+    }
+
+    public function attributes(): array
+    {
+        return ['sort_order' => __('index.office_time_rank')];
     }
 
 }

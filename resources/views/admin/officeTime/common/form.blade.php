@@ -50,6 +50,15 @@
                value="{{ old('closing_time', isset($officeTime) ? convertTimeFormat($officeTime->closing_time) : '')}}"
                autocomplete="off" placeholder="">
     </div>
+    <div class="col-lg-4 col-md-6 mb-3">
+        <label for="office_time_rank" class="form-label">{{ __('index.office_time_rank') }}</label>
+        <input type="number" class="form-control" id="office_time_rank" name="sort_order"
+               min="0" max="2147483647" step="1" value="{{ old('sort_order', $officeTime->sort_order ?? '') }}"
+               aria-describedby="office_time_rank_help" @disabled(!($canSetRank ?? true))>
+        <div id="office_time_rank_help" class="form-text">
+            {{ __('index.'.(($canSetRank ?? true) ? 'office_time_rank_help' : 'office_time_rank_branch_access')) }}
+        </div>
+    </div>
 </div>
 
 @php

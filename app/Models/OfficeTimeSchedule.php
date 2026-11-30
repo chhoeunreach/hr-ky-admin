@@ -49,6 +49,9 @@ class OfficeTimeSchedule
     {
         $values = self::values($attributes);
         $fingerprint = hash('sha256', serialize($values));
+        if (array_key_exists('sort_order', $attributes)) {
+            $values['sort_order'] = $attributes['sort_order'];
+        }
         DB::table(self::TABLE)->upsert([$values + ['fingerprint' => $fingerprint]], ['fingerprint'], ['fingerprint']);
 
         return DB::table(self::TABLE)->where('fingerprint', $fingerprint)->value('id');

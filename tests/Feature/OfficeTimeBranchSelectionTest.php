@@ -99,6 +99,7 @@ class OfficeTimeBranchSelectionTest extends TestCase
 
         DB::table('attendances')->insert(['office_time_id' => 1]);
         (require database_path('migrations/2026_11_30_000001_share_identical_office_time_schedules.php'))->up();
+        (require database_path('migrations/2026_11_30_000002_add_rank_to_office_time_schedules.php'))->up();
         $this->assertDatabaseHas('attendances', ['office_time_id' => 1]);
         DB::table('attendances')->delete();
         $this->actingAs((new User())->forceFill(['id' => 99, 'company_id' => 1]));
@@ -137,6 +138,7 @@ class OfficeTimeBranchSelectionTest extends TestCase
         DB::table('attendances')->insert(['office_time_id' => 1]);
         DB::table('transfers')->insert(['office_time_id' => 3, 'old_office_time_id' => 2]);
         $migration = require database_path('migrations/2026_11_30_000001_share_identical_office_time_schedules.php');
+        (require database_path('migrations/2026_11_30_000002_add_rank_to_office_time_schedules.php'))->down();
         $migration->down();
 
         $this->assertDatabaseHas('office_times', ['id' => 2, 'branch_id' => 2, 'opening_time' => '09:00:00']);
@@ -149,6 +151,51 @@ class OfficeTimeBranchSelectionTest extends TestCase
         $this->assertSame(3, DB::table(OfficeTimeSchedule::TABLE)->count());
         $this->assertDatabaseHas('users', ['office_time_id' => 2]);
         $this->assertDatabaseHas('transfers', ['office_time_id' => 3, 'old_office_time_id' => 2]);
+    }
+
+    public function test_rank_orders_shared_schedules_and_can_be_changed_or_cleared(): void
+    {
+        $fields = [
+            'branch_ids' => [1, 2, 3], 'select_branches' => 1, 'shift' => 'Ranked schedule',
+            'opening_time' => '07:00', 'closing_time' => '17:00', 'shift_type' => 'day', 'category' => 'full_timer',
+        ];
+        $this->from(route('admin.office-times.create'))->post(route('admin.office-times.store'), $fields + ['sort_order' => -1])
+            ->assertSessionHasErrors('sort_order');
+        $this->post(route('admin.office-times.store'), $fields + ['sort_order' => 10])
+            ->assertRedirect(route('admin.office-times.index'))->assertSessionHas('success');
+
+        $ranked = OfficeTime::where('shift', 'Ranked schedule')->firstOrFail();
+        $this->assertSame(1, OfficeTime::where('shift', 'Ranked schedule')->distinct()->count('office_time_schedule_id'));
+        $list = $this->get(route('admin.office-times.index'))->assertOk();
+        $list->assertSee('<th class="text-center">'.__('index.office_time_rank').'</th>', false);
+        $this->assertSame(['Ranked schedule', 'Day shift', 'Day shift'], $list->viewData('officeTimes')->pluck('shift')->all());
+
+        $editUrl = route('admin.office-times.edit', 1);
+        $version = $this->get($editUrl)->assertOk()->assertSee('id="office_time_rank"', false)->viewData('scheduleVersion');
+        $edit = [
+            'branch_ids' => [1], 'schedule_version' => $version, 'shift' => 'Day shift',
+            'opening_time' => '09:00', 'closing_time' => '18:00', 'shift_type' => 'day', 'category' => 'full_timer',
+        ];
+        $this->put(route('admin.office-times.update', 1), $edit + ['sort_order' => 2])
+            ->assertRedirect(route('admin.office-times.index'))->assertSessionHas('success');
+        $this->assertDatabaseHas('office_times', ['id' => 2, 'sort_order' => 2]);
+        $this->assertSame([2, 10, null], $this->get(route('admin.office-times.index'))
+            ->assertOk()->viewData('officeTimes')->pluck('sort_order')->all());
+
+        $this->actingAs((new User())->forceFill(['id' => 99, 'company_id' => 1, 'branch_id' => 1]));
+        $preview = $this->get($editUrl)->assertOk();
+        $this->assertFalse($preview->viewData('canSetRank'));
+        $edit['schedule_version'] = $preview->viewData('scheduleVersion');
+        $this->from($editUrl)->put(route('admin.office-times.update', 1), $edit + ['sort_order' => 7])
+            ->assertRedirect($editUrl)->assertSessionHas('danger');
+        $this->assertDatabaseHas('office_times', ['id' => 1, 'sort_order' => 2]);
+
+        $this->actingAs((new User())->forceFill(['id' => 99, 'company_id' => 1]));
+        $this->put(route('admin.office-times.update', 1), $edit + ['sort_order' => null])
+            ->assertRedirect(route('admin.office-times.index'))->assertSessionHas('success');
+        $this->assertDatabaseHas('office_times', ['id' => 1, 'sort_order' => null]);
+        $this->assertSame($ranked->id, $this->get(route('admin.office-times.index'))
+            ->assertOk()->viewData('officeTimes')->first()->id);
     }
 
     public function test_all_branches_schedule_is_listed_once_and_inherited_by_new_branches(): void

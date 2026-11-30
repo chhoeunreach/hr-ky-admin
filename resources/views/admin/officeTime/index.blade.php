@@ -87,6 +87,7 @@
                         <thead>
                         <tr>
                             <th>#</th>
+                            <th class="text-center">{{ __('index.office_time_rank') }}</th>
                             <th class="text-center">{{ __('index.opening_time') }}</th>
                             <th class="text-center">{{ __('index.closing_time') }}</th>
                             <th class="text-center">{{ __('index.shift') }}</th>

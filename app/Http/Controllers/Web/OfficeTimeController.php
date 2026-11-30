@@ -7,6 +7,7 @@ use App\Helpers\AppHelper;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\OfficeTime;
+use App\Models\OfficeTimeSchedule;
 use App\Repositories\BranchRepository;
 use App\Repositories\OfficeTimeRepository;
 use App\Repositories\UserRepository;
@@ -101,6 +102,9 @@ class OfficeTimeController extends Controller
         try {
             $validatedData = $request->validated();
             $schedule = $this->scheduleFields($validatedData);
+            if (!isset($schedule['sort_order'])) {
+                unset($schedule['sort_order']);
+            }
             $schedule['company_id'] = AppHelper::getAuthUserCompanyId();
             $schedule['opening_time'] .= ':00';
             $schedule['closing_time'] .= ':00';
@@ -113,6 +117,9 @@ class OfficeTimeController extends Controller
                 $missingBranchIds = $this->officeTimeRepo->unscheduledBranchIds(clone $schedules, $schedule, $branchIds);
                 $this->checkDuplicateHours($schedules, $missingBranchIds, $schedule);
 
+                if (!$missingBranchIds && isset($schedule['sort_order'])) {
+                    $this->officeTimeRepo->setScheduleRank(OfficeTimeSchedule::resolveId($schedule), $schedule['sort_order']);
+                }
                 foreach ($missingBranchIds as $branchId) {
                     $this->officeTimeRepo->store($schedule + ['branch_id' => $branchId]);
                 }
@@ -156,8 +163,9 @@ class OfficeTimeController extends Controller
             $category = OfficeTime::CATEGORY;
             $scheduleVersion = $this->scheduleVersion($officeTime);
             $savedBranchIds = $this->officeTimeRepo->savedBranchIdsBySchedule($schedules, new Collection([$officeTime]))->get($officeTime->id);
+            $canSetRank = $this->officeTimeRepo->canSetScheduleRank($officeTime->office_time_schedule_id);
 
-            return view($this->view.'edit', compact('officeTime', 'shifts', 'category', 'branch', 'scheduleVersion', 'savedBranchIds'));
+            return view($this->view.'edit', compact('officeTime', 'shifts', 'category', 'branch', 'scheduleVersion', 'savedBranchIds', 'canSetRank'));
         }catch(\Exception $exception){
             return redirect()->back()->with('danger', $exception->getMessage());
         }
@@ -212,9 +220,12 @@ class OfficeTimeController extends Controller
                     $this->officeTimeRepo->update($officeTime, $changes + ['branch_id' => array_shift($missingBranchIds)]);
                 }
 
-                $copy = $changes + Arr::only($officeTime->getRawOriginal(), ['is_active', 'holiday_count', 'description']);
+                $copy = $changes + Arr::only($officeTime->getRawOriginal(), ['is_active', 'holiday_count', 'description', 'sort_order']);
                 foreach ($missingBranchIds as $branchId) {
-                    $this->officeTimeRepo->store($copy + ['company_id' => $companyId, 'branch_id' => $branchId]);
+                    $this->officeTimeRepo->store(
+                        $copy + ['company_id' => $companyId, 'branch_id' => $branchId],
+                        updateExistingRank: array_key_exists('sort_order', $changes)
+                    );
                 }
             }, 3);
 
