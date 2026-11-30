@@ -170,11 +170,38 @@ class OfficeTimeBranchSelectionTest extends TestCase
         $this->assertDatabaseHas('office_times', ['id' => 5, 'opening_time' => '10:00:00']);
     }
 
+    public function test_edit_reopens_with_all_saved_branches_checked(): void
+    {
+        DB::table('office_times')->where('id', 2)->update(['is_late_check_in' => true, 'checkin_after' => 10]);
+        $url = route('admin.office-times.edit', 1);
+        $edit = $this->get($url)->assertOk();
+        $this->assertEqualsCanonicalizing([1, 3], $edit->viewData('savedBranchIds'));
+
+        $branchIds = [1, 2, 3, 5];
+        $this->put(route('admin.office-times.update', 1), [
+            'branch_ids' => $branchIds, 'schedule_version' => $edit->viewData('scheduleVersion'),
+            'opening_time' => '08:00', 'closing_time' => '18:00', 'shift' => 'Early day shift',
+            'shift_type' => 'day', 'category' => 'full_timer',
+            'is_late_check_in' => 1, 'checkin_after' => 15,
+        ])->assertRedirect(route('admin.office-times.index'))->assertSessionHas('success');
+
+        $saved = DB::table('office_times')->where('shift', 'Early day shift')->orderBy('branch_id')->pluck('id', 'branch_id');
+        $this->assertSame($branchIds, $saved->keys()->all());
+
+        foreach ($saved as $scheduleId) {
+            $page = $this->get(route('admin.office-times.edit', $scheduleId))->assertOk();
+            foreach ($branchIds as $branchId) {
+                $this->assertMatchesRegularExpression('/id="office-time-branch-'.$branchId.'"[^>]*\bchecked\b/', $page->getContent());
+            }
+        }
+    }
+
     public function test_delete_preview_is_read_only_and_deletes_all_matching_branches_after_confirmation(): void
     {
         $preview = $this->get(route('admin.office-times.delete', 1))->assertOk()
             ->assertSee('office-time-select-all')->assertSee('North')->assertSee('South')
             ->assertDontSee('Different hours')->assertDontSee('Other company');
+        $this->assertDoesNotMatchRegularExpression('/id="office-time-branch-2"[^>]*\bchecked\b/', $preview->getContent());
         $this->assertDatabaseCount('office_times', 5);
 
         $this->delete(route('admin.office-times.destroy', 1), [

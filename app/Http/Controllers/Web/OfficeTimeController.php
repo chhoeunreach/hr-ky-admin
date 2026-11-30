@@ -22,6 +22,14 @@ use Illuminate\Support\Facades\DB;
 class OfficeTimeController extends Controller
 {
     use CustomAuthorizesRequests;
+
+    private const ATTENDANCE_RULES = [
+        'is_early_check_in' => 'checkin_before',
+        'is_early_check_out' => 'checkout_before',
+        'is_late_check_in' => 'checkin_after',
+        'is_late_check_out' => 'checkout_after',
+    ];
+
     private $view = 'admin.officeTime.';
 
     public function __construct(protected OfficeTimeRepository $officeTimeRepo, protected UserRepository $userRepository,
@@ -129,12 +137,21 @@ class OfficeTimeController extends Controller
         $this->authorize('edit_office_time');
         try{
             $branch = $this->officeTimeBranches();
-            $officeTime = $this->findSchedule($this->branchSchedules($branch), $id);
+            $schedules = $this->branchSchedules($branch);
+            $officeTime = $this->findSchedule($schedules, $id);
             $shifts = ShiftTypeEnum::cases();
             $category = OfficeTime::CATEGORY;
             $scheduleVersion = $this->scheduleVersion($officeTime);
+            $savedBranchIds = null;
+            if ($officeTime->branch_id) {
+                $ruleFields = array_merge(array_keys(self::ATTENDANCE_RULES), array_values(self::ATTENDANCE_RULES));
+                $savedBranchIds = $this->officeTimeRepo->matchingSchedules($schedules, $officeTime)
+                    ->whereNotNull('branch_id')
+                    ->where(Arr::only($officeTime->getRawOriginal(), $ruleFields))
+                    ->distinct()->pluck('branch_id')->all();
+            }
 
-            return view($this->view.'edit', compact('officeTime','shifts','category','branch','scheduleVersion'));
+            return view($this->view.'edit', compact('officeTime', 'shifts', 'category', 'branch', 'scheduleVersion', 'savedBranchIds'));
         }catch(\Exception $exception){
             return redirect()->back()->with('danger', $exception->getMessage());
         }
@@ -391,12 +408,7 @@ class OfficeTimeController extends Controller
     private function scheduleFields(array $data): array
     {
         $schedule = Arr::except($data, ['branch_id', 'branch_ids', 'schedule_version']);
-        foreach ([
-            'is_early_check_in' => 'checkin_before',
-            'is_early_check_out' => 'checkout_before',
-            'is_late_check_in' => 'checkin_after',
-            'is_late_check_out' => 'checkout_after',
-        ] as $flag => $limit) {
+        foreach (self::ATTENDANCE_RULES as $flag => $limit) {
             $schedule[$flag] = $schedule[$flag] ?? 0;
             $schedule[$limit] = $schedule[$flag] == 1 ? $schedule[$limit] : null;
         }

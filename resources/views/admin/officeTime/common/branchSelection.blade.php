@@ -1,7 +1,7 @@
 @php
     $selectedBranches = session()->hasOldInput()
         ? (array) old('branch_ids', [])
-        : [$officeTime->branch_id ?? auth()->user()?->branch_id ?? ($branch->count() === 1 ? $branch->first()->id : null)];
+        : ($savedBranchIds ?? [$officeTime->branch_id ?? auth()->user()?->branch_id ?? ($branch->count() === 1 ? $branch->first()->id : null)]);
 @endphp
 
 @isset($scheduleVersion)
