@@ -56,8 +56,21 @@ class OfficeTimeController extends Controller
             $officeTimes = $this->officeTimeRepo->getAllCompanyOfficeTime(clone $schedules, $filters, $pageSize);
             $savedBranchIds = $this->officeTimeRepo->savedBranchIdsBySchedule($schedules, $officeTimes->getCollection());
 
+            if ($request->header('X-Office-Time-Results') === '1') {
+                return response()->json([
+                    'rows' => view($this->view.'common.list-rows', compact('officeTimes', 'branches', 'savedBranchIds'))->render(),
+                    'pagination' => view($this->view.'common.list-pagination', compact('officeTimes'))->render(),
+                    'count' => number_format($officeTimes->total()),
+                    'lastPage' => $officeTimes->lastPage(),
+                ]);
+            }
+
             return view($this->view . 'index', compact('officeTimes', 'savedBranchIds', 'filters', 'branches', 'shifts', 'category', 'pageSize', 'pageSizes'));
         } catch (\Exception $exception) {
+            if ($request->header('X-Office-Time-Results') === '1') {
+                throw $exception;
+            }
+
             return redirect()->back()->with('danger', $exception->getMessage());
         }
     }
@@ -202,6 +215,10 @@ class OfficeTimeController extends Controller
             $message = $validatedData['shift_type'] === ShiftTypeEnum::night->value
                 ? __('message.office_time_updated_night_shift')
                 : __('message.office_time_updated');
+            if ($request->input('office_time_modal') === '1') {
+                return view($this->view.'common.modal-saved', compact('message'));
+            }
+
             return redirect()->route('admin.office-times.index')
                 ->with('success', $message);
         }catch(\Exception $exception){
@@ -274,6 +291,8 @@ class OfficeTimeController extends Controller
             'replacement_ids' => 'sometimes|array',
             'replacement_ids.*' => 'nullable|integer|min:1',
         ]);
+        $inModal = $request->input('office_time_modal') === '1';
+        $confirmParameters = $inModal ? ['id' => $id, 'office_time_modal' => '1'] : ['id' => $id];
 
         try {
             $schedules = $this->branchSchedules($this->officeTimeBranches());
@@ -306,7 +325,12 @@ class OfficeTimeController extends Controller
                 }
             }, 3);
 
-            return redirect()->route('admin.office-times.index')->with('success', __('message.office_time_deleted'));
+            $message = __('message.office_time_deleted');
+            if ($inModal) {
+                return view($this->view.'common.modal-saved', compact('message'));
+            }
+
+            return redirect()->route('admin.office-times.index')->with('success', $message);
         } catch (QueryException $exception) {
             $message = __('index.office_time_referenced');
             if (!str_starts_with((string) $exception->getCode(), '23')) {
@@ -314,9 +338,9 @@ class OfficeTimeController extends Controller
                 $message = __('index.office_time_delete_failed');
             }
 
-            return redirect()->route('admin.office-times.delete', $id)->withInput()->with('danger', $message);
+            return redirect()->route('admin.office-times.delete', $confirmParameters)->withInput()->with('danger', $message);
         } catch (\DomainException $exception) {
-            return redirect()->route('admin.office-times.delete', $id)->withInput()->with('danger', $exception->getMessage());
+            return redirect()->route('admin.office-times.delete', $confirmParameters)->withInput()->with('danger', $exception->getMessage());
         }
     }
 

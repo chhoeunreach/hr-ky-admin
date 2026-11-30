@@ -1,12 +1,18 @@
 @extends('layouts.master')
 
+@if(request('office_time_modal') === '1')
+    @section('embedded', '1')
+@endif
+
 @section('title', __('index.office_time'))
 @section('action', __('index.delete'))
 
 @section('main-content')
     <section class="content">
         @include('admin.section.flash_message')
-        @include('admin.officeTime.common.breadcrumb')
+        @unless(request('office_time_modal') === '1')
+            @include('admin.officeTime.common.breadcrumb')
+        @endunless
 
         <div class="card">
             <div class="card-body">
@@ -16,6 +22,9 @@
                 <form id="office-time-delete-form" action="{{ route('admin.office-times.destroy', $officeTime->id) }}" method="post">
                     @csrf
                     @method('DELETE')
+                    @if(request('office_time_modal') === '1')
+                        <input type="hidden" name="office_time_modal" value="1">
+                    @endif
                     @if($officeTime->branch_id)
                         @include('admin.officeTime.common.branchSelection', ['branchSelectionHelp' => __('index.office_time_matching_branches')])
                     @else
@@ -51,7 +60,7 @@
 
                     <div class="mt-3">
                         <button type="submit" class="btn btn-danger">{{ __('index.delete') }}</button>
-                        <a class="btn btn-outline-secondary" href="{{ route('admin.office-times.index') }}">{{ __('index.cancel') }}</a>
+                        <a class="btn btn-outline-secondary" data-office-time-cancel href="{{ route('admin.office-times.index') }}">{{ __('index.cancel') }}</a>
                     </div>
                 </form>
             </div>

@@ -9,7 +9,7 @@
             }
         });
 
-        $('.toggleStatus').change(function (event) {
+        $(document).on('change', '#officeTimeTable .toggleStatus', function (event) {
             event.preventDefault();
             var status = $(this).prop('checked') === true ? 1 : 0;
             var href = $(this).attr('href');

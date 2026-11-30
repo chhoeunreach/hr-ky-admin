@@ -138,6 +138,41 @@ class OfficeTimeBranchSelectionTest extends TestCase
             ->assertDontSee('South');
     }
 
+    public function test_modal_update_and_delete_refresh_filtered_office_time_results(): void
+    {
+        $modal = ['office_time_modal' => '1'];
+        $editUrl = route('admin.office-times.edit', ['office_time' => 1] + $modal);
+        $version = $this->get($editUrl)->assertOk()->assertSee('name="office_time_modal"', false)->viewData('scheduleVersion');
+        $fields = $modal + [
+            'branch_ids' => [1], 'schedule_version' => $version,
+            'opening_time' => '08:00', 'closing_time' => '18:00', 'category' => 'full_timer', 'shift_type' => 'day',
+        ];
+        $this->from($editUrl)->put(route('admin.office-times.update', 1), $fields)
+            ->assertRedirect($editUrl)->assertSessionHasErrors('shift');
+        $this->put(route('admin.office-times.update', 1), $fields + ['shift' => 'Updated shift'])
+            ->assertOk()->assertSee('data-office-time-saved', false);
+
+        $listUrl = route('admin.office-times.index', ['branch_id' => 1, 'search' => 'Updated shift', 'per_page' => 10]);
+        $headers = ['X-Office-Time-Results' => '1'];
+        $result = $this->getJson($listUrl, $headers)->assertOk()->assertJsonPath('count', '1')->assertJsonPath('lastPage', 1);
+        $this->assertStringContainsString('Updated shift', $result->json('rows'));
+        $this->assertStringContainsString('data-open-office-time-action', $result->json('rows'));
+        $this->assertStringContainsString('id="officeTimePagination"', $result->json('pagination'));
+
+        DB::table('users')->insert(['office_time_id' => 1, 'status' => 'verified']);
+        $this->addReplacementSchedule(6, 1, 'Central replacement');
+        $deleteUrl = route('admin.office-times.delete', ['id' => 1] + $modal);
+        $version = $this->get($deleteUrl)->assertOk()->assertSee('name="office_time_modal"', false)->viewData('scheduleVersion');
+        $fields = $modal + ['branch_ids' => [1], 'schedule_version' => $version];
+        $this->delete(route('admin.office-times.destroy', 1), $fields)->assertRedirect($deleteUrl)->assertSessionHas('danger');
+        $this->delete(route('admin.office-times.destroy', 1), $fields + ['replacement_ids' => [1 => 6]])
+            ->assertOk()->assertSee('data-office-time-saved', false);
+
+        $result = $this->getJson($listUrl, $headers)->assertOk()->assertJsonPath('count', '0')->assertJsonPath('lastPage', 1);
+        $this->assertStringNotContainsString('Updated shift', $result->json('rows'));
+        $this->assertDatabaseHas('users', ['office_time_id' => 6]);
+    }
+
     public function test_add_shows_select_all_and_creates_a_schedule_in_each_selected_branch(): void
     {
         $form = $this->get(route('admin.office-times.create'))->assertOk()
