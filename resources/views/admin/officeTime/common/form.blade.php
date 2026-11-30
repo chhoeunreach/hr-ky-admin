@@ -1,22 +1,9 @@
 <div class="row">
-    @if(isset($officeTime) && $officeTime->branch_id)
-        <div class="col-lg-4 col-md-6 mb-4">
-            @include('admin.officeTime.common.branchSelection')
-        </div>
-    @elseif(isset($officeTime) || !isset(auth()->user()->branch_id))
-        <div class="col-lg-4 col-md-6 mb-4">
-            <label for="branch_id" class="form-label">{{ __('index.branch') }} <span style="color: red">*</span></label>
-            <select class="form-select" id="branch_id" name="branch_id">
-                <option selected disabled>{{ __('index.select_branch') }}</option>
-                @foreach($branch as $value)
-                    <option
-                        value="{{ $value->id }}" {{ (old('branch_id') == $value->id) ? 'selected' : '' }}>
-                        {{ ucfirst($value->name) }}
-                    </option>
-                @endforeach
-            </select>
-        </div>
-    @endif
+    <div class="col-lg-4 col-md-6 mb-4">
+        @include('admin.officeTime.common.branchSelection', [
+            'branchSelectionHelp' => isset($officeTime) ? __('index.office_time_edit_branches') : null,
+        ])
+    </div>
     <div class="col-lg-4 col-md-6 mb-3">
         <label for="shift" class="form-label">{{ __('index.shift') }} <span style="color: red">*</span></label>
         <input type="text" min="0" class="form-control" id="holiday_count" name="shift"

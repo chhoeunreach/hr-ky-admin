@@ -5,9 +5,16 @@ namespace App\Repositories;
 use App\Helpers\AppHelper;
 use App\Models\OfficeTime;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 class OfficeTimeRepository
 {
+    private const SCHEDULE_REFERENCES = [
+        ['users', 'office_time_id'],
+        ['attendances', 'office_time_id'],
+        ['transfers', 'office_time_id'],
+        ['transfers', 'old_office_time_id'],
+    ];
 
     public function getAllCompanyOfficeTime($filterParameters, $with = [], $select = ['*'])
     {
@@ -56,9 +63,13 @@ class OfficeTimeRepository
             ->where('closing_time', $officeTime->getRawOriginal('closing_time'));
     }
 
-    public function validateTime($startTime, $endTime)
+    public function validateTime(Builder $schedules, array $branchIds, string $startTime, string $endTime, array $excludedIds): bool
     {
-        return OfficeTime::where('opening_time', $startTime)->where('closing_time', $endTime)->exists();
+        return $branchIds && $schedules->whereIn('branch_id', $branchIds)
+            ->whereNotIn('id', $excludedIds)
+            ->where('opening_time', $startTime)
+            ->where('closing_time', $endTime)
+            ->exists();
     }
 
     public function getAllOnlyActiveCompanyOfficeTime($select = ['*'])
@@ -85,6 +96,24 @@ class OfficeTimeRepository
     public function delete($officeTime)
     {
         return $officeTime->delete();
+    }
+
+    public function referencedScheduleIds(array $scheduleIds): array
+    {
+        $referencedIds = [];
+        foreach (self::SCHEDULE_REFERENCES as [$table, $column]) {
+            $ids = DB::table($table)->whereIn($column, $scheduleIds)->distinct()->pluck($column)->all();
+            $referencedIds = array_merge($referencedIds, $ids);
+        }
+
+        return array_unique($referencedIds);
+    }
+
+    public function reassignScheduleReferences(array $scheduleIds, int $replacementId): void
+    {
+        foreach (self::SCHEDULE_REFERENCES as [$table, $column]) {
+            DB::table($table)->whereIn($column, $scheduleIds)->update([$column => $replacementId]);
+        }
     }
 
     public function update($officeTime, $validatedData)

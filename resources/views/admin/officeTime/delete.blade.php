@@ -13,14 +13,41 @@
                 <h5>{{ __('index.delete_office_time_confirm') }}</h5>
                 <p>{{ $officeTime->shift }} ({{ $officeTime->opening_time }} – {{ $officeTime->closing_time }})</p>
 
-                <form action="{{ route('admin.office-times.destroy', $officeTime->id) }}" method="post">
+                <form id="office-time-delete-form" action="{{ route('admin.office-times.destroy', $officeTime->id) }}" method="post">
                     @csrf
                     @method('DELETE')
                     @if($officeTime->branch_id)
-                        @include('admin.officeTime.common.branchSelection')
+                        @include('admin.officeTime.common.branchSelection', ['branchSelectionHelp' => __('index.office_time_matching_branches')])
                     @else
                         <input type="hidden" name="schedule_version" value="{{ $scheduleVersion }}">
                     @endif
+
+                    @foreach($linkedTargets->keys() as $branchKey)
+                        @php
+                            $branchName = $branches->find($branchKey)?->name;
+                            $options = $officeTime->branch_id ? $replacements->where('branch_id', $branchKey) : $replacements;
+                        @endphp
+                        <fieldset class="mt-3" data-replacement-branch="{{ $branchKey }}">
+                            <label class="form-label" for="office-time-replacement-{{ $branchKey }}">
+                                {{ __('index.office_time_replacement') }}{{ $branchName ? ' (' . $branchName . ')' : '' }}
+                            </label>
+                            <p class="form-text mt-0">{{ __('index.office_time_replacement_help') }}</p>
+                            <select class="form-select" id="office-time-replacement-{{ $branchKey }}" name="replacement_ids[{{ $branchKey }}]">
+                                <option value="">{{ __('index.select_office_time') }}</option>
+                                @foreach($options as $replacement)
+                                    <option value="{{ $replacement->id }}" @selected(old("replacement_ids.$branchKey") == $replacement->id)>
+                                        {{ $replacement->shift }} ({{ $replacement->opening_time }} – {{ $replacement->closing_time }})
+                                        @if(!$officeTime->branch_id && $replacement->branch_id)
+                                            — {{ $branches->find($replacement->branch_id)?->name }}
+                                        @endif
+                                    </option>
+                                @endforeach
+                            </select>
+                            @if($options->isEmpty())
+                                <p class="form-text text-danger mb-0">{{ __('index.office_time_replacement_unavailable') }}</p>
+                            @endif
+                        </fieldset>
+                    @endforeach
 
                     <div class="mt-3">
                         <button type="submit" class="btn btn-danger">{{ __('index.delete') }}</button>
@@ -30,4 +57,24 @@
             </div>
         </div>
     </section>
+    @if($linkedTargets->isNotEmpty())
+        <script>
+            (() => {
+                const form = document.getElementById('office-time-delete-form');
+                const groups = form.querySelectorAll('[data-replacement-branch]');
+                const updateReplacements = () => {
+                    groups.forEach(group => {
+                        const branch = document.getElementById('office-time-branch-' + group.dataset.replacementBranch);
+                        const selected = !branch || branch.checked;
+                        group.hidden = !selected;
+                        group.disabled = !selected;
+                        group.querySelector('select').required = selected;
+                    });
+                };
+
+                form.addEventListener('change', updateReplacements);
+                updateReplacements();
+            })();
+        </script>
+    @endif
 @endsection

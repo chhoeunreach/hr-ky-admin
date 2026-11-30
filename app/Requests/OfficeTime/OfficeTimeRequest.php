@@ -32,7 +32,7 @@ class OfficeTimeRequest extends FormRequest
 
     private function usesBranchSelection(): bool
     {
-        return !$this->isMethod('POST') && $this->hasAny(['branch_ids', 'schedule_version']);
+        return $this->hasAny(['branch_ids', 'schedule_version', 'select_branches']);
     }
 
     /**
@@ -60,7 +60,7 @@ class OfficeTimeRequest extends FormRequest
                 'branch_id' => 'prohibited',
                 'branch_ids' => 'required|array',
                 'branch_ids.*' => 'required|integer|distinct|min:1',
-                'schedule_version' => 'required|string|size:64',
+                'schedule_version' => $this->isMethod('POST') ? 'prohibited' : 'required|string|size:64',
             ] : ['branch_id' => 'required|integer|exists:branches,id']),
         ];
 
@@ -68,7 +68,7 @@ class OfficeTimeRequest extends FormRequest
     public function messages()
     {
         return [
-            'branch_ids.required' => __('index.office_time_invalid_branches'),
+            'branch_ids.required' => __('index.office_time_select_branches'),
             'opening_time.required' => 'The opening time is required.',
             'opening_time.date_format' => 'The opening time must be in the format HH:MM.',
             'closing_time.required' => 'The closing time is required.',

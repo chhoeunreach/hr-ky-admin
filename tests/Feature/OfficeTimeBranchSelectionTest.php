@@ -23,7 +23,7 @@ class OfficeTimeBranchSelectionTest extends TestCase
         Model::clearBootedModels();
         $this->withoutMiddleware([Admin::class, SPAuthGateMW::class]);
         view()->getFinder()->prependLocation(base_path('tests/fixtures/commission-views'));
-        Gate::before(fn ($user, $ability) => in_array($ability, ['edit_office_time', 'delete_office_time'], true));
+        Gate::before(fn ($user, $ability) => in_array($ability, ['create_office_time', 'edit_office_time', 'delete_office_time'], true));
 
         Schema::create('branches', function (Blueprint $table) {
             $table->id();
@@ -39,10 +39,11 @@ class OfficeTimeBranchSelectionTest extends TestCase
             $table->string('category');
             $table->time('opening_time');
             $table->time('closing_time');
+            $table->boolean('is_active')->default(true);
             foreach (['is_early_check_in', 'is_early_check_out', 'is_late_check_in', 'is_late_check_out'] as $column) {
                 $table->boolean($column)->default(false);
             }
-            foreach (['checkin_before', 'checkout_before', 'checkin_after', 'checkout_after', 'updated_by'] as $column) {
+            foreach (['checkin_before', 'checkout_before', 'checkin_after', 'checkout_after', 'created_by', 'updated_by'] as $column) {
                 $table->integer($column)->nullable();
             }
             $table->timestamps();
@@ -52,6 +53,15 @@ class OfficeTimeBranchSelectionTest extends TestCase
             $table->foreignId('office_time_id')->constrained();
             $table->string('status');
             $table->softDeletes();
+        });
+        Schema::create('attendances', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('office_time_id')->nullable()->constrained();
+        });
+        Schema::create('transfers', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('office_time_id')->nullable()->constrained();
+            $table->foreignId('old_office_time_id')->nullable()->constrained('office_times');
         });
 
         foreach ([1 => 'Central', 2 => 'North', 3 => 'South', 4 => 'Other company', 5 => 'Different hours'] as $id => $name) {
@@ -67,19 +77,54 @@ class OfficeTimeBranchSelectionTest extends TestCase
         $this->actingAs((new User())->forceFill(['id' => 99, 'company_id' => 1]));
     }
 
-    public function test_update_only_changes_the_selected_matching_branches(): void
+    public function test_add_shows_select_all_and_creates_a_schedule_in_each_selected_branch(): void
+    {
+        $this->get(route('admin.office-times.create'))->assertOk()
+            ->assertSee('office-time-select-all')->assertSee('North')->assertSee('South')->assertDontSee('Other company');
+
+        $this->post(route('admin.office-times.store'), [
+            'branch_ids' => [1, 2, 3, 5], 'select_branches' => 1,
+            'opening_time' => '08:00', 'closing_time' => '17:00', 'shift' => 'Early day shift',
+            'shift_type' => 'day', 'category' => 'full_timer',
+        ])->assertRedirect(route('admin.office-times.index'))->assertSessionHas('success');
+
+        $this->assertSame([1, 2, 3, 5], DB::table('office_times')->where('shift', 'Early day shift')
+            ->orderBy('branch_id')->pluck('branch_id')->all());
+    }
+
+    public function test_add_rejects_empty_unavailable_or_conflicting_branch_selections(): void
+    {
+        $url = route('admin.office-times.create');
+        $data = [
+            'select_branches' => 1, 'opening_time' => '09:00', 'closing_time' => '18:00',
+            'shift' => 'New shift', 'shift_type' => 'day', 'category' => 'full_timer',
+        ];
+
+        $this->from($url)->post(route('admin.office-times.store'), $data)
+            ->assertRedirect($url)->assertSessionHasErrors('branch_ids');
+
+        foreach ([[5, 4], [5, 1]] as $branchIds) {
+            $this->from($url)->post(route('admin.office-times.store'), $data + ['branch_ids' => $branchIds])
+                ->assertRedirect($url)->assertSessionHas('danger');
+            $this->assertDatabaseMissing('office_times', ['shift' => 'New shift']);
+        }
+    }
+
+    public function test_edit_updates_selected_matches_and_adds_the_schedule_where_missing(): void
     {
         $edit = $this->get(route('admin.office-times.edit', 1))->assertOk()
             ->assertSee('office-time-select-all')->assertSee('North')->assertSee('South')
-            ->assertDontSee('Different hours')->assertDontSee('Other company');
+            ->assertSee('Different hours')->assertDontSee('Other company');
 
         $this->put(route('admin.office-times.update', 1), [
-            'branch_ids' => ['2', '3'], 'schedule_version' => $edit->viewData('scheduleVersion'),
+            'branch_ids' => ['2', '3', '5'], 'schedule_version' => $edit->viewData('scheduleVersion'),
             'opening_time' => '08:00', 'closing_time' => '18:00', 'shift' => 'Early day shift',
             'shift_type' => 'day', 'category' => 'full_timer',
         ])->assertRedirect(route('admin.office-times.index'))->assertSessionHas('success');
 
-        $this->assertSame([2, 3], DB::table('office_times')->where('shift', 'Early day shift')->orderBy('id')->pluck('id')->all());
+        $this->assertSame([2, 3, 5], DB::table('office_times')->where('shift', 'Early day shift')
+            ->orderBy('branch_id')->pluck('branch_id')->all());
+        $this->assertDatabaseHas('office_times', ['id' => 5, 'opening_time' => '10:00:00']);
     }
 
     public function test_delete_preview_is_read_only_and_deletes_all_matching_branches_after_confirmation(): void
@@ -111,6 +156,56 @@ class OfficeTimeBranchSelectionTest extends TestCase
         }
     }
 
+    public function test_delete_reassigns_employee_attendance_and_transfer_references_for_each_selected_branch(): void
+    {
+        $url = route('admin.office-times.delete', 1);
+        $this->addReplacementSchedule(6, 1, 'Central replacement');
+        $this->addReplacementSchedule(7, 2, 'North replacement');
+        $this->addReplacementSchedule(8, 2, 'Inactive replacement', false);
+        DB::table('users')->insert(['office_time_id' => 1, 'status' => 'pending', 'deleted_at' => now()]);
+        DB::table('attendances')->insert(['office_time_id' => 2]);
+        DB::table('transfers')->insert(['office_time_id' => 2, 'old_office_time_id' => 1]);
+        $version = $this->get($url)->assertOk()
+            ->assertSee('replacement_ids[1]')->assertSee('replacement_ids[2]')
+            ->assertDontSee('replacement_ids[3]')
+            ->assertSee('Central replacement')->assertSee('North replacement')->assertDontSee('Inactive replacement')
+            ->viewData('scheduleVersion');
+        $data = ['branch_ids' => [1, 2], 'schedule_version' => $version];
+
+        // The first branch has a valid replacement. A failure in the second branch must undo that move.
+        foreach ([2, 6, 8, 4] as $invalidReplacement) {
+            $this->from($url)->delete(route('admin.office-times.destroy', 1), $data + [
+                'replacement_ids' => [1 => 6, 2 => $invalidReplacement],
+            ])->assertRedirect($url)->assertSessionHas('danger');
+            $this->assertDatabaseHas('users', ['office_time_id' => 1]);
+            $this->assertDatabaseHas('transfers', ['office_time_id' => 2, 'old_office_time_id' => 1]);
+            $this->assertDatabaseHas('office_times', ['id' => 1]);
+        }
+
+        $this->delete(route('admin.office-times.destroy', 1), $data + [
+            'replacement_ids' => [1 => 6, 2 => 7],
+        ])->assertRedirect(route('admin.office-times.index'))->assertSessionHas('success');
+        $this->assertDatabaseHas('users', ['office_time_id' => 6]);
+        $this->assertDatabaseHas('attendances', ['office_time_id' => 7]);
+        $this->assertDatabaseHas('transfers', ['office_time_id' => 7, 'old_office_time_id' => 6]);
+        $this->assertSame([3, 4, 5, 6, 7, 8], DB::table('office_times')->orderBy('id')->pluck('id')->all());
+    }
+
+    public function test_delete_requires_a_replacement_for_attendance_added_after_the_preview(): void
+    {
+        $url = route('admin.office-times.delete', 1);
+        $version = $this->get($url)->assertOk()->assertDontSee('replacement_ids[1]')->viewData('scheduleVersion');
+        DB::table('attendances')->insert(['office_time_id' => 1]);
+
+        $this->from($url)->delete(route('admin.office-times.destroy', 1), [
+            'branch_ids' => [1, 2], 'schedule_version' => $version,
+        ])->assertRedirect($url)->assertSessionHas('danger');
+
+        $this->assertDatabaseCount('office_times', 5);
+        $this->assertDatabaseHas('attendances', ['office_time_id' => 1]);
+        $this->get($url)->assertOk()->assertSee('replacement_ids[1]');
+    }
+
     public function test_branch_limited_employee_can_only_select_accessible_branches(): void
     {
         $this->actingAs((new User())->forceFill([
@@ -133,5 +228,14 @@ class OfficeTimeBranchSelectionTest extends TestCase
         $this->put(route('admin.office-times.update', 1), $data + ['branch_ids' => [1, 2]])
             ->assertRedirect(route('admin.office-times.index'))->assertSessionHas('success');
         $this->assertSame([1, 2], DB::table('office_times')->where('shift', 'Early day shift')->orderBy('id')->pluck('id')->all());
+    }
+
+    private function addReplacementSchedule(int $id, int $branchId, string $shift, bool $active = true): void
+    {
+        DB::table('office_times')->insert([
+            'id' => $id, 'branch_id' => $branchId, 'company_id' => 1,
+            'shift' => $shift, 'shift_type' => 'day', 'category' => 'full_timer',
+            'opening_time' => '08:00:00', 'closing_time' => '17:00:00', 'is_active' => $active,
+        ]);
     }
 }
