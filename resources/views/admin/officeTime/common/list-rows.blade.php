@@ -13,6 +13,17 @@
         <td class="text-center" data-sort-value="{{ $value->getRawOriginal('closing_time') }}">
             {{ date($timeFormat, strtotime($value->getRawOriginal('closing_time'))) }}
         </td>
+        @php
+            $durationMinutes = $value->durationMinutes();
+            $durationHours = intdiv($durationMinutes, 60);
+            $remainingMinutes = $durationMinutes % 60;
+            $durationLabel = $remainingMinutes
+                ? __('index.office_time_duration_hours_minutes', ['hours' => $durationHours, 'minutes' => $remainingMinutes])
+                : __('index.office_time_duration_hours', ['hours' => $durationHours]);
+        @endphp
+        <td class="text-center" data-sort-value="{{ $durationMinutes }}" data-directory-value="{{ $durationLabel }}">
+            {{ $durationLabel }}
+        </td>
         <td class="text-center" data-directory-value="{{ ucfirst($value->shift) }}">
             <span>{{ ucfirst($value->shift) }}</span>
             @php
@@ -92,7 +103,7 @@
     </tr>
 @empty
     <tr>
-        <td colspan="{{ Gate::any(['show_office_time', 'edit_office_time', 'delete_office_time']) ? 9 : 8 }}">
+        <td colspan="{{ Gate::any(['show_office_time', 'edit_office_time', 'delete_office_time']) ? 10 : 9 }}">
             <p class="text-center"><b>{{ __('index.no_records_found') }}</b></p>
         </td>
     </tr>

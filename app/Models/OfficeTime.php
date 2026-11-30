@@ -147,6 +147,20 @@ class OfficeTime extends Model
         return implode(' ', $terms);
     }
 
+    public function durationMinutes(): int
+    {
+        $openingTime = strtotime((string) $this->getRawOriginal('opening_time'));
+        $closingTime = strtotime((string) $this->getRawOriginal('closing_time'));
+
+        if ($openingTime === false || $closingTime === false) {
+            return 0;
+        }
+
+        $duration = (int) (($closingTime - $openingTime) / 60);
+
+        return $duration > 0 ? $duration : $duration + (24 * 60);
+    }
+
     public function attendance(): HasMany
     {
         return $this->hasMany(Attendance::class, 'office_time_id', 'id');
