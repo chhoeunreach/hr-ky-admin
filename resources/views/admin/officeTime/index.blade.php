@@ -4,92 +4,98 @@
 
 @section('action',__('index.lists'))
 
-@section('button')
-    @can('create_office_time')
-        <a href="{{ route('admin.office-times.create')}}">
-            <button class="btn btn-primary">
-                <i class="link-icon" data-feather="plus"></i>{{ __('index.add_office_time') }}
-            </button>
-        </a>
-    @endcan
-@endsection
-
 @section('main-content')
 
     <section class="content">
-
-
         @include('admin.section.flash_message')
 
         @include('admin.officeTime.common.breadcrumb')
-        <div class="card mb-4">
-            <div class="card-header">
-                <h6 class="card-title mb-0">@lang('index.office_time_filter')</h6>
-            </div>
-            <form class="forms-sample card-body pb-0" action="{{ route('admin.office-times.index') }}" method="get">
-                <div class="row align-items-center">
-                    @if(!isset(auth()->user()->branch_id))
-                        <div class="col-lg-3 col-md-6 mb-4">
-                            <select class="form-select" id="branch_id" name="branch_id">
-                                <option  {{ !isset($filterParameters['branch_id']) || old('branch_id') ? 'selected': ''}}  disabled>{{ __('index.select_branch') }}
-                                </option>
-                                @if(isset($companyDetail))
-                                    @foreach($companyDetail->branches()->get() as $key => $branch)
-                                        <option value="{{$branch->id}}"
-                                            {{ (isset($filterParameters['branch_id']) && $filterParameters['branch_id'] == $branch->id) ? 'selected': '' }}>
-                                            {{ucfirst($branch->name)}}</option>
+        @php
+            $hasFilters = $filters['branch_id'] || isset($filters['shift_type']) || isset($filters['category']) || isset($filters['is_active']);
+            $timeFormat = \App\Helpers\AppHelper::check24HoursTimeAppSetting() ? 'H:i:s' : 'h:i A';
+        @endphp
+        <div class="directory-filter-panel mb-4">
+            @include('admin.section.directory-filter-heading', ['directoryCollapse' => 'officeTimeFilters', 'directoryExpanded' => $hasFilters])
+            <div id="officeTimeFilters" class="collapse{{ $hasFilters ? ' show' : '' }}">
+                <form id="officeTimeFilterForm" class="directory-filter-form" action="{{ route('admin.office-times.index') }}" method="get">
+                    <div class="row g-3 align-items-end">
+                        @if($branches->isNotEmpty())
+                            <div class="col-xl-3 col-md-6">
+                                <label for="officeTimeBranchFilter" class="form-label">{{ __('index.branch') }}</label>
+                                <select class="form-control" id="officeTimeBranchFilter" name="branch_id[]" multiple
+                                        data-placeholder="{{ __('index.all_branches') }}">
+                                    @foreach($branches as $branch)
+                                        <option value="{{ $branch->id }}" @selected(in_array($branch->id, $filters['branch_id']))>{{ $branch->name }}</option>
                                     @endforeach
-                                @endif
+                                </select>
+                            </div>
+                        @endif
+                        <div class="col-xl-3 col-md-6">
+                            <label for="officeTimeShiftTypeFilter" class="form-label">{{ __('index.type') }}</label>
+                            <select class="form-select" id="officeTimeShiftTypeFilter" name="shift_type">
+                                <option value="">{{ __('index.all_types') }}</option>
+                                @foreach($shifts as $type)
+                                    <option value="{{ $type->value }}" @selected(($filters['shift_type'] ?? '') === $type->value)>{{ ucfirst($type->name) }}</option>
+                                @endforeach
                             </select>
                         </div>
-                    @endif
-
-                    <div class="col-lg-3 col-md-6 mb-4">
-                        <select class="form-select" id="shift_type" name="shift_type">
-                            <option selected disabled>{{ __('index.select_shift') }}</option>
-                            @foreach($shifts as $type)
-                                <option
-                                    value="{{ $type->value }}" {{ (isset($filterParameters['shift_type']) && $filterParameters['shift_type'] == $type->value) ? 'selected':old('shift_type') }} >{{ ucfirst($type->name) }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                        <div class="col-lg-3 col-md-6 mb-4">
-                        <select class="form-select" id="category" name="category">
-                            <option selected disabled>{{ __('index.select_category') }}</option>
-                            @foreach($category as $value)
-                                <option
-                                    value="{{ $value }}" {{ (isset($filterParameters['category']) && $filterParameters['category'] == $value) ? 'selected':old('category') }} >{{ removeSpecialChars($value) }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div class="col-lg-2 col-md-6 mb-4">
-                        <div class="d-flex">
-                            <button type="submit" class="btn btn-block btn-success me-2">@lang('index.filter')</button>
-                            <a class="btn btn-block btn-primary" href="{{ route('admin.office-times.index') }}">@lang('index.reset')</a>
+                        <div class="col-xl-3 col-md-6">
+                            <label for="officeTimeCategoryFilter" class="form-label">{{ __('index.category') }}</label>
+                            <select class="form-select" id="officeTimeCategoryFilter" name="category">
+                                <option value="">{{ __('index.all_categories') }}</option>
+                                @foreach($category as $value)
+                                    <option value="{{ $value }}" @selected(($filters['category'] ?? '') === $value)>{{ removeSpecialChars($value) }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="col-xl-3 col-md-6">
+                            <label for="officeTimeStatusFilter" class="form-label">{{ __('index.status') }}</label>
+                            <select class="form-select" id="officeTimeStatusFilter" name="is_active">
+                                <option value="">{{ __('index.all_status') }}</option>
+                                <option value="1" @selected(($filters['is_active'] ?? '') === '1')>{{ __('index.active') }}</option>
+                                <option value="0" @selected(($filters['is_active'] ?? '') === '0')>{{ __('index.inactive') }}</option>
+                            </select>
                         </div>
                     </div>
-                </div>
-            </form>
+
+                    @include('admin.section.directory-filter-actions', ['directoryResetUrl' => route('admin.office-times.index')])
+                </form>
+            </div>
         </div>
         <div class="card">
-            <div class="card-header">
-                <h6 class="card-title mb-0">{{ __('index.office_time_lists') }}</h6>
-            </div>
+            @include('admin.section.directory-toolbar', [
+                'directoryTable' => 'officeTimeTable',
+                'directoryForm' => 'officeTimeFilterForm',
+                'directorySearch' => 'officeTimeSearch',
+                'directorySearchInForm' => true,
+                'directoryCurrentSearch' => $filters['search'],
+                'directoryRecords' => $officeTimes,
+                'directoryTitle' => __('index.office_time_lists'),
+                'directoryIcon' => 'clock',
+                'directoryPermission' => 'create_office_time',
+                'directoryAddUrl' => route('admin.office-times.create'),
+                'directoryAddLabel' => __('index.add_office_time'),
+                'directoryDefaultSize' => '25',
+                'directoryPageSizes' => $pageSizes,
+                'directoryCurrentSize' => $pageSize,
+                'directorySearchKey' => 'search',
+                'directoryLive' => false,
+            ])
             <div class="card-body">
                 <div class="table-responsive">
-                    <table id="dataTableExample" class="table">
+                    <table id="officeTimeTable" class="table">
                         <thead>
                         <tr>
                             <th>#</th>
                             <th class="text-center">{{ __('index.opening_time') }}</th>
-                            <th class="text-center">{{ __('index.closing_time') }} </th>
+                            <th class="text-center">{{ __('index.closing_time') }}</th>
                             <th class="text-center">{{ __('index.shift') }}</th>
+                            <th class="text-center">{{ __('index.type') }}</th>
                             <th class="text-center">{{ __('index.branch') }}</th>
                             <th class="text-center">{{ __('index.category') }}</th>
                             <th class="text-center">{{ __('index.status') }}</th>
                             @canany(['show_office_time','edit_office_time','delete_office_time'])
-                                <th class="text-center">{{ __('index.action') }}</th>
+                                <th class="text-center" data-directory-actions>{{ __('index.action') }}</th>
                             @endcan
                         </tr>
                         </thead>
@@ -97,10 +103,15 @@
 
                         @forelse($officeTimes as $key => $value)
                             <tr>
-                                <td>{{++$key}}</td>
-                                <td class="text-center">{{\App\Helpers\AttendanceHelper::changeTimeFormatForAttendanceView($value->opening_time)}}</td>
-                                <td class="text-center">{{\App\Helpers\AttendanceHelper::changeTimeFormatForAttendanceView($value->closing_time)}}</td>
+                                <td>{{ $officeTimes->firstItem() + $key }}</td>
+                                <td class="text-center" data-sort-value="{{ $value->getRawOriginal('opening_time') }}">
+                                    {{ date($timeFormat, strtotime($value->getRawOriginal('opening_time'))) }}
+                                </td>
+                                <td class="text-center" data-sort-value="{{ $value->getRawOriginal('closing_time') }}">
+                                    {{ date($timeFormat, strtotime($value->getRawOriginal('closing_time'))) }}
+                                </td>
                                 <td class="text-center">{{ucfirst($value->shift)}}</td>
+                                <td class="text-center">{{ ucfirst($value->shift_type ?? '') }}</td>
                                 <td class="text-center">{{ $value->branch?->name }}</td>
                                 <td class="text-center">{{removeSpecialChars($value->category)}}</td>
 
@@ -149,7 +160,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="100%">
+                                <td colspan="{{ Gate::any(['show_office_time', 'edit_office_time', 'delete_office_time']) ? 9 : 8 }}">
                                     <p class="text-center"><b>{{ __('index.no_records_found') }}</b></p>
                                 </td>
                             </tr>
@@ -159,9 +170,15 @@
                     </table>
                 </div>
             </div>
+            <div class="card-footer d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <div class="small text-muted">
+                    {{ __('index.showing') }} {{ $officeTimes->firstItem() ?? 0 }}
+                    {{ __('index.to') }} {{ $officeTimes->lastItem() ?? 0 }}
+                    {{ __('index.of') }} {{ number_format($officeTimes->total()) }} {{ __('index.entries') }}
+                </div>
+                {{ $officeTimes->links() }}
+            </div>
         </div>
-
-
     </section>
     @include('admin.officeTime.show')
 @endsection
@@ -169,4 +186,9 @@
 @section('scripts')
 
     @include('admin.officeTime.common.scripts')
+    <script>
+        $(function () {
+            $('#officeTimeBranchFilter').select2({width: '100%'});
+        });
+    </script>
 @endsection

@@ -23,8 +23,12 @@ class OfficeTimeBranchSelectionTest extends TestCase
         Model::clearBootedModels();
         $this->withoutMiddleware([Admin::class, SPAuthGateMW::class]);
         view()->getFinder()->prependLocation(base_path('tests/fixtures/commission-views'));
-        Gate::before(fn ($user, $ability) => in_array($ability, ['create_office_time', 'edit_office_time', 'delete_office_time'], true));
+        Gate::before(fn ($user, $ability) => in_array($ability, ['list_office_time', 'create_office_time', 'edit_office_time', 'delete_office_time'], true));
 
+        Schema::create('app_settings', function (Blueprint $table) {
+            $table->string('slug');
+            $table->boolean('status');
+        });
         Schema::create('branches', function (Blueprint $table) {
             $table->id();
             $table->string('name');
@@ -75,6 +79,44 @@ class OfficeTimeBranchSelectionTest extends TestCase
         }
 
         $this->actingAs((new User())->forceFill(['id' => 99, 'company_id' => 1]));
+    }
+
+    public function test_directory_toolbar_searches_and_exports_the_filtered_office_times(): void
+    {
+        DB::table('office_times')->where('id', 2)->update(['is_active' => false]);
+        $filters = ['branch_id' => [1, 2, 4], 'shift_type' => 'day', 'category' => 'full_timer', 'is_active' => '0'];
+        $response = $this->get(route('admin.office-times.index', $filters + ['search' => '09:00 AM', 'per_page' => 'all']))
+            ->assertOk()
+            ->assertSee('officeTimeFilters" class="collapse show"', false)
+            ->assertSee('name="branch_id[]" multiple', false)->assertSee('id="officeTimeSearch"', false)
+            ->assertSee('data-directory-export="excel"', false)->assertSee('data-directory-columns')
+            ->assertDontSee('Other company');
+
+        $this->assertSame([2], $response->viewData('officeTimes')->pluck('id')->all());
+        $this->assertSame(1, $response->viewData('officeTimes')->total());
+
+        $branchSearch = $this->get(route('admin.office-times.index', ['search' => 'North', 'branch_id' => 2]))->assertOk();
+        $this->assertSame([2], $branchSearch->viewData('officeTimes')->pluck('id')->all());
+    }
+
+    public function test_directory_page_size_and_all_results_respect_branch_access(): void
+    {
+        for ($id = 6; $id <= 16; $id++) {
+            $this->addReplacementSchedule($id, 2, 'Extra shift '.$id);
+        }
+        $this->actingAs((new User())->forceFill([
+            'id' => 99, 'company_id' => 1, 'branch_id' => 1, 'additional_branch_ids' => [2],
+        ]));
+        $filters = ['search' => 'Extra shift', 'branch_id' => [2, 3], 'per_page' => 10];
+        $page = $this->get(route('admin.office-times.index', $filters))->assertOk()->assertDontSee('South')
+            ->viewData('officeTimes');
+        $this->assertCount(10, $page->items());
+        $this->assertSame(11, $page->total());
+        $this->assertSame(16, $this->get($page->nextPageUrl())->assertOk()->viewData('officeTimes')->first()->id);
+
+        $all = $this->get(route('admin.office-times.index', array_replace($filters, ['per_page' => 'all'])))
+            ->assertOk()->viewData('officeTimes');
+        $this->assertSame(range(6, 16), $all->pluck('id')->all());
     }
 
     public function test_add_shows_select_all_and_creates_a_schedule_in_each_selected_branch(): void

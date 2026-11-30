@@ -8,7 +8,6 @@ use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\OfficeTime;
 use App\Repositories\BranchRepository;
-use App\Repositories\CompanyRepository;
 use App\Repositories\OfficeTimeRepository;
 use App\Repositories\UserRepository;
 use App\Requests\OfficeTime\OfficeTimeRequest;
@@ -25,7 +24,7 @@ class OfficeTimeController extends Controller
     use CustomAuthorizesRequests;
     private $view = 'admin.officeTime.';
 
-    public function __construct(protected OfficeTimeRepository $officeTimeRepo, protected CompanyRepository $companyRepo, protected UserRepository $userRepository,
+    public function __construct(protected OfficeTimeRepository $officeTimeRepo, protected UserRepository $userRepository,
     protected BranchRepository $branchRepository)
     {}
 
@@ -33,25 +32,28 @@ class OfficeTimeController extends Controller
     {
         $this->authorize('list_office_time');
         try {
-            $filterParameters = [
-                'company_id' => AppHelper::getAuthUserCompanyId(),
-                'branch_id' => $request->branch_id ?? null,
-                'shift_type' => $request->shift_type ?? null,
-                'category' => $request->category ?? null,
-            ];
-
-            if(!auth('admin')->check() && auth()->check() && !AppHelper::canAccessAllBranches()){
-                $filterParameters['branch_id'] = AppHelper::employeeBranchFilter($request->input('branch_id'));
+            $filters = array_filter(
+                $request->only(['search', 'shift_type', 'category', 'is_active', 'per_page']),
+                fn ($value) => is_string($value) && $value !== ''
+            );
+            $filters['branch_id'] = array_values(array_filter((array) $request->query('branch_id'), function ($id) {
+                return is_scalar($id) && filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) !== false;
+            }));
+            $filters['search'] = trim($filters['search'] ?? '');
+            if (!in_array($filters['is_active'] ?? null, ['0', '1'], true)) {
+                unset($filters['is_active']);
             }
             $shifts = ShiftTypeEnum::cases();
             $category = OfficeTime::CATEGORY;
+            $branches = $this->officeTimeBranches();
+            $pageSizes = [10, 25, 50, 100, 200, 500, 1000, 'all'];
+            $pageSize = $filters['per_page'] ?? '25';
+            if (!in_array($pageSize, array_map('strval', $pageSizes), true)) {
+                $pageSize = '25';
+            }
+            $officeTimes = $this->officeTimeRepo->getAllCompanyOfficeTime($this->branchSchedules($branches), $filters, $pageSize);
 
-            $with = ['branch:id,name'];
-            $officeTimes = $this->officeTimeRepo->getAllCompanyOfficeTime($filterParameters,$with);
-            $with = ['branches:id,name'];
-            $select = ['id', 'name'];
-            $companyDetail = $this->companyRepo->getCompanyDetail($select, $with);
-            return view($this->view . 'index', compact('officeTimes','filterParameters','companyDetail','shifts','category'));
+            return view($this->view . 'index', compact('officeTimes', 'filters', 'branches', 'shifts', 'category', 'pageSize', 'pageSizes'));
         } catch (\Exception $exception) {
             return redirect()->back()->with('danger', $exception->getMessage());
         }

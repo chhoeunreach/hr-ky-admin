@@ -5,6 +5,7 @@ namespace App\Repositories;
 use App\Helpers\AppHelper;
 use App\Models\OfficeTime;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 
 class OfficeTimeRepository
@@ -16,20 +17,33 @@ class OfficeTimeRepository
         ['transfers', 'old_office_time_id'],
     ];
 
-    public function getAllCompanyOfficeTime($filterParameters, $with = [], $select = ['*'])
+    public function getAllCompanyOfficeTime(Builder $schedules, array $filters, string $pageSize): LengthAwarePaginator
     {
-        return OfficeTime::with($with)->select($select)
-            ->when(isset($filterParameters['company_id']), fn ($query) => $query->where('company_id', $filterParameters['company_id']))
-            ->when(isset($filterParameters['branch_id']), function ($query) use ($filterParameters) {
-                $query->where('branch_id', $filterParameters['branch_id']);
-            })
-            ->when(isset($filterParameters['shift_type']), function ($query) use ($filterParameters) {
-                $query->where('shift_type' , $filterParameters['shift_type'] );
-            })
-            ->when(isset($filterParameters['category']), function ($query) use ($filterParameters) {
-                $query->where('category' , $filterParameters['category'] );
-            })
-            ->get();
+        $schedules->with('branch:id,name')
+            ->when($filters['branch_id'], fn ($query, $ids) => $query->whereIn('branch_id', $ids))
+            ->when(isset($filters['shift_type']), fn ($query) => $query->where('shift_type', $filters['shift_type']))
+            ->when(isset($filters['category']), fn ($query) => $query->where('category', $filters['category']))
+            ->when(isset($filters['is_active']), fn ($query) => $query->where('is_active', $filters['is_active']))
+            ->orderBy('id');
+
+        $search = $filters['search'];
+        if ($search !== '') {
+            $term = "%{$search}%";
+            $timeSearch = preg_match('/^\d{1,2}:\d{2}\s*[ap]m$/i', $search) ? strtotime($search) : false;
+            $timeTerm = $timeSearch === false ? $term : date('H:i', $timeSearch).'%';
+            $schedules->where(function (Builder $query) use ($search, $term, $timeTerm) {
+                $query->where('shift', 'like', $term)
+                    ->orWhere('shift_type', 'like', $term)
+                    ->orWhere('category', 'like', '%'.str_replace(' ', '_', $search).'%')
+                    ->orWhere('opening_time', 'like', $timeTerm)
+                    ->orWhere('closing_time', 'like', $timeTerm)
+                    ->orWhereHas('branch', fn ($branch) => $branch->where('name', 'like', $term));
+            });
+        }
+
+        $perPage = $pageSize === 'all' ? max(1, $schedules->count()) : (int) $pageSize;
+
+        return $schedules->paginate($perPage)->withQueryString();
     }
 
     public function store($validatedData)
