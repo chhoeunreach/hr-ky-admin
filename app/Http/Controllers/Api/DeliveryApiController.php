@@ -464,21 +464,38 @@ class DeliveryApiController extends Controller
                 'destination_branch_id' => ['nullable', 'integer'],
                 'arrival_selfie' => ['required', 'image', 'max:10240', 'mimes:jpg,jpeg,png,webp'],
                 'handover_goods' => ['nullable', 'boolean'],
+                'complete_delivery' => ['nullable', 'boolean'],
                 'latitude' => ['nullable', 'numeric'],
                 'longitude' => ['nullable', 'numeric'],
                 'notes' => ['nullable', 'string'],
             ]);
 
+            $completesDelivery = $request->boolean('complete_delivery');
+            if ($completesDelivery &&
+                (int) $request->input('destination_branch_id') !== (int) $delivery->branch_id) {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'ការដឹកអាចបញ្ចប់បានតែនៅសាខាដើមប៉ុណ្ណោះ។',
+                    'status_code' => 422,
+                ], 422);
+            }
+
             $selfiePath = $this->storeActionSelfie($request, $delivery, 'arrival');
             $now = Carbon::now();
-            $actionNote = 'មកដល់សាខា Selfie: ' . $selfiePath;
+            $actionNote = $completesDelivery
+                ? 'មកដល់សាខាដើម និងបញ្ចប់ការដឹក Selfie: ' . $selfiePath
+                : 'មកដល់សាខា Selfie: ' . $selfiePath;
             if ($request->boolean('handover_goods')) {
                 $actionNote .= "\nប្រគល់ទំនិញនៅសាខារួចរាល់";
             }
             $updateData = [
-                'status' => Delivery::STATUS_ARRIVED,
+                'status' => $completesDelivery ? Delivery::STATUS_DELIVERED : Delivery::STATUS_ARRIVED,
                 'notes' => ($delivery->notes ? $delivery->notes . "\n" : '') . $actionNote,
             ];
+            if ($completesDelivery) {
+                $updateData['completed_at'] = $now;
+                $updateData['completion_selfie'] = $selfiePath;
+            }
 
             if (!empty($validated['destination_branch_id'])) {
                 $targetBranch = Branch::withoutGlobalScope('branch')->find($validated['destination_branch_id']);
@@ -513,7 +530,7 @@ class DeliveryApiController extends Controller
                 'lng' => $delivery->current_longitude,
                 'heading' => $delivery->heading,
                 'speed' => 0.0,
-                'status' => Delivery::STATUS_ARRIVED,
+                'status' => $completesDelivery ? Delivery::STATUS_DELIVERED : Delivery::STATUS_ARRIVED,
                 'updated_at' => $now->toIso8601String(),
             ], 86400);
 
@@ -521,14 +538,19 @@ class DeliveryApiController extends Controller
             if ($request->boolean('handover_goods')) {
                 TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'handed_over');
             }
+            if ($completesDelivery) {
+                TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'completed');
+            }
 
             $delivery->load(['user:id,name,phone,avatar', 'branch:id,name', 'destinationBranch:id,name']);
 
             return response()->json([
                 'status' => true,
-                'message' => $request->boolean('handover_goods')
-                    ? 'បានមកដល់ និងប្រគល់ទំនិញនៅសាខាដោយជោគជ័យ (Arrived and handed over at branch)'
-                    : 'បានមកដល់សាខាគោលដៅដោយជោគជ័យ (Arrived at destination branch)',
+                'message' => $completesDelivery
+                    ? 'បានមកដល់សាខាដើម និងបញ្ចប់ការដឹកជញ្ជូនដោយជោគជ័យ (Returned to origin and completed)'
+                    : ($request->boolean('handover_goods')
+                        ? 'បានមកដល់ និងប្រគល់ទំនិញនៅសាខាដោយជោគជ័យ (Arrived and handed over at branch)'
+                        : 'បានមកដល់សាខាគោលដៅដោយជោគជ័យ (Arrived at destination branch)'),
                 'status_code' => 200,
                 'data' => $delivery,
             ]);
