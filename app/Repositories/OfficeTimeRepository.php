@@ -5,18 +5,21 @@ namespace App\Repositories;
 use App\Helpers\AppHelper;
 use App\Models\OfficeTime;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection as BaseCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class OfficeTimeRepository
 {
+    private const SCHEDULE_FIELDS = ['shift', 'shift_type', 'category', 'opening_time', 'closing_time'];
+
     private ?array $scheduleReferences = null;
 
     public function getAllCompanyOfficeTime(Builder $schedules, array $filters, string $pageSize): LengthAwarePaginator
     {
-        $schedules->with('branch:id,name')
-            ->when($filters['branch_id'], fn ($query, $ids) => $query->whereIn('branch_id', $ids))
+        $schedules->when($filters['branch_id'], fn ($query, $ids) => $query->whereIn('branch_id', $ids))
             ->when(isset($filters['shift_type']), fn ($query) => $query->where('shift_type', $filters['shift_type']))
             ->when(isset($filters['category']), fn ($query) => $query->where('category', $filters['category']))
             ->when(isset($filters['is_active']), fn ($query) => $query->where('is_active', $filters['is_active']))
@@ -66,11 +69,28 @@ class OfficeTimeRepository
 
     public function matchingSchedules(Builder $query, OfficeTime $officeTime): Builder
     {
-        return $query->where('shift', $officeTime->shift)
-            ->where('shift_type', $officeTime->shift_type)
-            ->where('category', $officeTime->category)
-            ->where('opening_time', $officeTime->getRawOriginal('opening_time'))
-            ->where('closing_time', $officeTime->getRawOriginal('closing_time'));
+        return $query->where(array_intersect_key($officeTime->getRawOriginal(), array_flip(self::SCHEDULE_FIELDS)));
+    }
+
+    public function savedBranchIdsBySchedule(Builder $schedules, Collection $officeTimes): BaseCollection
+    {
+        $assigned = $officeTimes->whereNotNull('branch_id');
+        if ($assigned->isEmpty()) {
+            return collect();
+        }
+
+        $fields = [...self::SCHEDULE_FIELDS, ...array_keys(OfficeTime::ATTENDANCE_RULES), ...array_values(OfficeTime::ATTENDANCE_RULES)];
+        $scheduleKey = fn (OfficeTime $officeTime) => serialize(array_map($officeTime->getRawOriginal(...), $fields));
+
+        $savedBranches = $schedules->whereNotNull('branch_id')
+            ->whereIn('shift', $assigned->pluck('shift')->unique())
+            ->get([...$fields, 'branch_id'])
+            ->groupBy($scheduleKey)
+            ->map(fn ($matches) => $matches->pluck('branch_id')->unique()->values()->all());
+
+        return $assigned->toBase()->mapWithKeys(fn (OfficeTime $officeTime) => [
+            $officeTime->id => $savedBranches->get($scheduleKey($officeTime), [$officeTime->branch_id]),
+        ]);
     }
 
     public function validateTime(Builder $schedules, array $branchIds, string $startTime, string $endTime, array $excludedIds): bool

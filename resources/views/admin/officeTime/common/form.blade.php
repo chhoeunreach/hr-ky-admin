@@ -2,6 +2,7 @@
     <div class="col-lg-4 col-md-6 mb-4">
         @include('admin.officeTime.common.branchSelection', [
             'branchSelectionHelp' => isset($officeTime) ? __('index.office_time_edit_branches') : null,
+            'initialBranchIds' => isset($officeTime) ? ($savedBranchIds ?? null) : $branch->modelKeys(),
         ])
     </div>
     <div class="col-lg-4 col-md-6 mb-3">

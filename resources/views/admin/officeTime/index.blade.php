@@ -13,6 +13,7 @@
         @php
             $hasFilters = $filters['branch_id'] || isset($filters['shift_type']) || isset($filters['category']) || isset($filters['is_active']);
             $timeFormat = \App\Helpers\AppHelper::check24HoursTimeAppSetting() ? 'H:i:s' : 'h:i A';
+            $branchNames = $branches->pluck('name', 'id');
         @endphp
         <div class="directory-filter-panel mb-4">
             @include('admin.section.directory-filter-heading', ['directoryCollapse' => 'officeTimeFilters', 'directoryExpanded' => $hasFilters])
@@ -112,7 +113,19 @@
                                 </td>
                                 <td class="text-center">{{ucfirst($value->shift)}}</td>
                                 <td class="text-center">{{ ucfirst($value->shift_type ?? '') }}</td>
-                                <td class="text-center">{{ $value->branch?->name }}</td>
+                                @php
+                                    $branchName = $branchNames->get($value->branch_id, __('index.unassigned'));
+                                    $otherBranches = $branchNames->only($savedBranchIds->get($value->id, []))
+                                        ->except([$value->branch_id])->implode(', ');
+                                    $branchColumn = $otherBranches === '' ? $branchName : $branchName.', '.$otherBranches;
+                                @endphp
+                                <td class="text-center text-wrap" data-directory-value="{{ $branchColumn }}">
+                                    @if($otherBranches !== '')
+                                        <strong>{{ $branchName }}</strong>, {{ $otherBranches }}
+                                    @else
+                                        {{ $branchName }}
+                                    @endif
+                                </td>
                                 <td class="text-center">{{removeSpecialChars($value->category)}}</td>
 
                                 <td class="text-center">

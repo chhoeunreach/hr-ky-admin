@@ -23,13 +23,6 @@ class OfficeTimeController extends Controller
 {
     use CustomAuthorizesRequests;
 
-    private const ATTENDANCE_RULES = [
-        'is_early_check_in' => 'checkin_before',
-        'is_early_check_out' => 'checkout_before',
-        'is_late_check_in' => 'checkin_after',
-        'is_late_check_out' => 'checkout_after',
-    ];
-
     private $view = 'admin.officeTime.';
 
     public function __construct(protected OfficeTimeRepository $officeTimeRepo, protected UserRepository $userRepository,
@@ -59,9 +52,11 @@ class OfficeTimeController extends Controller
             if (!in_array($pageSize, array_map('strval', $pageSizes), true)) {
                 $pageSize = '25';
             }
-            $officeTimes = $this->officeTimeRepo->getAllCompanyOfficeTime($this->branchSchedules($branches), $filters, $pageSize);
+            $schedules = $this->branchSchedules($branches);
+            $officeTimes = $this->officeTimeRepo->getAllCompanyOfficeTime(clone $schedules, $filters, $pageSize);
+            $savedBranchIds = $this->officeTimeRepo->savedBranchIdsBySchedule($schedules, $officeTimes->getCollection());
 
-            return view($this->view . 'index', compact('officeTimes', 'filters', 'branches', 'shifts', 'category', 'pageSize', 'pageSizes'));
+            return view($this->view . 'index', compact('officeTimes', 'savedBranchIds', 'filters', 'branches', 'shifts', 'category', 'pageSize', 'pageSizes'));
         } catch (\Exception $exception) {
             return redirect()->back()->with('danger', $exception->getMessage());
         }
@@ -142,14 +137,7 @@ class OfficeTimeController extends Controller
             $shifts = ShiftTypeEnum::cases();
             $category = OfficeTime::CATEGORY;
             $scheduleVersion = $this->scheduleVersion($officeTime);
-            $savedBranchIds = null;
-            if ($officeTime->branch_id) {
-                $ruleFields = array_merge(array_keys(self::ATTENDANCE_RULES), array_values(self::ATTENDANCE_RULES));
-                $savedBranchIds = $this->officeTimeRepo->matchingSchedules($schedules, $officeTime)
-                    ->whereNotNull('branch_id')
-                    ->where(Arr::only($officeTime->getRawOriginal(), $ruleFields))
-                    ->distinct()->pluck('branch_id')->all();
-            }
+            $savedBranchIds = $this->officeTimeRepo->savedBranchIdsBySchedule($schedules, new Collection([$officeTime]))->get($officeTime->id);
 
             return view($this->view.'edit', compact('officeTime', 'shifts', 'category', 'branch', 'scheduleVersion', 'savedBranchIds'));
         }catch(\Exception $exception){
@@ -408,7 +396,7 @@ class OfficeTimeController extends Controller
     private function scheduleFields(array $data): array
     {
         $schedule = Arr::except($data, ['branch_id', 'branch_ids', 'schedule_version']);
-        foreach (self::ATTENDANCE_RULES as $flag => $limit) {
+        foreach (OfficeTime::ATTENDANCE_RULES as $flag => $limit) {
             $schedule[$flag] = $schedule[$flag] ?? 0;
             $schedule[$limit] = $schedule[$flag] == 1 ? $schedule[$limit] : null;
         }

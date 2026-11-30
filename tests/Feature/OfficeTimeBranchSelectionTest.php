@@ -120,10 +120,31 @@ class OfficeTimeBranchSelectionTest extends TestCase
         $this->assertSame(range(6, 16), $all->pluck('id')->all());
     }
 
+    public function test_directory_branch_column_shows_matching_branches_within_the_viewers_access(): void
+    {
+        DB::table('office_times')->where('id', 2)->update(['is_late_check_in' => true, 'checkin_after' => 10]);
+        $url = route('admin.office-times.index', ['branch_id' => 1]);
+        $response = $this->get($url)->assertOk()
+            ->assertSee('data-directory-value="Central, South"', false)
+            ->assertDontSee('Other company');
+        $this->assertSame([1], $response->viewData('officeTimes')->pluck('id')->all());
+        $this->assertEqualsCanonicalizing([1, 3], $response->viewData('savedBranchIds')->get(1));
+
+        $this->actingAs((new User())->forceFill([
+            'id' => 99, 'company_id' => 1, 'branch_id' => 1, 'additional_branch_ids' => [2],
+        ]));
+        $this->get($url)->assertOk()
+            ->assertSee('data-directory-value="Central"', false)
+            ->assertDontSee('South');
+    }
+
     public function test_add_shows_select_all_and_creates_a_schedule_in_each_selected_branch(): void
     {
-        $this->get(route('admin.office-times.create'))->assertOk()
+        $form = $this->get(route('admin.office-times.create'))->assertOk()
             ->assertSee('office-time-select-all')->assertSee('North')->assertSee('South')->assertDontSee('Other company');
+        foreach (['select-all', 'branch-1', 'branch-2', 'branch-3', 'branch-5'] as $control) {
+            $this->assertMatchesRegularExpression('/id="office-time-'.$control.'"[^>]*\bchecked\b/', $form->getContent());
+        }
 
         $this->post(route('admin.office-times.store'), [
             'branch_ids' => [1, 2, 3, 5], 'select_branches' => 1,
@@ -133,6 +154,24 @@ class OfficeTimeBranchSelectionTest extends TestCase
 
         $this->assertSame([1, 2, 3, 5], DB::table('office_times')->where('shift', 'Early day shift')
             ->orderBy('branch_id')->pluck('branch_id')->all());
+    }
+
+    public function test_add_starts_with_all_accessible_branches_and_preserves_a_subset_after_validation(): void
+    {
+        $this->actingAs((new User())->forceFill([
+            'id' => 99, 'company_id' => 1, 'branch_id' => 1, 'additional_branch_ids' => [2],
+        ]));
+        $url = route('admin.office-times.create');
+        $form = $this->get($url)->assertOk()->assertDontSee('id="office-time-branch-3"', false);
+        $this->assertMatchesRegularExpression('/id="office-time-branch-1"[^>]*\bchecked\b/', $form->getContent());
+        $this->assertMatchesRegularExpression('/id="office-time-branch-2"[^>]*\bchecked\b/', $form->getContent());
+
+        $this->from($url)->post(route('admin.office-times.store'), ['select_branches' => 1, 'branch_ids' => [2]])
+            ->assertRedirect($url)->assertSessionHasErrors('shift');
+
+        $form = $this->get($url)->assertOk();
+        $this->assertDoesNotMatchRegularExpression('/id="office-time-branch-1"[^>]*\bchecked\b/', $form->getContent());
+        $this->assertMatchesRegularExpression('/id="office-time-branch-2"[^>]*\bchecked\b/', $form->getContent());
     }
 
     public function test_add_rejects_empty_unavailable_or_conflicting_branch_selections(): void
@@ -187,6 +226,8 @@ class OfficeTimeBranchSelectionTest extends TestCase
 
         $saved = DB::table('office_times')->where('shift', 'Early day shift')->orderBy('branch_id')->pluck('id', 'branch_id');
         $this->assertSame($branchIds, $saved->keys()->all());
+        $this->get(route('admin.office-times.index', ['branch_id' => 1]))->assertOk()
+            ->assertSee('data-directory-value="Central, Different hours, North, South"', false);
 
         foreach ($saved as $scheduleId) {
             $page = $this->get(route('admin.office-times.edit', $scheduleId))->assertOk();

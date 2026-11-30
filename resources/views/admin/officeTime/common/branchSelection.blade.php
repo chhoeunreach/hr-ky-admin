@@ -1,7 +1,7 @@
 @php
     $selectedBranches = session()->hasOldInput()
         ? (array) old('branch_ids', [])
-        : ($savedBranchIds ?? [$officeTime->branch_id ?? auth()->user()?->branch_id ?? ($branch->count() === 1 ? $branch->first()->id : null)]);
+        : ($initialBranchIds ?? [$officeTime->branch_id ?? auth()->user()?->branch_id ?? ($branch->count() === 1 ? $branch->first()->id : null)]);
 @endphp
 
 @isset($scheduleVersion)
@@ -16,7 +16,8 @@
     @endif
     @if($branch->isNotEmpty())
         <div class="form-check mb-2">
-            <input class="form-check-input" type="checkbox" id="office-time-select-all">
+            <input class="form-check-input" type="checkbox" id="office-time-select-all"
+                   @checked($branch->every(fn ($value) => in_array($value->id, $selectedBranches)))>
             <label class="form-check-label fw-semibold" for="office-time-select-all">{{ __('index.select_all') }}</label>
         </div>
     @endif

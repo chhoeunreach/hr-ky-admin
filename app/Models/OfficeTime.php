@@ -20,6 +20,13 @@ class OfficeTime extends Model
 
     const CATEGORY = ['full_timer', 'part_timer'];
 
+    public const ATTENDANCE_RULES = [
+        'is_early_check_in' => 'checkin_before',
+        'is_early_check_out' => 'checkout_before',
+        'is_late_check_in' => 'checkin_after',
+        'is_late_check_out' => 'checkout_after',
+    ];
+
     const RECORD_PER_PAGE = 10;
 
     protected $fillable = [
