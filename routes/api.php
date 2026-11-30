@@ -483,6 +483,12 @@ Route::prefix('v1/delivery')->group(function () {
     // Public customer live tracking API (no login needed)
     Route::get('public-track/{token}', [\App\Http\Controllers\Api\DeliveryApiController::class, 'publicTrack']);
 
+    // Employee-only internal tracking; any signed-in app employee may view active routes.
+    Route::middleware(['auth:api', 'app.security'])->group(function () {
+        Route::get('internal/active', [\App\Http\Controllers\Api\DeliveryApiController::class, 'activeInternalTracking']);
+        Route::post('{id}/internal-stop', [\App\Http\Controllers\Api\DeliveryApiController::class, 'stopInternalTracking']);
+    });
+
     // Authenticated driver endpoints
     Route::middleware(['auth:api', 'app.security', 'permission', \App\Http\Middleware\MobileFunctionPermission::class])->group(function () {
         Route::get('/', [\App\Http\Controllers\Api\DeliveryApiController::class, 'index']);

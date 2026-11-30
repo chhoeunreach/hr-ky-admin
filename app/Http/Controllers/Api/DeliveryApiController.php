@@ -238,6 +238,13 @@ class DeliveryApiController extends Controller
                 }
             }
 
+            Delivery::where('user_id', $user->id)
+                ->where('internal_tracking_active', true)
+                ->update([
+                    'internal_tracking_active' => false,
+                    'internal_tracking_ended_at' => Carbon::now(),
+                ]);
+
             $delivery = Delivery::create([
                 'user_id' => $user->id,
                 'branch_id' => $user->branch_id ?? null,
@@ -257,6 +264,9 @@ class DeliveryApiController extends Controller
                 'current_latitude' => $originLat,
                 'current_longitude' => $originLng,
                 'last_ping_at' => Carbon::now(),
+                'internal_tracking_active' => true,
+                'internal_tracking_started_at' => Carbon::now(),
+                'internal_tracking_ended_at' => null,
                 'status' => Delivery::STATUS_IN_TRANSIT,
                 'started_at' => Carbon::now(),
                 'expires_at' => Carbon::now()->addHours(48),
@@ -322,10 +332,10 @@ class DeliveryApiController extends Controller
                 ->where('user_id', $user->id)
                 ->firstOrFail();
 
-            if (!$delivery->is_active) {
+            if (!$delivery->is_active && !$delivery->internal_tracking_active) {
                 return response()->json([
                     'status' => false,
-                    'message' => 'ការដឹកជញ្ជូននេះត្រូវបានបញ្ចប់រួចហើយ (Delivery already completed or cancelled)',
+                    'message' => 'ការតាមដានដំណើរនេះបានបញ្ចប់រួចហើយ (Tracking route already ended)',
                     'status_code' => 400,
                 ], 400);
             }
@@ -414,6 +424,10 @@ class DeliveryApiController extends Controller
                 'completed_at' => $now,
                 'proof_photo_path' => $proofPath ?: $delivery->proof_photo_path,
                 'completion_selfie' => $completionSelfiePath ?: $delivery->completion_selfie,
+                'internal_tracking_active' => $delivery->delivery_type === Delivery::TYPE_CUSTOMER,
+                'internal_tracking_ended_at' => $delivery->delivery_type === Delivery::TYPE_CUSTOMER
+                    ? null
+                    : $now,
                 'notes' => $validated['notes'] ?? $delivery->notes,
             ]);
 
@@ -495,6 +509,8 @@ class DeliveryApiController extends Controller
             if ($completesDelivery) {
                 $updateData['completed_at'] = $now;
                 $updateData['completion_selfie'] = $selfiePath;
+                $updateData['internal_tracking_active'] = false;
+                $updateData['internal_tracking_ended_at'] = $now;
             }
 
             if (!empty($validated['destination_branch_id'])) {
@@ -745,6 +761,8 @@ class DeliveryApiController extends Controller
             $delivery->update([
                 'status' => Delivery::STATUS_CANCELLED,
                 'completed_at' => Carbon::now(),
+                'internal_tracking_active' => false,
+                'internal_tracking_ended_at' => Carbon::now(),
                 'notes' => $request->input('notes', $delivery->notes),
             ]);
 
@@ -761,6 +779,70 @@ class DeliveryApiController extends Controller
         } catch (Exception $e) {
             return AppHelper::sendErrorResponse($e->getMessage(), 500);
         }
+    }
+
+    /** Active internal driver routes. Any authenticated employee can view current routes. */
+    public function activeInternalTracking(Request $request): JsonResponse
+    {
+        $routes = Delivery::with(['user:id,name', 'branch:id,name'])
+            ->where('internal_tracking_active', true)
+            ->orderByDesc('last_ping_at')
+            ->get()
+            ->map(function (Delivery $delivery) use ($request) {
+                $ageSeconds = $delivery->last_ping_at
+                    ? $delivery->last_ping_at->diffInSeconds(Carbon::now())
+                    : null;
+                return [
+                    'delivery_id' => $delivery->id,
+                    'driver_id' => $delivery->user_id,
+                    'driver_name' => $delivery->user?->name ?? 'បុគ្គលិក',
+                    'origin_branch' => $delivery->branch?->name,
+                    'tracking_code' => $delivery->tracking_code,
+                    'delivery_type' => $delivery->delivery_type,
+                    'status' => $delivery->status === Delivery::STATUS_DELIVERED
+                        ? 'returning'
+                        : $delivery->status,
+                    'status_label' => $delivery->status === Delivery::STATUS_DELIVERED
+                        ? 'ត្រឡប់ក្រោយពីប្រគល់ទំនិញ'
+                        : $delivery->status_label,
+                    'latitude' => $delivery->current_latitude,
+                    'longitude' => $delivery->current_longitude,
+                    'heading' => $delivery->heading,
+                    'speed' => $delivery->speed,
+                    'last_ping_at' => $delivery->last_ping_at?->toIso8601String(),
+                    'location_is_stale' => $ageSeconds === null || $ageSeconds > 120,
+                    'started_at' => $delivery->internal_tracking_started_at?->toIso8601String(),
+                    'is_mine' => (int) $delivery->user_id === (int) $request->user()->id,
+                ];
+            });
+
+        return response()->json([
+            'status' => true,
+            'message' => 'Active employee tracking routes',
+            'status_code' => 200,
+            'data' => $routes,
+        ]);
+    }
+
+    /** End only the authenticated driver's own internal tracking route. */
+    public function stopInternalTracking(Request $request, $id): JsonResponse
+    {
+        $delivery = Delivery::where('id', $id)
+            ->where('user_id', $request->user()->id)
+            ->where('internal_tracking_active', true)
+            ->firstOrFail();
+
+        $delivery->update([
+            'internal_tracking_active' => false,
+            'internal_tracking_ended_at' => Carbon::now(),
+        ]);
+        Cache::forget("delivery_loc_{$delivery->id}");
+
+        return response()->json([
+            'status' => true,
+            'message' => 'ការតាមដានដំណើរត្រូវបានបញ្ចប់',
+            'status_code' => 200,
+        ]);
     }
 
     /**
@@ -788,6 +870,8 @@ class DeliveryApiController extends Controller
             $heading = $cached['heading'] ?? $delivery->heading;
             $speed = $cached['speed'] ?? $delivery->speed;
             $lastPing = $cached['updated_at'] ?? ($delivery->last_ping_at ? $delivery->last_ping_at->toIso8601String() : null);
+            $publicLocationAvailable = $delivery->is_active
+                && !in_array($delivery->status, [Delivery::STATUS_DELIVERED, Delivery::STATUS_CANCELLED], true);
 
             return response()->json([
                 'status' => true,
@@ -805,11 +889,11 @@ class DeliveryApiController extends Controller
                     'origin_address' => $delivery->origin_address ?? ($delivery->branch?->name ?? 'KNEAYERNG Store'),
                     'origin_latitude' => $delivery->origin_latitude,
                     'origin_longitude' => $delivery->origin_longitude,
-                    'current_latitude' => $currentLat,
-                    'current_longitude' => $currentLng,
-                    'heading' => $heading,
-                    'speed' => $speed,
-                    'last_ping_at' => $lastPing,
+                    'current_latitude' => $publicLocationAvailable ? $currentLat : null,
+                    'current_longitude' => $publicLocationAvailable ? $currentLng : null,
+                    'heading' => $publicLocationAvailable ? $heading : null,
+                    'speed' => $publicLocationAvailable ? $speed : null,
+                    'last_ping_at' => $publicLocationAvailable ? $lastPing : null,
                     'delivery_status' => $delivery->status,
                     'status_label' => $delivery->status_label,
                     'is_active' => $delivery->is_active,
