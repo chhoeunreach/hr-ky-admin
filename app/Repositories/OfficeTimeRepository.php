@@ -4,10 +4,13 @@ namespace App\Repositories;
 
 use App\Helpers\AppHelper;
 use App\Models\OfficeTime;
+use App\Models\OfficeTimeSchedule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection as BaseCollection;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -40,14 +43,35 @@ class OfficeTimeRepository
             });
         }
 
-        $perPage = $pageSize === 'all' ? max(1, $schedules->count()) : (int) $pageSize;
+        $representatives = $schedules->reorder()->selectRaw('MIN(id)')
+            ->groupBy('office_time_schedule_id')
+            ->groupByRaw('CASE WHEN branch_id IS NULL THEN id ELSE 0 END');
+        $results = OfficeTime::whereIn('id', $representatives)->orderBy('id');
+        $perPage = $pageSize === 'all' ? max(1, $results->count()) : (int) $pageSize;
 
-        return $schedules->paginate($perPage)->withQueryString();
+        return $results->paginate($perPage)->withQueryString();
     }
 
-    public function store($validatedData)
+    public function store(array $validatedData): OfficeTime
     {
-        return OfficeTime::create($validatedData)->fresh();
+        return DB::transaction(function () use ($validatedData) {
+            $assignment = Arr::only($validatedData, ['id', 'company_id', 'branch_id', 'created_by', 'updated_by', 'created_at', 'updated_at']) + [
+                'office_time_schedule_id' => OfficeTimeSchedule::resolveId($validatedData),
+                'created_by' => Auth::id(),
+                'updated_by' => Auth::id(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ];
+            $assignments = DB::table(OfficeTimeSchedule::ASSIGNMENTS);
+            if (isset($assignment['id'])) {
+                $assignments->insert($assignment);
+                $id = $assignment['id'];
+            } else {
+                $id = $assignments->insertGetId($assignment);
+            }
+
+            return OfficeTime::withoutGlobalScopes()->findOrFail($id);
+        }, 3);
     }
 
     public function findCompanyOfficeTimeById($id, $select = ['*'])
@@ -79,18 +103,23 @@ class OfficeTimeRepository
             return collect();
         }
 
-        $fields = [...self::SCHEDULE_FIELDS, ...array_keys(OfficeTime::ATTENDANCE_RULES), ...array_values(OfficeTime::ATTENDANCE_RULES)];
-        $scheduleKey = fn (OfficeTime $officeTime) => serialize(array_map($officeTime->getRawOriginal(...), $fields));
-
         $savedBranches = $schedules->whereNotNull('branch_id')
-            ->whereIn('shift', $assigned->pluck('shift')->unique())
-            ->get([...$fields, 'branch_id'])
-            ->groupBy($scheduleKey)
+            ->whereIntegerInRaw('office_time_schedule_id', $assigned->pluck('office_time_schedule_id')->unique()->all())
+            ->get(['office_time_schedule_id', 'branch_id'])
+            ->groupBy('office_time_schedule_id')
             ->map(fn ($matches) => $matches->pluck('branch_id')->unique()->values()->all());
 
         return $assigned->toBase()->mapWithKeys(fn (OfficeTime $officeTime) => [
-            $officeTime->id => $savedBranches->get($scheduleKey($officeTime), [$officeTime->branch_id]),
+            $officeTime->id => $savedBranches->get($officeTime->office_time_schedule_id, [$officeTime->branch_id]),
         ]);
+    }
+
+    public function unscheduledBranchIds(Builder $schedules, array $schedule, array $branchIds): array
+    {
+        $existing = $schedules->whereIn('branch_id', $branchIds)
+            ->where('schedule_fingerprint', OfficeTimeSchedule::fingerprint($schedule))->pluck('branch_id');
+
+        return array_diff($branchIds, $existing->all());
     }
 
     public function validateTime(Builder $schedules, array $branchIds, string $startTime, string $endTime, array $excludedIds): bool
@@ -123,9 +152,12 @@ class OfficeTimeRepository
             ->get();
     }
 
-    public function delete($officeTime)
+    public function delete(OfficeTime $officeTime): void
     {
-        return $officeTime->delete();
+        DB::transaction(function () use ($officeTime) {
+            DB::table(OfficeTimeSchedule::ASSIGNMENTS)->where('id', $officeTime->id)->delete();
+            $this->discardUnusedSchedule($officeTime->office_time_schedule_id);
+        }, 3);
     }
 
     public function referencedScheduleIds(array $scheduleIds): array
@@ -160,19 +192,36 @@ class OfficeTimeRepository
         return $this->scheduleReferences;
     }
 
-    public function update($officeTime, $validatedData)
+    public function update(OfficeTime $officeTime, array $validatedData): void
     {
-
-        return $officeTime->update($validatedData);
+        DB::transaction(function () use ($officeTime, $validatedData) {
+            $scheduleId = OfficeTimeSchedule::resolveId($validatedData + $officeTime->getRawOriginal());
+            $assignment = Arr::only($validatedData, ['branch_id']) + [
+                'office_time_schedule_id' => $scheduleId,
+                'updated_by' => Auth::id(),
+                'updated_at' => now(),
+            ];
+            DB::table(OfficeTimeSchedule::ASSIGNMENTS)->where('id', $officeTime->id)->update($assignment);
+            if ($scheduleId !== (int) $officeTime->office_time_schedule_id) {
+                $this->discardUnusedSchedule($officeTime->office_time_schedule_id);
+            }
+        }, 3);
     }
 
     public function toggleStatus($id)
     {
-        $officeTime = OfficeTime::where('id', $id)->first();
-        return $officeTime->update([
-            'is_active' => !$officeTime->is_active,
-        ]);
+        $officeTime = OfficeTime::whereKey($id)->lockForUpdate()->firstOrFail();
+        $this->update($officeTime, ['is_active' => !$officeTime->is_active]);
     }
 
-
+    private function discardUnusedSchedule(int $scheduleId): void
+    {
+        $schedule = DB::table(OfficeTimeSchedule::TABLE)->where('id', $scheduleId);
+        $schedule->lockForUpdate()->first(['id']);
+        $assignment = DB::table(OfficeTimeSchedule::ASSIGNMENTS)
+            ->where('office_time_schedule_id', $scheduleId)->lockForUpdate()->first(['id']);
+        if (!$assignment) {
+            $schedule->delete();
+        }
+    }
 }

@@ -106,9 +106,10 @@ class OfficeTimeController extends Controller
 
             DB::transaction(function () use ($branches, $branchIds, $schedules, $schedule) {
                 $this->lockSelectedBranches($branches, $branchIds, $schedule['company_id']);
-                $this->checkDuplicateHours($schedules, $branchIds, $schedule);
+                $missingBranchIds = $this->officeTimeRepo->unscheduledBranchIds(clone $schedules, $schedule, $branchIds);
+                $this->checkDuplicateHours($schedules, $missingBranchIds, $schedule);
 
-                foreach ($branchIds as $branchId) {
+                foreach ($missingBranchIds as $branchId) {
                     $this->officeTimeRepo->store($schedule + ['branch_id' => $branchId]);
                 }
             }, 3);
@@ -259,7 +260,8 @@ class OfficeTimeController extends Controller
             $schedules = $this->branchSchedules($branches);
             $officeTime = $this->findSchedule($schedules, $id);
             $targets = $officeTime->branch_id
-                ? $this->officeTimeRepo->matchingSchedules(clone $schedules, $officeTime)->whereNotNull('branch_id')->get()
+                ? (clone $schedules)->where('office_time_schedule_id', $officeTime->office_time_schedule_id)
+                    ->whereNotNull('branch_id')->get()
                 : new Collection([$officeTime]);
             $branch = $branches->whereIn('id', $targets->pluck('branch_id'));
             $scheduleVersion = $this->scheduleVersion($officeTime);
@@ -387,7 +389,8 @@ class OfficeTimeController extends Controller
 
     private function selectedSchedules(Builder $schedules, OfficeTime $officeTime, array $branchIds): Collection
     {
-        $targets = $this->matchingSelectedSchedules($schedules, $officeTime, $branchIds);
+        $targets = (clone $schedules)->where('office_time_schedule_id', $officeTime->office_time_schedule_id)
+            ->whereIn('branch_id', $branchIds)->orderBy('id')->lockForUpdate()->get();
 
         if (!$officeTime->branch_id || !$branchIds || $targets->pluck('branch_id')->unique()->count() !== count($branchIds)) {
             throw new \DomainException(__('index.office_time_invalid_branches'));

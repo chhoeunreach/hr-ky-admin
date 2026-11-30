@@ -2,12 +2,13 @@
 
 namespace Database\Seeders;
 
+use App\Repositories\OfficeTimeRepository;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
 class OfficeTimeTableSeeder extends Seeder
 {
-    public function run(): void
+    public function run(OfficeTimeRepository $officeTimes): void
     {
         $officeTimeTemplates = [
             ['opening_time' => '08:30:00', 'closing_time' => '20:00:00', 'shift' => '8:30 AM - 8:00 PM'],
@@ -69,7 +70,7 @@ class OfficeTimeTableSeeder extends Seeder
                     continue;
                 }
 
-                DB::table('office_times')->insert([
+                $officeTimes->store([
                     'opening_time' => $template['opening_time'],
                     'closing_time' => $template['closing_time'],
                     'shift' => $template['shift'],

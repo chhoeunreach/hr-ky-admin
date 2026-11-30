@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Repositories\OfficeTimeRepository;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -379,7 +380,7 @@ class BulkStaffSeeder extends Seeder
             return $officeTimeId;
         }
 
-        DB::table('office_times')->insert([
+        app(OfficeTimeRepository::class)->store([
             'id' => $officeTimeId,
             'opening_time' => '08:00:00',
             'closing_time' => '17:00:00',

@@ -6,6 +6,9 @@ use App\Http\Middleware\Admin;
 use App\Http\Middleware\SPAuthGateMW;
 use App\Http\Controllers\Web\OfficeTimeController;
 use App\Models\User;
+use App\Models\OfficeTime;
+use App\Models\OfficeTimeSchedule;
+use App\Repositories\OfficeTimeRepository;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -44,6 +47,8 @@ class OfficeTimeBranchSelectionTest extends TestCase
             $table->string('category');
             $table->time('opening_time');
             $table->time('closing_time');
+            $table->integer('holiday_count')->nullable();
+            $table->text('description')->nullable();
             $table->boolean('is_active')->default(true);
             foreach (['is_early_check_in', 'is_early_check_out', 'is_late_check_in', 'is_late_check_out'] as $column) {
                 $table->boolean($column)->default(false);
@@ -79,12 +84,63 @@ class OfficeTimeBranchSelectionTest extends TestCase
             ]);
         }
 
+        DB::table('attendances')->insert(['office_time_id' => 1]);
+        (require database_path('migrations/2026_11_30_000001_share_identical_office_time_schedules.php'))->up();
+        $this->assertDatabaseHas('attendances', ['office_time_id' => 1]);
+        DB::table('attendances')->delete();
         $this->actingAs((new User())->forceFill(['id' => 99, 'company_id' => 1]));
+    }
+
+    public function test_shared_office_time_uses_one_schedule_and_keeps_branch_assignments(): void
+    {
+        $schedule = DB::table('office_times')->where('id', 1)->first();
+        $this->assertSame(3, DB::table(OfficeTimeSchedule::TABLE)->count());
+        $this->assertSame([1, 2, 3], DB::table(OfficeTimeSchedule::ASSIGNMENTS)
+            ->where('office_time_schedule_id', $schedule->office_time_schedule_id)->orderBy('branch_id')->pluck('branch_id')->all());
+        $this->assertFalse(Schema::hasColumn(OfficeTimeSchedule::ASSIGNMENTS, 'opening_time'));
+
+        $index = $this->get(route('admin.office-times.index', ['branch_id' => [1, 2, 3]]))->assertOk();
+        $this->assertSame(1, $index->viewData('officeTimes')->total());
+        $index->assertSee('data-directory-value="Central, North, South"', false);
+
+        $url = route('admin.office-times.create');
+        $fields = [
+            'branch_ids' => [1, 2, 3, 5], 'select_branches' => 1,
+            'opening_time' => '09:00', 'closing_time' => '18:00', 'shift' => 'Day shift',
+            'shift_type' => 'day', 'category' => 'full_timer',
+        ];
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $this->from($url)->post(route('admin.office-times.store'), $fields)
+                ->assertRedirect(route('admin.office-times.index'))->assertSessionHas('success');
+        }
+        $this->assertSame(3, DB::table(OfficeTimeSchedule::TABLE)->count());
+        $this->assertSame([1, 2, 3, 5], DB::table(OfficeTimeSchedule::ASSIGNMENTS)
+            ->where('office_time_schedule_id', $schedule->office_time_schedule_id)->orderBy('branch_id')->pluck('branch_id')->all());
+    }
+
+    public function test_shared_schedule_migration_can_restore_the_original_rows_and_references(): void
+    {
+        DB::table('users')->insert(['office_time_id' => 2, 'status' => 'verified']);
+        DB::table('attendances')->insert(['office_time_id' => 1]);
+        DB::table('transfers')->insert(['office_time_id' => 3, 'old_office_time_id' => 2]);
+        $migration = require database_path('migrations/2026_11_30_000001_share_identical_office_time_schedules.php');
+        $migration->down();
+
+        $this->assertDatabaseHas('office_times', ['id' => 2, 'branch_id' => 2, 'opening_time' => '09:00:00']);
+        $this->assertFalse(Schema::hasTable(OfficeTimeSchedule::TABLE));
+        $this->assertDatabaseHas('users', ['office_time_id' => 2]);
+        $this->assertDatabaseHas('attendances', ['office_time_id' => 1]);
+        $this->assertDatabaseHas('transfers', ['office_time_id' => 3, 'old_office_time_id' => 2]);
+
+        $migration->up();
+        $this->assertSame(3, DB::table(OfficeTimeSchedule::TABLE)->count());
+        $this->assertDatabaseHas('users', ['office_time_id' => 2]);
+        $this->assertDatabaseHas('transfers', ['office_time_id' => 3, 'old_office_time_id' => 2]);
     }
 
     public function test_directory_toolbar_searches_and_exports_the_filtered_office_times(): void
     {
-        DB::table('office_times')->where('id', 2)->update(['is_active' => false]);
+        $this->updateSchedule(2, ['is_active' => false]);
         $filters = ['branch_id' => [1, 2, 4], 'shift_type' => 'day', 'category' => 'full_timer', 'is_active' => '0'];
         $response = $this->get(route('admin.office-times.index', $filters + ['search' => '09:00 AM', 'per_page' => 'all']))
             ->assertOk()
@@ -122,7 +178,7 @@ class OfficeTimeBranchSelectionTest extends TestCase
 
     public function test_directory_branch_column_shows_matching_branches_within_the_viewers_access(): void
     {
-        DB::table('office_times')->where('id', 2)->update(['is_late_check_in' => true, 'checkin_after' => 10]);
+        $this->updateSchedule(2, ['is_late_check_in' => true, 'checkin_after' => 10]);
         $url = route('admin.office-times.index', ['branch_id' => 1]);
         $response = $this->get($url)->assertOk()
             ->assertSee('data-directory-value="Central, South"', false)
@@ -246,7 +302,7 @@ class OfficeTimeBranchSelectionTest extends TestCase
 
     public function test_edit_reopens_with_all_saved_branches_checked(): void
     {
-        DB::table('office_times')->where('id', 2)->update(['is_late_check_in' => true, 'checkin_after' => 10]);
+        $this->updateSchedule(2, ['is_late_check_in' => true, 'checkin_after' => 10]);
         $url = route('admin.office-times.edit', 1);
         $edit = $this->get($url)->assertOk();
         $this->assertEqualsCanonicalizing([1, 3], $edit->viewData('savedBranchIds'));
@@ -305,6 +361,7 @@ class OfficeTimeBranchSelectionTest extends TestCase
     public function test_delete_reassigns_employee_attendance_and_transfer_references_for_each_selected_branch(): void
     {
         $url = route('admin.office-times.delete', 1);
+        $sharedScheduleId = DB::table('office_times')->where('id', 1)->value('office_time_schedule_id');
         $this->addReplacementSchedule(6, 1, 'Central replacement');
         $this->addReplacementSchedule(7, 2, 'North replacement');
         $this->addReplacementSchedule(8, 2, 'Inactive replacement', false);
@@ -335,6 +392,7 @@ class OfficeTimeBranchSelectionTest extends TestCase
         $this->assertDatabaseHas('attendances', ['office_time_id' => 7]);
         $this->assertDatabaseHas('transfers', ['office_time_id' => 7, 'old_office_time_id' => 6]);
         $this->assertSame([3, 4, 5, 6, 7, 8], DB::table('office_times')->orderBy('id')->pluck('id')->all());
+        $this->assertDatabaseHas('office_times', ['id' => 3, 'office_time_schedule_id' => $sharedScheduleId]);
     }
 
     public function test_delete_requires_a_replacement_for_attendance_added_after_the_preview(): void
@@ -374,7 +432,7 @@ class OfficeTimeBranchSelectionTest extends TestCase
         Schema::drop('transfers');
         Schema::create('transfers', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('office_time_id')->nullable()->constrained();
+            $table->foreignId('office_time_id')->nullable()->constrained(OfficeTimeSchedule::ASSIGNMENTS);
         });
         $this->addReplacementSchedule(6, 1, 'Central replacement');
         DB::table('transfers')->insert(['office_time_id' => 1]);
@@ -421,10 +479,15 @@ class OfficeTimeBranchSelectionTest extends TestCase
 
     private function addReplacementSchedule(int $id, int $branchId, string $shift, bool $active = true): void
     {
-        DB::table('office_times')->insert([
+        app(OfficeTimeRepository::class)->store([
             'id' => $id, 'branch_id' => $branchId, 'company_id' => 1,
             'shift' => $shift, 'shift_type' => 'day', 'category' => 'full_timer',
             'opening_time' => '08:00:00', 'closing_time' => '17:00:00', 'is_active' => $active,
         ]);
+    }
+
+    private function updateSchedule(int $id, array $fields): void
+    {
+        app(OfficeTimeRepository::class)->update(OfficeTime::findOrFail($id), $fields);
     }
 }
