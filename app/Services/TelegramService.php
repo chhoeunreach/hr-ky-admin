@@ -475,7 +475,7 @@ class TelegramService
         }
     }
 
-    public function sendDocument(string $chatId, string $documentPath, ?string $fileName = null, ?string $caption = null, ?string $parseMode = null): bool
+    public function sendDocument(string $chatId, string $documentPath, ?string $fileName = null, ?string $caption = null, ?string $parseMode = null, ?int $messageThreadId = null): bool
     {
         $botToken = TelegramBotSettings::botToken();
 

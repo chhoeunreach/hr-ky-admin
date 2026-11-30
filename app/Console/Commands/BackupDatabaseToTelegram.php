@@ -9,7 +9,8 @@ use Symfony\Component\Process\Process;
 
 class BackupDatabaseToTelegram extends Command
 {
-    protected $signature = 'backup:database-telegram';
+    protected $signature = 'backup:database-telegram
+        {--chat= : Override the Telegram chat_id (defaults to TELEGRAM_BACKUP_CHAT_ID)}';
 
     protected $description = 'Backup the HRMS MySQL database and send it to Telegram';
 
@@ -26,12 +27,16 @@ class BackupDatabaseToTelegram extends Command
             return self::FAILURE;
         }
 
-        $chatId = trim((string) config('services.telegram.chat_id', ''));
+        $chatId = trim((string) ($this->option('chat')
+            ?: config('services.telegram.backup_chat_id')
+            ?: config('services.telegram.chat_id', '')));
 
         if ($chatId === '') {
-            $this->error('TELEGRAM_CHAT_ID is not configured.');
+            $this->error('TELEGRAM_BACKUP_CHAT_ID (or TELEGRAM_CHAT_ID) is not configured.');
             return self::FAILURE;
         }
+
+        $label = strtoupper(trim((string) config('services.telegram.backup_label', 'hrms')));
 
         $backupDir = storage_path('app/backup-temp');
 
@@ -108,7 +113,7 @@ class BackupDatabaseToTelegram extends Command
             $this->info('Sending database backup to Telegram...');
 
             $caption =
-                "KNEAYERNG HRMS Database Backup\n" .
+                "{$label} database backup\n" .
                 "Database: {$database}\n" .
                 "Date: " . now()->format('Y-m-d H:i:s') . "\n" .
                 "Size: {$sizeMb} MB";
@@ -134,10 +139,18 @@ class BackupDatabaseToTelegram extends Command
                 'size_mb' => $sizeMb,
             ]);
 
-            // Delete temporary backup only after Telegram confirms success.
+            // Delete temporary backups only after Telegram confirms success.
+            // This also clears archives left behind by earlier failed runs.
             @unlink($gzipFile);
 
-            $this->info('Temporary backup removed.');
+            $removed = 0;
+            foreach (glob($backupDir . '/hrms_database_*.sql*') ?: [] as $tempFile) {
+                if (is_file($tempFile) && @unlink($tempFile)) {
+                    $removed++;
+                }
+            }
+
+            $this->info("Temporary backups removed ({$removed} file(s)).");
 
             return self::SUCCESS;
 

@@ -33,9 +33,13 @@ return [
 
     'telegram' => [
         'bot_token' => env('TELEGRAM_BOT_TOKEN'),
-        // Single destination for every Telegram message: employee alerts,
-        // error digests, server health status and database backups.
+        // Default destination for employee alerts, error digests and server
+        // health status.
         'chat_id' => env('TELEGRAM_CHAT_ID', env('TELEGRAM_DEFAULT_CHAT_ID')),
+        // Dedicated chat that receives the scheduled database archives.
+        'backup_chat_id' => env('TELEGRAM_BACKUP_CHAT_ID'),
+        // Human label used in the Telegram backup caption (hrms / product / services...).
+        'backup_label' => env('TELEGRAM_BACKUP_LABEL', 'hrms'),
         'webhook_secret' => env('TELEGRAM_WEBHOOK_SECRET'),
     ],
 
