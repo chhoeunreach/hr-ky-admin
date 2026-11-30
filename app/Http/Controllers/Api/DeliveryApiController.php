@@ -463,6 +463,7 @@ class DeliveryApiController extends Controller
             $validated = $request->validate([
                 'destination_branch_id' => ['nullable', 'integer'],
                 'arrival_selfie' => ['required', 'image', 'max:10240', 'mimes:jpg,jpeg,png,webp'],
+                'handover_goods' => ['nullable', 'boolean'],
                 'latitude' => ['nullable', 'numeric'],
                 'longitude' => ['nullable', 'numeric'],
                 'notes' => ['nullable', 'string'],
@@ -470,9 +471,13 @@ class DeliveryApiController extends Controller
 
             $selfiePath = $this->storeActionSelfie($request, $delivery, 'arrival');
             $now = Carbon::now();
+            $actionNote = 'មកដល់សាខា Selfie: ' . $selfiePath;
+            if ($request->boolean('handover_goods')) {
+                $actionNote .= "\nប្រគល់ទំនិញនៅសាខារួចរាល់";
+            }
             $updateData = [
                 'status' => Delivery::STATUS_ARRIVED,
-                'notes' => ($delivery->notes ? $delivery->notes . "\n" : '') . 'មកដល់សាខា Selfie: ' . $selfiePath,
+                'notes' => ($delivery->notes ? $delivery->notes . "\n" : '') . $actionNote,
             ];
 
             if (!empty($validated['destination_branch_id'])) {
@@ -513,12 +518,17 @@ class DeliveryApiController extends Controller
             ], 86400);
 
             TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'arrived');
+            if ($request->boolean('handover_goods')) {
+                TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'handed_over');
+            }
 
             $delivery->load(['user:id,name,phone,avatar', 'branch:id,name', 'destinationBranch:id,name']);
 
             return response()->json([
                 'status' => true,
-                'message' => 'បានមកដល់សាខាគោលដៅដោយជោគជ័យ (Arrived at destination branch)',
+                'message' => $request->boolean('handover_goods')
+                    ? 'បានមកដល់ និងប្រគល់ទំនិញនៅសាខាដោយជោគជ័យ (Arrived and handed over at branch)'
+                    : 'បានមកដល់សាខាគោលដៅដោយជោគជ័យ (Arrived at destination branch)',
                 'status_code' => 200,
                 'data' => $delivery,
             ]);
