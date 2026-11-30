@@ -135,7 +135,7 @@ class DeliveryApiController extends Controller
         try {
             $validated = $request->validate([
                 'delivery_type' => ['nullable', 'string', 'in:customer,branch'],
-                'destination_branch_id' => ['nullable', 'integer'],
+                'destination_branch_id' => ['nullable', 'required_if:delivery_type,branch', 'integer', 'exists:branches,id'],
                 'customer_name' => ['nullable', 'string', 'max:255'],
                 'customer_phone' => ['nullable', 'string', 'max:50'],
                 'destination_address' => ['nullable', 'string', 'max:500'],
@@ -564,9 +564,10 @@ class DeliveryApiController extends Controller
             if ($proofPath) {
                 $updateData['proof_photo_path'] = $proofPath;
             }
-            if (!empty($validated['notes'])) {
-                $updateData['notes'] = ($delivery->notes ? $delivery->notes . "\n" : '') . 'ប្រគល់ទំនិញ៖ ' . $validated['notes'];
-            }
+            $handoverNote = !empty($validated['notes'])
+                ? 'ប្រគល់ទំនិញ៖ ' . $validated['notes']
+                : 'ប្រគល់ទំនិញរួចរាល់';
+            $updateData['notes'] = ($delivery->notes ? $delivery->notes . "\n" : '') . $handoverNote;
 
             if (!empty($updateData)) {
                 $delivery->update($updateData);
@@ -607,6 +608,7 @@ class DeliveryApiController extends Controller
             }
 
             $validated = $request->validate([
+                'destination_branch_id' => ['nullable', 'integer', 'exists:branches,id'],
                 'latitude' => ['nullable', 'numeric'],
                 'longitude' => ['nullable', 'numeric'],
                 'notes' => ['nullable', 'string'],
@@ -617,6 +619,38 @@ class DeliveryApiController extends Controller
                 'status' => Delivery::STATUS_IN_TRANSIT,
             ];
 
+            $departedFrom = $delivery->destinationBranch()->value('name')
+                ?? $delivery->destination_address
+                ?? 'សាខាបច្ចុប្បន្ន';
+            $nextBranchId = $validated['destination_branch_id'] ?? $delivery->branch_id;
+            $nextBranch = $nextBranchId
+                ? Branch::withoutGlobalScope('branch')->find($nextBranchId)
+                : null;
+
+            if ($delivery->delivery_type === Delivery::TYPE_BRANCH && !$nextBranch) {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'រកមិនឃើញសាខាបន្ទាប់ ឬសាខាដើមសម្រាប់ទៅដល់ទេ។',
+                    'status_code' => 422,
+                ], 422);
+            }
+
+            if ($delivery->delivery_type === Delivery::TYPE_BRANCH && $nextBranch) {
+                $updateData['destination_branch_id'] = $nextBranch->id;
+                $updateData['customer_name'] = 'សាខា៖ ' . $nextBranch->name;
+                $updateData['destination_address'] = $nextBranch->address ?? $nextBranch->name;
+                $updateData['customer_phone'] = $nextBranch->phone ?? '';
+                $updateData['destination_latitude'] = $nextBranch->branch_location_latitude;
+                $updateData['destination_longitude'] = $nextBranch->branch_location_longitude;
+
+                $routeNote = 'ចាកចេញពីសាខា៖ ' . $departedFrom
+                    . ' ទៅកាន់សាខា៖ ' . $nextBranch->name;
+                if (!empty($validated['notes'])) {
+                    $routeNote .= ' (' . $validated['notes'] . ')';
+                }
+                $updateData['notes'] = ($delivery->notes ? $delivery->notes . "\n" : '') . $routeNote;
+            }
+
             if (isset($validated['latitude']) && isset($validated['longitude'])) {
                 $updateData['current_latitude'] = (float) $validated['latitude'];
                 $updateData['current_longitude'] = (float) $validated['longitude'];
@@ -624,7 +658,11 @@ class DeliveryApiController extends Controller
             }
 
             if (!empty($validated['notes'])) {
-                $updateData['notes'] = ($delivery->notes ? $delivery->notes . "\n" : '') . 'ចាកចេញពីសាខា៖ ' . $validated['notes'];
+                if (isset($updateData['notes'])) {
+                    $updateData['notes'] .= ' (' . $validated['notes'] . ')';
+                } else {
+                    $updateData['notes'] = ($delivery->notes ? $delivery->notes . "\n" : '') . 'ចាកចេញពីសាខា៖ ' . $validated['notes'];
+                }
             }
 
             $delivery->update($updateData);
