@@ -4,9 +4,8 @@
 @endphp
 <tbody>
 
-@forelse($officeTimes as $key => $value)
+@forelse($officeTimes as $value)
     <tr>
-        <td>{{ $officeTimes->firstItem() + $key }}</td>
         <td class="text-center" data-directory-value="{{ $value->sort_order }}">{{ $value->sort_order ?? '—' }}</td>
         <td class="text-center" data-sort-value="{{ $value->getRawOriginal('opening_time') }}">
             {{ date($timeFormat, strtotime($value->getRawOriginal('opening_time'))) }}
@@ -77,7 +76,7 @@
     </tr>
 @empty
     <tr>
-        <td colspan="{{ Gate::any(['show_office_time', 'edit_office_time', 'delete_office_time']) ? 10 : 9 }}">
+        <td colspan="{{ Gate::any(['show_office_time', 'edit_office_time', 'delete_office_time']) ? 9 : 8 }}">
             <p class="text-center"><b>{{ __('index.no_records_found') }}</b></p>
         </td>
     </tr>
