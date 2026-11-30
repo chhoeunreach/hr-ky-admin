@@ -22,7 +22,7 @@
                 @if($employeeCount && (auth('admin')->check() || Gate::allows('list_employee')))
                     <a class="badge bg-primary bg-opacity-10 text-primary" data-open-office-time-action
                        title="{{ __('index.assigned_employees') }}"
-                       href="{{ route('admin.office-times.employees', ['id' => $value->id, 'branch_id' => $filters['branch_id']]) }}">
+                       href="{{ route('admin.office-times.show', ['office_time' => $value->id, 'view' => 'employees', 'branch_id' => $filters['branch_id']]) }}">
                         {{ trans_choice('index.office_time_employee_count', $employeeCount, ['count' => number_format($employeeCount)]) }}
                     </a>
                 @else

@@ -32,7 +32,7 @@ class OfficeTimeBranchSelectionTest extends TestCase
         view()->getFinder()->prependLocation(base_path('tests/fixtures/commission-views'));
         Gate::before(fn ($user, $ability) => $ability === 'list_employee'
             ? $this->canListEmployees
-            : in_array($ability, ['list_office_time', 'create_office_time', 'edit_office_time', 'delete_office_time'], true));
+            : in_array($ability, ['list_office_time', 'show_office_time', 'create_office_time', 'edit_office_time', 'delete_office_time'], true));
 
         Schema::create('app_settings', function (Blueprint $table) {
             $table->string('slug');
@@ -154,7 +154,7 @@ class OfficeTimeBranchSelectionTest extends TestCase
             DB::table('users')->insert($employee + ['status' => 'verified']);
         }
 
-        $url = route('admin.office-times.employees', 1);
+        $url = route('admin.office-times.show', ['office_time' => 1, 'view' => 'employees']);
         $index = $this->get(route('admin.office-times.index'))->assertOk()->assertSee($url);
         $this->assertSame([1 => 2, 5 => 1], $index->viewData('employeeCounts'));
         $this->get($url)->assertOk()->assertSee('Central employee')->assertSee('North employee')
@@ -164,18 +164,33 @@ class OfficeTimeBranchSelectionTest extends TestCase
         $filtered = ['branch_id' => [2]];
         $index = $this->get(route('admin.office-times.index', $filtered))->assertOk();
         $this->assertSame([2 => 1], $index->viewData('employeeCounts'));
-        $this->get(route('admin.office-times.employees', ['id' => 2] + $filtered))
+        $this->get(route('admin.office-times.show', ['office_time' => 2, 'view' => 'employees'] + $filtered))
             ->assertOk()->assertSee('North employee')->assertDontSee('Central employee');
 
         $this->actingAs((new User())->forceFill(['id' => 99, 'company_id' => 1, 'branch_id' => 1]));
         $index = $this->get(route('admin.office-times.index'))->assertOk();
         $this->assertSame([1 => 1], $index->viewData('employeeCounts'));
         $this->get($url)->assertOk()->assertSee('Central employee')->assertDontSee('North employee');
-        $this->get(route('admin.office-times.employees', 2))->assertNotFound();
+        $this->get(route('admin.office-times.show', ['office_time' => 2, 'view' => 'employees']))->assertNotFound();
 
         $this->canListEmployees = false;
         $this->get(route('admin.office-times.index'))->assertOk()->assertDontSee($url);
         $this->get($url)->assertForbidden();
+    }
+
+    public function test_shift_employee_link_works_with_an_older_route_cache(): void
+    {
+        DB::table('users')->insert(['name' => 'Central employee', 'branch_id' => 1, 'office_time_id' => 1, 'status' => 'verified']);
+        $routes = app('router')->getRoutes();
+        $employeesRoute = $routes->getByName('admin.office-times.employees');
+        $employeesRoute->setAction(array_replace($employeesRoute->getAction(), ['as' => 'unused-office-time-employees']));
+        $routes->refreshNameLookups();
+        $this->assertNull($routes->getByName('admin.office-times.employees'));
+
+        $url = route('admin.office-times.show', ['office_time' => 1, 'view' => 'employees']);
+        $this->get(route('admin.office-times.index'))->assertOk()->assertSee($url);
+        $this->get($url)->assertOk()->assertSee('Central employee');
+        $this->getJson(route('admin.office-times.show', 1))->assertOk()->assertJsonPath('data.shift', 'Day shift');
     }
 
     public function test_shared_schedule_migration_can_restore_the_original_rows_and_references(): void

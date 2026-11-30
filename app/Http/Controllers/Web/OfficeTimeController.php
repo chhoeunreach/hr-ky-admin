@@ -163,8 +163,12 @@ class OfficeTimeController extends Controller
         }
     }
 
-    public function show($id)
+    public function show(Request $request, $id)
     {
+        if ($request->query('view') === 'employees') {
+            return $this->employees($request, $id);
+        }
+
         try {
             $this->authorize('show_office_time');
             $select = ['opening_time','closing_time','shift','checkin_before','checkout_before','checkin_after','checkout_after'];
