@@ -43,6 +43,8 @@ class Delivery extends Model
         'speed',
         'last_ping_at',
         'internal_tracking_active',
+        'internal_tracking_status',
+        'internal_tracking_next_branch_id',
         'internal_tracking_started_at',
         'internal_tracking_ended_at',
         'status',
@@ -101,6 +103,11 @@ class Delivery extends Model
     public function destinationBranch()
     {
         return $this->belongsTo(Branch::class, 'destination_branch_id');
+    }
+
+    public function internalTrackingNextBranch()
+    {
+        return $this->belongsTo(Branch::class, 'internal_tracking_next_branch_id');
     }
 
     public function getDestinationBranchNameAttribute(): ?string

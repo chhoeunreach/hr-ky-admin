@@ -484,13 +484,15 @@ Route::prefix('v1/delivery')->group(function () {
     Route::get('public-track/{token}', [\App\Http\Controllers\Api\DeliveryApiController::class, 'publicTrack']);
 
     // Employee-only internal tracking; any signed-in app employee may view active routes.
-    Route::middleware(['auth:api', 'app.security'])->group(function () {
+    Route::middleware(['auth:api', 'app.security', 'delivery.idempotency'])->group(function () {
         Route::get('internal/active', [\App\Http\Controllers\Api\DeliveryApiController::class, 'activeInternalTracking']);
+        Route::get('internal/branches', [\App\Http\Controllers\Api\DeliveryApiController::class, 'internalBranches']);
+        Route::post('{id}/internal-route', [\App\Http\Controllers\Api\DeliveryApiController::class, 'updateInternalTrackingRoute']);
         Route::post('{id}/internal-stop', [\App\Http\Controllers\Api\DeliveryApiController::class, 'stopInternalTracking']);
     });
 
     // Authenticated driver endpoints
-    Route::middleware(['auth:api', 'app.security', 'permission', \App\Http\Middleware\MobileFunctionPermission::class])->group(function () {
+    Route::middleware(['auth:api', 'app.security', 'permission', \App\Http\Middleware\MobileFunctionPermission::class, 'delivery.idempotency'])->group(function () {
         Route::get('/', [\App\Http\Controllers\Api\DeliveryApiController::class, 'index']);
         Route::get('branches', [\App\Http\Controllers\Api\DeliveryApiController::class, 'branches']);
         Route::get('active', [\App\Http\Controllers\Api\DeliveryApiController::class, 'active']);

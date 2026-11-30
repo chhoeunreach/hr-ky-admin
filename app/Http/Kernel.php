@@ -72,5 +72,6 @@ class Kernel extends HttpKernel
         'superAdmin' =>   \App\Http\Middleware\SuperAdmin::class,
         'kiosk.device' => \App\Http\Middleware\AuthenticateKioskDevice::class,
         'app.security' => \App\Http\Middleware\VerifyAppSecurityAccess::class,
+        'delivery.idempotency' => \App\Http\Middleware\IdempotentDeliveryAction::class,
     ];
 }

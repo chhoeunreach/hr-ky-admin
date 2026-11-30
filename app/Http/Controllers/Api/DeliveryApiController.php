@@ -242,6 +242,8 @@ class DeliveryApiController extends Controller
                 ->where('internal_tracking_active', true)
                 ->update([
                     'internal_tracking_active' => false,
+                    'internal_tracking_status' => 'delivering',
+                    'internal_tracking_next_branch_id' => null,
                     'internal_tracking_ended_at' => Carbon::now(),
                 ]);
 
@@ -265,6 +267,8 @@ class DeliveryApiController extends Controller
                 'current_longitude' => $originLng,
                 'last_ping_at' => Carbon::now(),
                 'internal_tracking_active' => true,
+                'internal_tracking_status' => 'delivering',
+                'internal_tracking_next_branch_id' => null,
                 'internal_tracking_started_at' => Carbon::now(),
                 'internal_tracking_ended_at' => null,
                 'status' => Delivery::STATUS_IN_TRANSIT,
@@ -425,6 +429,9 @@ class DeliveryApiController extends Controller
                 'proof_photo_path' => $proofPath ?: $delivery->proof_photo_path,
                 'completion_selfie' => $completionSelfiePath ?: $delivery->completion_selfie,
                 'internal_tracking_active' => $delivery->delivery_type === Delivery::TYPE_CUSTOMER,
+                'internal_tracking_status' => $delivery->delivery_type === Delivery::TYPE_CUSTOMER
+                    ? 'handover_complete'
+                    : 'completed',
                 'internal_tracking_ended_at' => $delivery->delivery_type === Delivery::TYPE_CUSTOMER
                     ? null
                     : $now,
@@ -510,6 +517,8 @@ class DeliveryApiController extends Controller
                 $updateData['completed_at'] = $now;
                 $updateData['completion_selfie'] = $selfiePath;
                 $updateData['internal_tracking_active'] = false;
+                $updateData['internal_tracking_status'] = 'completed';
+                $updateData['internal_tracking_next_branch_id'] = null;
                 $updateData['internal_tracking_ended_at'] = $now;
             }
 
@@ -762,6 +771,7 @@ class DeliveryApiController extends Controller
                 'status' => Delivery::STATUS_CANCELLED,
                 'completed_at' => Carbon::now(),
                 'internal_tracking_active' => false,
+                'internal_tracking_status' => 'cancelled',
                 'internal_tracking_ended_at' => Carbon::now(),
                 'notes' => $request->input('notes', $delivery->notes),
             ]);
@@ -784,7 +794,7 @@ class DeliveryApiController extends Controller
     /** Active internal driver routes. Any authenticated employee can view current routes. */
     public function activeInternalTracking(Request $request): JsonResponse
     {
-        $routes = Delivery::with(['user:id,name', 'branch:id,name'])
+        $routes = Delivery::with(['user:id,name', 'branch:id,name', 'internalTrackingNextBranch:id,name'])
             ->where('internal_tracking_active', true)
             ->orderByDesc('last_ping_at')
             ->get()
@@ -792,6 +802,13 @@ class DeliveryApiController extends Controller
                 $ageSeconds = $delivery->last_ping_at
                     ? $delivery->last_ping_at->diffInSeconds(Carbon::now())
                     : null;
+                $trackingStatus = $delivery->internal_tracking_status ?: 'delivering';
+                $statusLabel = match ($trackingStatus) {
+                    'handover_complete' => 'បានប្រគល់អីវ៉ាន់រួច — ជ្រើសទិសដៅបន្ទាប់',
+                    'to_branch' => 'កំពុងធ្វើដំណើរទៅសាខា ' . ($delivery->internalTrackingNextBranch?->name ?? ''),
+                    'returning' => 'កំពុងត្រឡប់ទៅសាខាដើម',
+                    default => $delivery->status_label,
+                };
                 return [
                     'delivery_id' => $delivery->id,
                     'driver_id' => $delivery->user_id,
@@ -799,12 +816,9 @@ class DeliveryApiController extends Controller
                     'origin_branch' => $delivery->branch?->name,
                     'tracking_code' => $delivery->tracking_code,
                     'delivery_type' => $delivery->delivery_type,
-                    'status' => $delivery->status === Delivery::STATUS_DELIVERED
-                        ? 'returning'
-                        : $delivery->status,
-                    'status_label' => $delivery->status === Delivery::STATUS_DELIVERED
-                        ? 'ត្រឡប់ក្រោយពីប្រគល់ទំនិញ'
-                        : $delivery->status_label,
+                    'status' => $trackingStatus,
+                    'status_label' => $statusLabel,
+                    'next_branch_name' => $delivery->internalTrackingNextBranch?->name,
                     'latitude' => $delivery->current_latitude,
                     'longitude' => $delivery->current_longitude,
                     'heading' => $delivery->heading,
@@ -831,10 +845,18 @@ class DeliveryApiController extends Controller
             ->where('user_id', $request->user()->id)
             ->where('internal_tracking_active', true)
             ->firstOrFail();
-
+        $validated = $request->validate([
+            'completion_selfie' => ['required', 'image', 'max:10240', 'mimes:jpg,jpeg,png,webp'],
+        ]);
+        $selfiePath = $this->storeInternalTrackingSelfie($request, $delivery, 'route_complete');
+        $now = Carbon::now();
         $delivery->update([
             'internal_tracking_active' => false,
-            'internal_tracking_ended_at' => Carbon::now(),
+            'internal_tracking_status' => 'completed',
+            'internal_tracking_next_branch_id' => null,
+            'internal_tracking_ended_at' => $now,
+            'notes' => ($delivery->notes ? $delivery->notes . "\n" : '')
+                . 'បញ្ចប់ដំណើរត្រឡប់ Selfie: ' . $selfiePath,
         ]);
         Cache::forget("delivery_loc_{$delivery->id}");
 
@@ -843,6 +865,80 @@ class DeliveryApiController extends Controller
             'message' => 'ការតាមដានដំណើរត្រូវបានបញ្ចប់',
             'status_code' => 200,
         ]);
+    }
+
+    /** Change the internal post-delivery route without exposing it on the customer link. */
+    public function updateInternalTrackingRoute(Request $request, $id): JsonResponse
+    {
+        $delivery = Delivery::where('id', $id)
+            ->where('user_id', $request->user()->id)
+            ->where('internal_tracking_active', true)
+            ->firstOrFail();
+        $validated = $request->validate([
+            'action' => ['required', 'in:depart_branch,return_to_origin'],
+            'destination_branch_id' => ['required_if:action,depart_branch', 'nullable', 'integer', 'exists:branches,id'],
+            'action_selfie' => ['required', 'image', 'max:10240', 'mimes:jpg,jpeg,png,webp'],
+        ]);
+
+        $nextBranchId = $validated['action'] === 'depart_branch'
+            ? (int) $validated['destination_branch_id']
+            : (int) $delivery->branch_id;
+        if (!$nextBranchId) {
+            return response()->json([
+                'status' => false,
+                'message' => 'រកមិនឃើញសាខាគោលដៅសម្រាប់ដំណើរនេះទេ។',
+                'status_code' => 422,
+            ], 422);
+        }
+
+        $targetBranch = Branch::withoutGlobalScope('branch')->findOrFail($nextBranchId);
+        $selfiePath = $this->storeInternalTrackingSelfie($request, $delivery, $validated['action']);
+        $status = $validated['action'] === 'depart_branch' ? 'to_branch' : 'returning';
+        $actionText = $status === 'to_branch'
+            ? 'ចេញបន្តទៅសាខា៖ ' . $targetBranch->name
+            : 'ចេញត្រឡប់ទៅសាខាដើម៖ ' . $targetBranch->name;
+        $delivery->update([
+            'internal_tracking_status' => $status,
+            'internal_tracking_next_branch_id' => $targetBranch->id,
+            'notes' => ($delivery->notes ? $delivery->notes . "\n" : '')
+                . $actionText . ' Selfie: ' . $selfiePath,
+        ]);
+
+        return response()->json([
+            'status' => true,
+            'message' => 'បានកត់ត្រាទិសដៅបន្ត',
+            'status_code' => 200,
+        ]);
+    }
+
+    /** Return active branches for employee post-delivery route selection. */
+    public function internalBranches(): JsonResponse
+    {
+        $branches = Branch::withoutGlobalScope('branch')
+            ->where('is_active', 1)
+            ->select('id', 'name')
+            ->orderBy('name')
+            ->get();
+        return response()->json([
+            'status' => true,
+            'message' => 'Active branches',
+            'status_code' => 200,
+            'data' => $branches,
+        ]);
+    }
+
+    private function storeInternalTrackingSelfie(Request $request, Delivery $delivery, string $action): string
+    {
+        $field = $action === 'route_complete' ? 'completion_selfie' : 'action_selfie';
+        $file = $request->file($field);
+        $extension = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+        $directory = public_path(self::ACTION_SELFIE_UPLOAD_PATH);
+        if (!File::isDirectory($directory)) {
+            File::makeDirectory($directory, 0755, true, true);
+        }
+        $filename = Str::uuid() . '_' . $delivery->id . '_' . $action . '.' . $extension;
+        $file->move($directory, $filename);
+        return self::ACTION_SELFIE_UPLOAD_PATH . $filename;
     }
 
     /**
