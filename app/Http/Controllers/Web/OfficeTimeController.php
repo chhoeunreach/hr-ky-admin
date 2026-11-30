@@ -223,6 +223,12 @@ class OfficeTimeController extends Controller
         }
     }
 
+    public function delete($id)
+    {
+        // Older route caches still dispatch the GET confirmation request to this action.
+        return $this->confirmDelete($id);
+    }
+
     public function confirmDelete($id)
     {
         $this->authorize('delete_office_time');
@@ -244,7 +250,11 @@ class OfficeTimeController extends Controller
             }
 
             return view($this->view.'delete', compact('officeTime', 'branch', 'branches', 'scheduleVersion', 'linkedTargets', 'replacements'));
-        } catch (\Exception $exception) {
+        } catch (QueryException $exception) {
+            report($exception);
+
+            return redirect()->route('admin.office-times.index')->with('danger', __('index.office_time_delete_failed'));
+        } catch (\DomainException $exception) {
             return redirect()->route('admin.office-times.index')->with('danger', $exception->getMessage());
         }
     }
@@ -293,13 +303,15 @@ class OfficeTimeController extends Controller
 
             return redirect()->route('admin.office-times.index')->with('success', __('message.office_time_deleted'));
         } catch (QueryException $exception) {
-            if (str_starts_with((string) $exception->getCode(), '23')) {
-                return redirect()->back()->withInput()->with('danger', __('index.office_time_referenced'));
+            $message = __('index.office_time_referenced');
+            if (!str_starts_with((string) $exception->getCode(), '23')) {
+                report($exception);
+                $message = __('index.office_time_delete_failed');
             }
 
-            throw $exception;
+            return redirect()->route('admin.office-times.delete', $id)->withInput()->with('danger', $message);
         } catch (\DomainException $exception) {
-            return redirect()->back()->withInput()->with('danger', $exception->getMessage());
+            return redirect()->route('admin.office-times.delete', $id)->withInput()->with('danger', $exception->getMessage());
         }
     }
 

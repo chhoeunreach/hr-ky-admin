@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Middleware\Admin;
 use App\Http\Middleware\SPAuthGateMW;
+use App\Http\Controllers\Web\OfficeTimeController;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
@@ -246,6 +247,32 @@ class OfficeTimeBranchSelectionTest extends TestCase
         $this->assertDatabaseCount('office_times', 5);
         $this->assertDatabaseHas('attendances', ['office_time_id' => 1]);
         $this->get($url)->assertOk()->assertSee('replacement_ids[1]');
+    }
+
+    public function test_delete_works_with_the_existing_route_action_and_older_transfer_schema(): void
+    {
+        Schema::drop('transfers');
+        Schema::create('transfers', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('office_time_id')->nullable()->constrained();
+        });
+        $this->addReplacementSchedule(6, 1, 'Central replacement');
+        DB::table('transfers')->insert(['office_time_id' => 1]);
+        DB::table('attendances')->insert(['office_time_id' => 1]);
+
+        $route = app('router')->getRoutes()->getByName('admin.office-times.delete');
+        $legacyAction = OfficeTimeController::class.'@delete';
+        $route->setAction(array_replace($route->getAction(), ['uses' => $legacyAction, 'controller' => $legacyAction]));
+        $url = route('admin.office-times.delete', 1);
+        $version = $this->get($url)->assertOk()->assertSee('Central replacement')->viewData('scheduleVersion');
+
+        $this->from($url)->delete(route('admin.office-times.destroy', 1), [
+            'branch_ids' => [1], 'schedule_version' => $version, 'replacement_ids' => [1 => 6],
+        ])->assertRedirect(route('admin.office-times.index'))->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('office_times', ['id' => 1]);
+        $this->assertDatabaseHas('attendances', ['office_time_id' => 6]);
+        $this->assertDatabaseHas('transfers', ['office_time_id' => 6]);
     }
 
     public function test_branch_limited_employee_can_only_select_accessible_branches(): void

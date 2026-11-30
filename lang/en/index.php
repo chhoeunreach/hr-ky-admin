@@ -1277,6 +1277,7 @@ return [
     'office_time_invalid_branches' => 'Select at least one branch with this schedule. Every selected branch must still have the schedule.',
     'office_time_schedule_changed' => 'This schedule changed. Review it and try again.',
     'office_time_referenced' => 'This schedule is linked to other records and cannot be deleted.',
+    'office_time_delete_failed' => 'Office Time deletion could not be completed. Try again.',
     'office_time_replacement' => 'Replacement office time',
     'office_time_replacement_help' => 'If you delete this schedule, its employee assignments, attendance, and transfer records will use the replacement.',
     'office_time_replacement_required' => 'Select an active replacement office time for each selected branch with linked records.',

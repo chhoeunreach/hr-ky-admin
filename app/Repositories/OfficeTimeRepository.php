@@ -7,15 +7,11 @@ use App\Models\OfficeTime;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class OfficeTimeRepository
 {
-    private const SCHEDULE_REFERENCES = [
-        ['users', 'office_time_id'],
-        ['attendances', 'office_time_id'],
-        ['transfers', 'office_time_id'],
-        ['transfers', 'old_office_time_id'],
-    ];
+    private ?array $scheduleReferences = null;
 
     public function getAllCompanyOfficeTime(Builder $schedules, array $filters, string $pageSize): LengthAwarePaginator
     {
@@ -115,7 +111,7 @@ class OfficeTimeRepository
     public function referencedScheduleIds(array $scheduleIds): array
     {
         $referencedIds = [];
-        foreach (self::SCHEDULE_REFERENCES as [$table, $column]) {
+        foreach ($this->scheduleReferences() as [$table, $column]) {
             $ids = DB::table($table)->whereIn($column, $scheduleIds)->distinct()->pluck($column)->all();
             $referencedIds = array_merge($referencedIds, $ids);
         }
@@ -125,9 +121,23 @@ class OfficeTimeRepository
 
     public function reassignScheduleReferences(array $scheduleIds, int $replacementId): void
     {
-        foreach (self::SCHEDULE_REFERENCES as [$table, $column]) {
+        foreach ($this->scheduleReferences() as [$table, $column]) {
             DB::table($table)->whereIn($column, $scheduleIds)->update([$column => $replacementId]);
         }
+    }
+
+    private function scheduleReferences(): array
+    {
+        if ($this->scheduleReferences === null) {
+            $this->scheduleReferences = [['users', 'office_time_id']];
+            foreach (['attendances' => ['office_time_id'], 'transfers' => ['office_time_id', 'old_office_time_id']] as $table => $columns) {
+                foreach (array_intersect($columns, Schema::getColumnListing($table)) as $column) {
+                    $this->scheduleReferences[] = [$table, $column];
+                }
+            }
+        }
+
+        return $this->scheduleReferences;
     }
 
     public function update($officeTime, $validatedData)
