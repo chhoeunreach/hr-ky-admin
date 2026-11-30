@@ -273,14 +273,23 @@ class OfficeTimeController extends Controller
             $branch = $branches->whereIn('id', $targets->pluck('branch_id'));
             $scheduleVersion = $this->scheduleVersion($officeTime);
             $linkedTargets = $this->linkedSchedulesByBranch($targets);
-            $replacements = collect();
+            $replacementOptions = [];
+            $recommendedReplacements = [];
             if ($linkedTargets->isNotEmpty()) {
                 $replacements = $this->replacementSchedules($schedules, $targets->modelKeys())
                     ->when($officeTime->branch_id, fn ($query) => $query->whereIn('branch_id', $linkedTargets->keys()))
-                    ->orderBy('opening_time')->orderBy('shift')->get();
+                    ->orderBy('opening_time')->orderBy('shift')->orderBy('id')->get();
+
+                foreach ($linkedTargets as $branchKey => $linked) {
+                    $options = $officeTime->branch_id
+                        ? $replacements->where('branch_id', $branchKey)
+                        : $this->replacementsCoveringBranches($replacements, $this->officeTimeRepo->referencedBranchIds($linked->modelKeys()));
+                    $replacementOptions[$branchKey] = $options->unique('office_time_schedule_id');
+                    $recommendedReplacements[$branchKey] = $this->recommendedReplacementId($officeTime, $replacementOptions[$branchKey]);
+                }
             }
 
-            return view($this->view.'delete', compact('officeTime', 'branch', 'branches', 'scheduleVersion', 'linkedTargets', 'replacements'));
+            return view($this->view.'delete', compact('officeTime', 'branch', 'branches', 'scheduleVersion', 'replacementOptions', 'recommendedReplacements'));
         } catch (QueryException $exception) {
             report($exception);
 
@@ -327,7 +336,20 @@ class OfficeTimeController extends Controller
                         throw new \DomainException(__('index.office_time_replacement_required'));
                     }
 
-                    $this->officeTimeRepo->reassignScheduleReferences($linked->modelKeys(), $replacement->id);
+                    if ($officeTime->branch_id) {
+                        $this->officeTimeRepo->reassignScheduleReferences($linked->modelKeys(), $replacement->id);
+                    } else {
+                        $branchIds = $this->officeTimeRepo->referencedBranchIds($linked->modelKeys());
+                        $assignments = $this->replacementSchedules($schedules, $targets->modelKeys())
+                            ->where('office_time_schedule_id', $replacement->office_time_schedule_id)
+                            ->whereIn('branch_id', $branchIds)->orderBy('id')->lockForUpdate()->get()
+                            ->unique('branch_id')->pluck('id', 'branch_id');
+                        if ($assignments->count() !== count($branchIds)) {
+                            throw new \DomainException(__('index.office_time_replacement_required'));
+                        }
+
+                        $this->officeTimeRepo->reassignUnassignedScheduleReferences($linked->modelKeys(), $replacement->id, $assignments->all());
+                    }
                 }
 
                 foreach ($targets as $target) {
@@ -387,6 +409,38 @@ class OfficeTimeController extends Controller
     private function replacementSchedules(Builder $schedules, array $excludedIds): Builder
     {
         return (clone $schedules)->where('is_active', 1)->whereNotIn('id', $excludedIds);
+    }
+
+    private function replacementsCoveringBranches(Collection $replacements, array $branchIds): Collection
+    {
+        $eligibleSchedules = $replacements->groupBy('office_time_schedule_id')
+            ->filter(fn ($assignments) => !array_diff($branchIds, $assignments->pluck('branch_id')->all()))
+            ->keys();
+
+        return $replacements->whereIn('office_time_schedule_id', $eligibleSchedules);
+    }
+
+    private function recommendedReplacementId(OfficeTime $source, Collection $options): ?int
+    {
+        $fields = [...array_keys(OfficeTime::ATTENDANCE_RULES), ...array_values(OfficeTime::ATTENDANCE_RULES)];
+        $score = function (OfficeTime $option) use ($source, $fields) {
+            $openingDifference = abs(strtotime($option->getRawOriginal('opening_time').' UTC') - strtotime($source->getRawOriginal('opening_time').' UTC'));
+            $closingDifference = abs(strtotime($option->getRawOriginal('closing_time').' UTC') - strtotime($source->getRawOriginal('closing_time').' UTC'));
+
+            return [
+                (int) ($option->category !== $source->category),
+                (int) ($option->shift_type !== $source->shift_type),
+                min($openingDifference, 86400 - $openingDifference) + min($closingDifference, 86400 - $closingDifference),
+                count(array_diff_assoc(Arr::only($option->getRawOriginal(), $fields), Arr::only($source->getRawOriginal(), $fields))),
+                (int) ($option->shift !== $source->shift),
+            ];
+        };
+        $ranked = $options->toBase()->map($score)->sort()->take(2);
+        if ($ranked->isEmpty() || ($ranked->count() === 2 && $ranked->first() === $ranked->last())) {
+            return null;
+        }
+
+        return $options->get($ranked->keys()->first())->id;
     }
 
     private function matchingSelectedSchedules(Builder $schedules, OfficeTime $officeTime, array $branchIds): Collection

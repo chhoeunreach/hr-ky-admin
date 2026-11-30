@@ -240,6 +240,56 @@ class OfficeTimeRepository
         }
     }
 
+    public function referencedBranchIds(array $scheduleIds): array
+    {
+        $branches = [];
+        foreach ($this->scheduleReferences() as [$table, $column]) {
+            $branchColumn = $this->referenceBranchColumn($table, $column);
+            if (!$branchColumn) {
+                continue;
+            }
+
+            $references = DB::table($table)->whereIn($column, $scheduleIds);
+            $source = $table === 'attendances'
+                ? DB::table('users')->whereIn('id', $references->select('user_id'))
+                : $references;
+            $branches = array_merge($branches, $source->whereNotNull($branchColumn)->distinct()->pluck($branchColumn)->all());
+        }
+
+        return array_values(array_unique($branches));
+    }
+
+    public function reassignUnassignedScheduleReferences(array $scheduleIds, int $fallbackId, array $assignmentsByBranch): void
+    {
+        foreach ($this->scheduleReferences() as [$table, $column]) {
+            $references = DB::table($table)->whereIn($column, $scheduleIds);
+            $branchColumn = $this->referenceBranchColumn($table, $column);
+            if ($branchColumn) {
+                foreach ($assignmentsByBranch as $branchId => $assignmentId) {
+                    $branchReferences = clone $references;
+                    if ($table === 'attendances') {
+                        $branchReferences->whereIn('user_id', DB::table('users')->where('branch_id', $branchId)->select('id'));
+                    } else {
+                        $branchReferences->where($branchColumn, $branchId);
+                    }
+                    $branchReferences->update([$column => $assignmentId]);
+                }
+            }
+            $references->update([$column => $fallbackId]);
+        }
+    }
+
+    private function referenceBranchColumn(string $table, string $column): ?string
+    {
+        if ($table === 'attendances') {
+            return Schema::hasColumn('attendances', 'user_id') && Schema::hasColumn('users', 'branch_id') ? 'branch_id' : null;
+        }
+
+        $branchColumn = $column === 'old_office_time_id' ? 'old_branch_id' : 'branch_id';
+
+        return Schema::hasColumn($table, $branchColumn) ? $branchColumn : null;
+    }
+
     private function scheduleReferences(): array
     {
         if ($this->scheduleReferences === null) {

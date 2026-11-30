@@ -1282,6 +1282,7 @@ return [
     'office_time_delete_failed' => 'Office Time deletion could not be completed. Try again.',
     'office_time_list_refresh_failed' => 'Use Refresh to load the updated Office Time list.',
     'office_time_replacement' => 'Replacement office time',
+    'office_time_recommended' => 'Recommended',
     'office_time_replacement_help' => 'If you delete this schedule, its employee assignments, attendance, and transfer records will use the replacement.',
     'office_time_replacement_required' => 'Select an active replacement office time for each selected branch with linked records.',
     'office_time_replacement_unavailable' => 'Add or activate another office time for this branch before deleting this schedule.',

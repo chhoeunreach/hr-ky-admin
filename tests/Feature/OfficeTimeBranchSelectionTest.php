@@ -69,16 +69,20 @@ class OfficeTimeBranchSelectionTest extends TestCase
         });
         Schema::create('users', function (Blueprint $table) {
             $table->id();
+            $table->unsignedBigInteger('branch_id')->nullable();
             $table->foreignId('office_time_id')->constrained();
             $table->string('status');
             $table->softDeletes();
         });
         Schema::create('attendances', function (Blueprint $table) {
             $table->id();
+            $table->unsignedBigInteger('user_id')->nullable();
             $table->foreignId('office_time_id')->nullable()->constrained();
         });
         Schema::create('transfers', function (Blueprint $table) {
             $table->id();
+            $table->unsignedBigInteger('branch_id')->nullable();
+            $table->unsignedBigInteger('old_branch_id')->nullable();
             $table->foreignId('office_time_id')->nullable()->constrained();
             $table->foreignId('old_office_time_id')->nullable()->constrained('office_times');
         });
@@ -469,6 +473,40 @@ class OfficeTimeBranchSelectionTest extends TestCase
 
         $preview = $this->withSession(['_old_input' => ['replacement_ids' => [2 => 8]]])->get($url)->assertOk();
         $this->assertMatchesRegularExpression('/<option value="8"\s+selected/', $preview->getContent());
+    }
+
+    public function test_delete_lists_shared_replacements_once_and_recommends_the_closest_schedule(): void
+    {
+        $repo = app(OfficeTimeRepository::class);
+        $schedule = ['company_id' => 1, 'shift_type' => 'day', 'category' => 'full_timer'];
+        $source = $repo->store($schedule + ['opening_time' => '13:00', 'closing_time' => '20:00', 'shift' => '1:00:00 PM 8:00:00 PM', 'branch_id' => null]);
+        $closest = $schedule + ['opening_time' => '13:00', 'closing_time' => '19:00', 'shift' => '1:00 PM - 7:00 PM'];
+        $central = $repo->store($closest + ['branch_id' => 1]);
+        $north = $repo->store($closest + ['branch_id' => 2]);
+        $repo->store($schedule + ['opening_time' => '13:00', 'closing_time' => '20:00', 'shift' => 'Central only', 'branch_id' => 1]);
+
+        DB::table('users')->insert([
+            ['id' => 10, 'branch_id' => 1, 'office_time_id' => $source->id, 'status' => 'verified'],
+            ['id' => 11, 'branch_id' => 2, 'office_time_id' => $source->id, 'status' => 'verified'],
+        ]);
+        DB::table('attendances')->insert(['user_id' => 11, 'office_time_id' => $source->id]);
+        DB::table('transfers')->insert(['branch_id' => 2, 'old_branch_id' => 1, 'office_time_id' => $source->id, 'old_office_time_id' => $source->id]);
+
+        $preview = $this->get(route('admin.office-times.delete', $source->id))->assertOk()
+            ->assertSeeText('1:00 PM – 8:00 PM')->assertSeeText('1:00 PM – 7:00 PM')
+            ->assertDontSeeText('1:00:00 PM 8:00:00 PM')->assertDontSeeText('Central only')
+            ->assertSee('13:00:00 13:00', false);
+        $this->assertMatchesRegularExpression('/<option value="'.$central->id.'"\s+selected/', $preview->getContent());
+        $preview->assertDontSee('<option value="'.$north->id.'"', false);
+
+        $this->delete(route('admin.office-times.destroy', $source->id), [
+            'schedule_version' => $preview->viewData('scheduleVersion'),
+            'replacement_ids' => ['unassigned' => $central->id],
+        ])->assertRedirect(route('admin.office-times.index'))->assertSessionHas('success');
+        $this->assertDatabaseHas('users', ['id' => 10, 'office_time_id' => $central->id]);
+        $this->assertDatabaseHas('users', ['id' => 11, 'office_time_id' => $north->id]);
+        $this->assertDatabaseHas('attendances', ['user_id' => 11, 'office_time_id' => $north->id]);
+        $this->assertDatabaseHas('transfers', ['office_time_id' => $north->id, 'old_office_time_id' => $central->id]);
     }
 
     public function test_delete_works_with_the_existing_route_action_and_older_transfer_schema(): void

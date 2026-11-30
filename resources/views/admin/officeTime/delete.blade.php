@@ -17,7 +17,7 @@
         <div class="card">
             <div class="card-body">
                 <h5>{{ __('index.delete_office_time_confirm') }}</h5>
-                <p>{{ $officeTime->shift }} ({{ $officeTime->opening_time }} – {{ $officeTime->closing_time }})</p>
+                <p>{{ $officeTime->scheduleLabel() }}</p>
 
                 <form id="office-time-delete-form" action="{{ route('admin.office-times.destroy', $officeTime->id) }}" method="post">
                     @csrf
@@ -31,11 +31,11 @@
                         <input type="hidden" name="schedule_version" value="{{ $scheduleVersion }}">
                     @endif
 
-                    @foreach($linkedTargets->keys() as $branchKey)
+                    @foreach($replacementOptions as $branchKey => $options)
                         @php
                             $branchName = $branches->find($branchKey)?->name;
-                            $options = $officeTime->branch_id ? $replacements->where('branch_id', $branchKey) : $replacements;
-                            $selectedReplacement = old("replacement_ids.$branchKey", $options->count() === 1 ? $options->first()->id : null);
+                            $recommended = $recommendedReplacements[$branchKey];
+                            $selectedReplacement = old("replacement_ids.$branchKey", $recommended);
                         @endphp
                         <fieldset class="mt-3" data-replacement-branch="{{ $branchKey }}">
                             <label class="form-label" for="office-time-replacement-{{ $branchKey }}">
@@ -45,11 +45,10 @@
                             <select class="form-select" id="office-time-replacement-{{ $branchKey }}" name="replacement_ids[{{ $branchKey }}]">
                                 <option value="">{{ __('index.select_office_time') }}</option>
                                 @foreach($options as $replacement)
-                                    <option value="{{ $replacement->id }}" @selected($selectedReplacement == $replacement->id)>
-                                        {{ $replacement->shift }} ({{ $replacement->opening_time }} – {{ $replacement->closing_time }})
-                                        @if(!$officeTime->branch_id && $replacement->branch_id)
-                                            — {{ $branches->find($replacement->branch_id)?->name }}
-                                        @endif
+                                    <option value="{{ $replacement->id }}" @selected($selectedReplacement == $replacement->id)
+                                            data-search="{{ $replacement->scheduleSearchText() }}">
+                                        {{ $replacement->scheduleLabel() }} · {{ ucfirst($replacement->shift_type ?? '') }} {{ removeSpecialChars($replacement->category) }}
+                                        @if($recommended == $replacement->id) · {{ __('index.office_time_recommended') }} @endif
                                     </option>
                                 @endforeach
                             </select>
@@ -70,7 +69,7 @@
 @endsection
 
 @section('scripts')
-    @if($linkedTargets->isNotEmpty())
+    @if($replacementOptions)
         <script>
             $(function () {
                 const form = document.getElementById('office-time-delete-form');
@@ -89,12 +88,23 @@
                 form.addEventListener('change', updateReplacements);
                 updateReplacements();
 
+                const normalize = value => value.toLowerCase().normalize('NFKD')
+                    .replace(/\bto\b/g, ' ').replace(/\b0([1-9])(?=:|\s*[ap]m\b)/g, '$1')
+                    .replace(/:(\d{2})/g, '$1')
+                    .replace(/(\d)\s+(am|pm)\b/g, '$1$2')
+                    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+
                 $(form).find('[data-replacement-branch] select').filter(function () {
                     return this.options.length > 1;
                 }).select2({
                     width: '100%',
                     placeholder: @json(__('index.select_office_time')),
                     minimumResultsForSearch: 0,
+                    matcher: (params, option) => {
+                        const term = normalize(params.term || '');
+                        const searchable = normalize((option.text || '') + ' ' + (option.element?.dataset.search || ''));
+                        return !term || term.split(' ').every(word => searchable.includes(word)) ? option : null;
+                    },
                     language: {
                         noResults: () => @json(__('index.no_records_found')),
                     },

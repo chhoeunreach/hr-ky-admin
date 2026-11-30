@@ -123,6 +123,30 @@ class OfficeTime extends Model
         );
     }
 
+    public function scheduleLabel(): string
+    {
+        $hours = "{$this->opening_time} – {$this->closing_time}";
+        $clock = '\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?';
+
+        return preg_match("/^$clock(?:\s*[-–—]\s*|\s+)$clock$/iu", trim($this->shift))
+            ? $hours
+            : "{$this->shift} ($hours)";
+    }
+
+    public function scheduleSearchText(): string
+    {
+        $terms = [$this->shift, $this->shift_type, str_replace('_', ' ', $this->category)];
+        foreach (['opening_time', 'closing_time'] as $field) {
+            $time = strtotime($this->getRawOriginal($field).' UTC');
+            $terms[] = gmdate('H:i:s H:i g:i:s A g:i A', $time);
+            if (gmdate('i', $time) === '00') {
+                $terms[] = gmdate('gA', $time);
+            }
+        }
+
+        return implode(' ', $terms);
+    }
+
     public function attendance(): HasMany
     {
         return $this->hasMany(Attendance::class, 'office_time_id', 'id');
