@@ -23,7 +23,7 @@ class ProcessCommunityVideo implements ShouldQueue
 
     public int $tries = 3;
 
-    public int $timeout = 900;
+    public int $timeout = 3900;
 
     public function __construct(public string $path)
     {

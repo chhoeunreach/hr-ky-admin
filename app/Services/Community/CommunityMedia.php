@@ -21,7 +21,7 @@ class CommunityMedia
             'media_type' => ['required', Rule::in(self::TYPES)],
             'background' => ['nullable', 'string', 'max:32', 'regex:/^[a-z0-9_-]+$/'],
             'media_url' => ['nullable', 'string', 'max:4096'],
-            'media' => ['nullable', 'file', 'max:102400', 'mimetypes:image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/webm,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+            'media' => ['nullable', 'file', 'max:2097152', 'mimetypes:image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/webm,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
             'thumbnail' => ['nullable', 'file', 'image', 'max:8192'],
             'duration_seconds' => ['nullable', 'integer', 'min:0', 'max:86400'],
             'aspect_ratio' => ['nullable', 'numeric', 'min:0.2', 'max:4'],
@@ -29,7 +29,16 @@ class CommunityMedia
         $type = $data['media_type'];
         $url = trim($data['media_url'] ?? '');
         $body = trim($data['body'] ?? '');
-        if ($type === 'text' && $body === '' && !$request->hasFile('media_files') && !$request->filled('poll_question')) {
+        $uploadedUrls = $request->input('media_files_urls', []);
+        if ($uploadedUrls !== [] && (!is_array($uploadedUrls) || count($uploadedUrls) > 9)) {
+            throw ValidationException::withMessages(['media_files_urls' => 'A post can contain up to 10 media files including the main file.']);
+        }
+        foreach (is_array($uploadedUrls) ? $uploadedUrls : [] as $uploadedUrl) {
+            if (!is_string($uploadedUrl) || !$this->isStoredCommunityMedia($uploadedUrl)) {
+                throw ValidationException::withMessages(['media_files_urls' => 'An uploaded attachment is invalid.']);
+            }
+        }
+        if ($type === 'text' && $body === '' && !$request->hasFile('media_files') && !$request->filled('media_files_urls') && !$request->filled('poll_question')) {
             throw ValidationException::withMessages(['body' => 'Write a message or choose media.']);
         }
         $thumbnailUrl = null;
@@ -41,17 +50,23 @@ class CommunityMedia
             if (!(($isImage && $type === 'image') || ($isVideo && $type === 'video') || ($isDocument && $type === 'document'))) {
                 throw ValidationException::withMessages(['media' => 'The uploaded file must match the selected media type.']);
             }
-            if ($isImage && $file->getSize() > 10 * 1024 * 1024) {
-                throw ValidationException::withMessages(['media' => 'Images must be 10 MB or smaller.']);
+            if ($isImage && $file->getSize() > 100 * 1024 * 1024) {
+                throw ValidationException::withMessages(['media' => 'Images must be 100 MB or smaller.']);
+            }
+            if ($isVideo && $file->getSize() > 2 * 1024 * 1024 * 1024) {
+                throw ValidationException::withMessages(['media' => 'Videos must be 2 GB or smaller.']);
             }
             if ($isDocument && $file->getSize() > 25 * 1024 * 1024) {
                 throw ValidationException::withMessages(['media' => 'Documents must be 25 MB or smaller.']);
             }
-        } elseif ($type !== 'text' && !$request->hasFile('media_files')) {
+        } elseif ($type !== 'text' && !$request->hasFile('media_files') && !$request->filled('media_files_urls')) {
             if ($url === '') {
                 throw ValidationException::withMessages(['media_url' => 'Enter a media URL or upload a file for the selected content type.']);
             }
             $url = $this->normalize($type, $url);
+            if ($type === 'video' && $this->isStoredCommunityMedia($url)) {
+                app(AdaptiveVideo::class)->enqueue($this->storedCommunityPath($url));
+            }
         }
         // Store only after every validation check succeeds.
         if ($request->hasFile('media')) {
@@ -79,15 +94,29 @@ class CommunityMedia
     public function storeAdditional(Request $request, \App\Models\SocialPost $post): void
     {
         $files = $request->file('media_files', []);
-        if (!$files) return;
         if (!is_array($files)) $files = [$files];
-        Validator::make(['media_files' => $files], [
-            'media_files' => ['array', 'max:10'],
-            'media_files.*' => ['file', 'max:102400', 'mimetypes:image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/webm,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
-        ])->validate();
+        $urls = $request->input('media_files_urls', []);
+        if (!is_array($urls)) $urls = [];
+        if ($files) {
+            Validator::make(['media_files' => $files], [
+                'media_files' => ['array', 'max:10'],
+                'media_files.*' => ['file', 'max:2097152', 'mimetypes:image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/webm,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+            ])->validate();
+        }
+        if (count($files) + count($urls) > 10) {
+            throw ValidationException::withMessages(['media_files' => 'A post can contain up to 10 attachments.']);
+        }
+        foreach ($urls as $url) {
+            if (!is_string($url) || !$this->isStoredCommunityMedia($url)) {
+                throw ValidationException::withMessages(['media_files_urls' => 'An uploaded attachment is invalid.']);
+            }
+        }
         foreach ($files as $position => $file) {
             $mime = (string) $file->getMimeType();
             $type = str_starts_with($mime, 'image/') ? 'image' : (str_starts_with($mime, 'video/') ? 'video' : 'document');
+            if (($type === 'image' && $file->getSize() > 100 * 1024 * 1024) || ($type === 'video' && $file->getSize() > 2 * 1024 * 1024 * 1024)) {
+                throw ValidationException::withMessages(['media_files' => 'Images are limited to 100 MB and videos to 2 GB.']);
+            }
             $path = $file->store('community', 'public');
             if ($type === 'video') app(AdaptiveVideo::class)->enqueue($path);
             $post->media()->create([
@@ -99,6 +128,50 @@ class CommunityMedia
                 'position' => $position,
             ]);
         }
+        foreach ($urls as $offset => $url) {
+            $path = $this->storedCommunityPath($url);
+            $absolute = Storage::disk('public')->path($path);
+            $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($absolute) ?: 'application/octet-stream';
+            $type = str_starts_with($mime, 'image/') ? 'image' : (str_starts_with($mime, 'video/') ? 'video' : 'document');
+            if (($type === 'image' && filesize($absolute) > 100 * 1024 * 1024) || ($type === 'video' && filesize($absolute) > 2 * 1024 * 1024 * 1024)) {
+                throw ValidationException::withMessages(['media_files_urls' => 'Images are limited to 100 MB and videos to 2 GB.']);
+            }
+            if ($type === 'video') app(AdaptiveVideo::class)->enqueue($path);
+            $post->media()->create([
+                'media_type' => $type,
+                'media_url' => $url,
+                'file_name' => basename($path),
+                'mime_type' => $mime,
+                'file_size' => filesize($absolute),
+                'position' => count($files) + $offset,
+            ]);
+        }
+    }
+
+
+    private function isStoredCommunityMedia(string $url): bool
+    {
+        try {
+            $path = $this->storedCommunityPath($url);
+            return Storage::disk('public')->exists($path);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private function storedCommunityPath(string $url): string
+    {
+        $parts = parse_url($url);
+        $path = $parts['path'] ?? '';
+        $trustedHosts = array_filter([
+            parse_url((string) config('app.url'), PHP_URL_HOST),
+            request()->getHost(),
+        ]);
+        if (!is_array($parts) || !in_array($parts['host'] ?? '', $trustedHosts, true)
+            || !preg_match('~^/storage/(community/[a-zA-Z0-9._-]+)$~', $path, $match)) {
+            throw new \InvalidArgumentException('Not an uploaded community media URL.');
+        }
+        return $match[1];
     }
 
     public static function removeUnused(?string $value, ?int $ignorePostId = null): void

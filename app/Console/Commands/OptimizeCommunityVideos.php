@@ -10,10 +10,29 @@ class OptimizeCommunityVideos extends Command
     protected $signature = 'community:optimize-videos {--limit=2 : Maximum videos this run} {--backfill : Queue existing uploads}';
     protected $description = 'Create adaptive HLS streams for uploaded feed, story and Flash View videos';
 
+    private function cleanupStaleUploads($disk): void
+    {
+        $cutoff = now()->subDay()->timestamp;
+        foreach ($disk->directories('community-uploads') as $userDirectory) {
+            foreach ($disk->directories($userDirectory) as $uploadDirectory) {
+                $metadataPath = $uploadDirectory.'/metadata.json';
+                if (!$disk->exists($metadataPath)) {
+                    $disk->deleteDirectory($uploadDirectory);
+                    continue;
+                }
+                $metadata = json_decode($disk->get($metadataPath), true);
+                if (!is_array($metadata) || (int) ($metadata['created_at'] ?? 0) < $cutoff) {
+                    $disk->deleteDirectory($uploadDirectory);
+                }
+            }
+        }
+    }
+
     public function handle(AdaptiveVideo $video): int
     {
         if (!config('community_video.enabled', true)) return self::SUCCESS;
         $local = Storage::disk('local');
+        $this->cleanupStaleUploads($local);
         $local->makeDirectory('video-pending');
         // OS lock survives cache clears and prevents cron/manual encoders from racing.
         $lock = fopen($local->path('video-pending/worker.lock'), 'c');

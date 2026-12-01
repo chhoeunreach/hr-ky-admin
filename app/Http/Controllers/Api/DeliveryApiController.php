@@ -794,7 +794,24 @@ class DeliveryApiController extends Controller
     /** Active internal driver routes. Any authenticated employee can view current routes. */
     public function activeInternalTracking(Request $request): JsonResponse
     {
-        $routes = Delivery::with(['user:id,name', 'branch:id,name', 'internalTrackingNextBranch:id,name'])
+        $routes = $this->activeInternalTrackingPayload($request);
+
+        return response()->json([
+            'status' => true,
+            'message' => 'Active employee tracking routes',
+            'status_code' => 200,
+            'data' => $routes,
+        ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    }
+
+    /**
+     * Shared payload for the JSON endpoint and the SSE stream.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function activeInternalTrackingPayload(Request $request): array
+    {
+        return Delivery::with(['user:id,name', 'branch:id,name', 'internalTrackingNextBranch:id,name'])
             ->where('internal_tracking_active', true)
             ->orderByDesc('last_ping_at')
             ->get()
@@ -828,14 +845,9 @@ class DeliveryApiController extends Controller
                     'started_at' => $delivery->internal_tracking_started_at?->toIso8601String(),
                     'is_mine' => (int) $delivery->user_id === (int) $request->user()->id,
                 ];
-            });
-
-        return response()->json([
-            'status' => true,
-            'message' => 'Active employee tracking routes',
-            'status_code' => 200,
-            'data' => $routes,
-        ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+            })
+            ->values()
+            ->toArray();
     }
 
     /** End only the authenticated driver's own internal tracking route. */

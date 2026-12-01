@@ -128,6 +128,13 @@ Route::group([
     Route::controller(\App\Http\Controllers\Api\MobileQuoteApiController::class)->prefix('quotes')->group(function () {
         Route::get('/', 'index');
     });
+    Route::prefix('community-media/uploads')->controller(\App\Http\Controllers\Api\CommunityMediaUploadApiController::class)->group(function () {
+        Route::post('/', 'initialize')->middleware('throttle:30,1');
+        Route::post('{uploadId}/chunks', 'storeChunk')->middleware('throttle:300,1');
+        Route::post('{uploadId}/complete', 'complete')->middleware('throttle:10,1');
+        Route::delete('{uploadId}', 'cancel')->middleware('throttle:30,1');
+    });
+
     Route::controller(\App\Http\Controllers\Api\SocialFeedApiController::class)->group(function () {
         Route::get('social-feed', 'index');
         Route::post('social-feed', 'store')->middleware('throttle:20,1');
@@ -495,6 +502,19 @@ Route::prefix('v1/delivery')->group(function () {
         Route::get('internal/branches', [\App\Http\Controllers\Api\DeliveryApiController::class, 'internalBranches']);
         Route::post('{id}/internal-route', [\App\Http\Controllers\Api\DeliveryApiController::class, 'updateInternalTrackingRoute']);
         Route::post('{id}/internal-stop', [\App\Http\Controllers\Api\DeliveryApiController::class, 'stopInternalTracking']);
+    });
+
+    // SSE stream of active routes for the live tracking screen. Same auth as
+    // internal/active but without delivery.idempotency (replay-409 middleware
+    // is meaningless for a long-lived GET) — reconnects stay well under the
+    // 60/min api throttle because each stream lives ~55s.
+    Route::middleware([
+        'auth:api',
+        'app.security',
+        'permission',
+        \App\Http\Middleware\MobileFunctionPermission::class,
+    ])->group(function () {
+        Route::get('internal/stream', [\App\Http\Controllers\Api\DeliveryStreamController::class, 'stream']);
     });
 
     // Authenticated driver endpoints

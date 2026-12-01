@@ -8,5 +8,6 @@ return [
     'queue_name' => env('COMMUNITY_VIDEO_QUEUE_NAME', 'media'),
     'ffmpeg' => env('COMMUNITY_FFMPEG', is_executable(storage_path('app/video-tools/ffmpeg'))
         ? storage_path('app/video-tools/ffmpeg') : 'ffmpeg'),
-    'timeout' => 600,
+    // Large uploads (up to 2 GB) need more time for the adaptive renditions.
+    'timeout' => 3600,
 ];

@@ -80,6 +80,7 @@ return [
         'DeliveryApiController@internalBranches' => ['delivery', 'mobile.menu.delivery'],
         'DeliveryApiController@updateInternalTrackingRoute' => ['delivery', 'mobile.menu.delivery'],
         'DeliveryApiController@stopInternalTracking' => ['delivery', 'mobile.menu.delivery'],
+        'DeliveryStreamController@stream' => ['delivery', 'mobile.menu.delivery'],
         // Web Admin Permissions Mapping
         'WebStorePhone@list' => ['store-phone-numbers', 'list_store_phone'],
         'WebStorePhone@create' => ['store-phone-numbers', 'create_store_phone'],
@@ -204,6 +205,10 @@ return [
         'SocialFeedApiController@vote' => ['social-feed', 'social_feed.vote'],
         'SocialFeedApiController@toggleNotifications' => ['social-feed', 'social_feed.follow'],
         'SocialFeedApiController@hide' => ['social-feed', 'social_feed.hide'],
+        'CommunityMediaUploadApiController@initialize' => ['social-feed', 'social_feed.create'],
+        'CommunityMediaUploadApiController@storeChunk' => ['social-feed', 'social_feed.create'],
+        'CommunityMediaUploadApiController@complete' => ['social-feed', 'social_feed.create'],
+        'CommunityMediaUploadApiController@cancel' => ['social-feed', 'social_feed.create'],
         'SocialStoryApiController@index' => ['social-feed', 'social_feed.stories.view'],
         'SocialStoryApiController@store' => ['social-feed', 'social_feed.stories.create'],
         'SocialStoryApiController@view' => ['social-feed', 'social_feed.stories.view'],
