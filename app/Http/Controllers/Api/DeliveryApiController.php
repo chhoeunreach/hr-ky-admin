@@ -835,7 +835,7 @@ class DeliveryApiController extends Controller
             'message' => 'Active employee tracking routes',
             'status_code' => 200,
             'data' => $routes,
-        ]);
+        ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     }
 
     /** End only the authenticated driver's own internal tracking route. */
@@ -1005,7 +1005,8 @@ class DeliveryApiController extends Controller
                         'avatar' => $delivery->driver_selfie_url ?? $delivery->user?->avatar_url,
                     ],
                 ],
-            ]);
+            ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+                ->header('Pragma', 'no-cache');
         } catch (Exception $e) {
             return AppHelper::sendErrorResponse($e->getMessage(), 500);
         }

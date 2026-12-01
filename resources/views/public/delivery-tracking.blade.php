@@ -736,10 +736,16 @@
 
         // Live Polling every 5 seconds
         let pollingInterval = null;
+        let isPolling = false;
         let isDeliveredShown = initialStatus === 'delivered';
 
         function pollLiveTracking() {
-            fetch(`/api/v1/delivery/public-track/${token}`)
+            if (isPolling) return;
+            isPolling = true;
+            fetch(`/api/v1/delivery/public-track/${token}`, {
+                cache: 'no-store',
+                headers: { 'Cache-Control': 'no-cache' }
+            })
                 .then(res => res.json())
                 .then(res => {
                     if (!res.status || !res.data) return;
@@ -808,10 +814,14 @@
                 })
                 .catch(err => {
                     console.log('Tracking update check:', err);
+                })
+                .finally(() => {
+                    isPolling = false;
                 });
         }
 
         if (initialStatus !== 'delivered' && initialStatus !== 'cancelled') {
+            pollLiveTracking();
             pollingInterval = setInterval(pollLiveTracking, 5000);
         }
     </script>
