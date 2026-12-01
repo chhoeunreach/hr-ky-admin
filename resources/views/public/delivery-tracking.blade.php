@@ -533,6 +533,9 @@
                     <div class="driver-sub" id="driverSpeedDuration">
                         {{ $delivery->delivery_type === 'branch' ? '🏢 ដឹកអីវ៉ាន់ផ្ទេរតាមសាខា' : ($delivery->is_active ? 'កំពុងធ្វើដំណើរជិតដល់ហើយ' : 'ការដឹកជញ្ជូនត្រូវបានបញ្ចប់') }}
                     </div>
+                    <div class="driver-sub" id="locationUpdatedAt" aria-live="polite">
+                        កំពុងពិនិត្យទីតាំងថ្មី...
+                    </div>
                 </div>
             </div>
             @if($delivery->user && $delivery->user->phone)
@@ -743,11 +746,30 @@
                     const d = res.data;
 
                     // Update coordinates if changed
-                    if (d.current_latitude && d.current_longitude) {
+                    if (d.current_latitude !== null && d.current_latitude !== undefined &&
+                        d.current_longitude !== null && d.current_longitude !== undefined) {
                         driverLat = parseFloat(d.current_latitude);
                         driverLng = parseFloat(d.current_longitude);
                         driverMarker.setLatLng([driverLat, driverLng]);
                         updateRouteLine();
+                    }
+
+                    const locationUpdatedAt = document.getElementById('locationUpdatedAt');
+                    if (locationUpdatedAt) {
+                        if (d.last_ping_at) {
+                            const pingTime = new Date(d.last_ping_at);
+                            const secondsAgo = Math.max(0, Math.floor((Date.now() - pingTime.getTime()) / 1000));
+                            const age = secondsAgo < 60
+                                ? `${secondsAgo} វិនាទីមុន`
+                                : `${Math.floor(secondsAgo / 60)} នាទីមុន`;
+                            locationUpdatedAt.innerText = secondsAgo > 120
+                                ? `មិនទាន់មានទីតាំងថ្មី (ទីតាំងចុងក្រោយ៖ ${age})`
+                                : `ទីតាំង update៖ ${age}`;
+                        } else if (d.delivery_status === 'delivered') {
+                            locationUpdatedAt.innerText = 'ការតាមដានទីតាំងអតិថិជនបានបញ្ចប់';
+                        } else {
+                            locationUpdatedAt.innerText = 'កំពុងរង់ចាំទីតាំងថ្មីពីអ្នកដឹក';
+                        }
                     }
 
                     // Rotate driver icon if heading available

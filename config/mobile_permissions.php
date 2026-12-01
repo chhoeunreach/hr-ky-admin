@@ -76,6 +76,10 @@ return [
         'DeliveryApiController@departBranch' => ['delivery', 'mobile.menu.delivery'],
         'DeliveryApiController@complete' => ['delivery', 'mobile.menu.delivery'],
         'DeliveryApiController@cancel' => ['delivery', 'mobile.menu.delivery'],
+        'DeliveryApiController@activeInternalTracking' => ['delivery', 'mobile.menu.delivery'],
+        'DeliveryApiController@internalBranches' => ['delivery', 'mobile.menu.delivery'],
+        'DeliveryApiController@updateInternalTrackingRoute' => ['delivery', 'mobile.menu.delivery'],
+        'DeliveryApiController@stopInternalTracking' => ['delivery', 'mobile.menu.delivery'],
         // Web Admin Permissions Mapping
         'WebStorePhone@list' => ['store-phone-numbers', 'list_store_phone'],
         'WebStorePhone@create' => ['store-phone-numbers', 'create_store_phone'],
