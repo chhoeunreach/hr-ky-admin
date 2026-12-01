@@ -164,25 +164,24 @@ class PayrollQueueService
             ->where('employee_id', $employee->id)
             ->where('salary_cycle', 'monthly')
             ->whereBetween('salary_from', [$start, $end])
+            ->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END', [PayslipStatusEnum::paid->value])
+            ->orderBy('id')
             ->first();
 
-        if (!$payslip) {
-            throw new DomainException(__('index.payslip_not_found') ?: 'Payslip is not available for this payroll session.');
-        }
-        if ($payslip->status === PayslipStatusEnum::paid->value) {
+        if ($payslip?->status === PayslipStatusEnum::paid->value) {
             return [
                 'status' => 'already_paid',
                 'message' => 'ប្រាក់ខែរបស់អ្នកត្រូវបានបើករួចរាល់ហើយ!',
                 'ticket' => null,
             ];
         }
-        if (!in_array($payslip->status, [PayslipStatusEnum::generated->value, PayslipStatusEnum::review->value, PayslipStatusEnum::locked->value], true)) {
+        if ($payslip && !in_array($payslip->status, [PayslipStatusEnum::generated->value, PayslipStatusEnum::review->value, PayslipStatusEnum::locked->value], true)) {
             throw new DomainException('This payslip is not ready to join the payroll queue.');
         }
 
         if ($existingTicket) {
             $existingTicket->update([
-                'payslip_id' => $payslip->id,
+                'payslip_id' => $payslip?->id,
                 'status' => 'waiting',
                 'counter_number' => null,
                 'joined_at' => now(),
@@ -418,7 +417,7 @@ class PayrollQueueService
             abort_unless(AppHelper::canAccessBranch($branchId), 403);
             abort_unless($branchId, 422);
             Branch::whereKey($branchId)->lockForUpdate()->firstOrFail();
-            $payslip = $this->resolveSessionPayslip($ticket, lock: true);
+            $payslip = $this->resolveSessionPayslip($ticket, lock: true) ?? $this->manualPayslip($ticket);
             $breakdown = $this->getPayslipBreakdown($ticket, $payslip);
             if (!$breakdown['can_quick_update']) {
                 throw new DomainException('Only unpaid draft payslips can be edited here.');
@@ -428,7 +427,7 @@ class PayrollQueueService
                 $stale = $data['expected_revision'] !== $breakdown['revision'];
                 $amounts = $data['amounts'];
             } else {
-                $stale = round((float) $payslip->bonus, 2) !== round((float) $data['expected_bonus'], 2)
+                $stale = !$payslip->exists || round((float) $payslip->bonus, 2) !== round((float) $data['expected_bonus'], 2)
                     || $breakdown['net_salary'] !== round((float) $data['expected_net'], 2);
                 $amounts = ['general_bonus' => $data['bonus']];
             }
@@ -466,18 +465,27 @@ class PayrollQueueService
                 }
             }
 
+            $grossSalary = round((float) $payslip->gross_salary + $earningsDelta, 2);
             $netSalary = round((float) $payslip->net_salary + $earningsDelta - $deductionsDelta, 2);
-            if (isset($data['amounts']) && $netSalary < 0) {
+            if ($payslip->exists && isset($data['amounts']) && $netSalary < 0) {
                 throw new DomainException('The updated net salary cannot be negative.');
             }
-            if ($adjustments !== ($payslip->queue_payroll_adjustments ?? [])) {
-                $updates['queue_payroll_adjustments'] = $adjustments;
-            }
-            $payslip->update($updates + [
-                'gross_salary' => round((float) $payslip->gross_salary + $earningsDelta, 2),
+            $payslip->fill($updates + [
+                'queue_payroll_adjustments' => $adjustments ?: null,
+                'gross_salary' => $grossSalary,
                 'net_salary' => $netSalary,
                 'updated_by' => Auth::id(),
             ]);
+            if ($payslip->exists) {
+                $payslip->save();
+            } else {
+                if ($grossSalary > 99999999.99 || abs($netSalary) > 99999999.99) {
+                    throw new DomainException(__('index.payroll_queue_manual_amount_limit'));
+                }
+                $ticket->update(['manual_payroll' => $payslip->only([
+                    'queue_payroll_adjustments', 'gross_salary', 'net_salary', 'bonus',
+                ])]);
+            }
 
             return $this->getPayslipBreakdown($ticket, $payslip);
         });
@@ -493,9 +501,14 @@ class PayrollQueueService
         $ticket->load(['session', 'employee' => fn ($query) => $query->withTrashed()->with(['branch', 'department'])]);
         $employee = $ticket->employee;
         $session = $ticket->session;
-        $payslip ??= $this->resolveSessionPayslip($ticket);
+        $payslip ??= $this->resolveSessionPayslip($ticket) ?? $this->manualPayslip($ticket);
         $adjustments = $payslip->queue_payroll_adjustments ?? [];
-        $payslip->load(['payslipDetail.salaryComponent', 'additionalData.salaryComponent']);
+        $manual = $adjustments['manual_entry'] ?? false;
+        $details = collect();
+        if (!$manual) {
+            $payslip->load(['payslipDetail.salaryComponent', 'additionalData.salaryComponent']);
+            $details = $payslip->payslipDetail->concat($payslip->additionalData);
+        }
 
         // 1. Deductions Breakdown (កាត់ប្រាក់ខែ)
         $unpaidAbsence = (float) $payslip->absent_deduction;
@@ -505,7 +518,6 @@ class PayrollQueueService
         $warningPenalty = 0.0;
         $otherDeductions = (float) $payslip->tds + (float) $payslip->ssf_deduction + (float) $payslip->pf_deduction;
 
-        $details = $payslip->payslipDetail->concat($payslip->additionalData);
         foreach ($details as $detail) {
             if ($detail->salaryComponent?->component_type !== 'deductions') continue;
             $name = mb_strtolower(trim($detail->salaryComponent->name));
@@ -553,7 +565,7 @@ class PayrollQueueService
         $start = $monthDate->copy()->startOfMonth();
         $end = $monthDate->copy()->endOfMonth();
 
-        $sales = SellOutReport::query()
+        $sales = $manual ? collect() : SellOutReport::query()
             ->where('user_id', $employee->id)
             ->whereBetween('created_at', [$start, $end])
             ->selectRaw('service_type, SUM(commission) as commission_total')
@@ -616,12 +628,16 @@ class PayrollQueueService
         return [
             'ticket' => $ticket,
             'employee' => $employee,
-            'payslip' => $payslip,
+            'payslip' => $payslip->exists ? $payslip : null,
+            'manual_entry' => !$payslip->exists,
+            'can_disburse' => $payslip->exists
+                ? in_array($payslip->status, ['generated', 'review', 'locked'], true)
+                : $netSalary > 0,
             'deductions' => $deductions,
             'earnings' => $earnings,
             'net_salary' => $netSalary,
             'locked_fields' => $lockedFields,
-            'revision' => hash('sha256', json_encode([$payslip->id, $deductions, $earnings, $netSalary, $lockedFields])),
+            'revision' => hash('sha256', json_encode([$ticket->id, $payslip->id, $deductions, $earnings, $netSalary, $lockedFields])),
             'can_quick_update' => $canQuickUpdate,
             'quick_update_blocked_reason' => $canQuickUpdate ? null : __('index.payroll_queue_draft_only'),
             'has_saved_monthly_report' => $hasSavedMonthlyReport,
@@ -629,7 +645,7 @@ class PayrollQueueService
         ];
     }
 
-    private function resolveSessionPayslip(PayrollQueueTicket $ticket, bool $lock = false): EmployeePayslip
+    private function resolveSessionPayslip(PayrollQueueTicket $ticket, bool $lock = false): ?EmployeePayslip
     {
         $month = Carbon::createFromFormat('!Y-m', $ticket->session->month);
         $query = EmployeePayslip::withoutGlobalScope('branch')
@@ -641,6 +657,11 @@ class PayrollQueueService
             $query->lockForUpdate();
         }
 
+        $paidPayslip = (clone $query)->where('status', PayslipStatusEnum::paid->value)->orderBy('id')->first();
+        if ($paidPayslip && $ticket->status !== 'paid') {
+            return $paidPayslip;
+        }
+
         if ($ticket->payslip_id) {
             $payslip = (clone $query)->whereKey($ticket->payslip_id)->first();
             if ($payslip) {
@@ -648,8 +669,30 @@ class PayrollQueueService
             }
         }
 
-        return $query->orderBy('id')->first()
-            ?? throw new DomainException(__('index.payslip_not_found'));
+        return $paidPayslip ?? $query->orderBy('id')->first();
+    }
+
+    private function manualPayslip(PayrollQueueTicket $ticket): EmployeePayslip
+    {
+        $month = Carbon::createFromFormat('!Y-m', $ticket->session->month);
+
+        return new EmployeePayslip(($ticket->manual_payroll ?? []) + [
+            'employee_id' => $ticket->employee_id,
+            'salary_cycle' => 'monthly',
+            'salary_from' => $month->toDateString(),
+            'salary_to' => $month->endOfMonth()->toDateString(),
+            'status' => PayslipStatusEnum::review->value,
+            'gross_salary' => 0,
+            'net_salary' => 0,
+            'tds' => 0,
+            'advance_salary' => 0,
+            'tada' => 0,
+            'bonus' => 0,
+            'attendance' => false,
+            'include_tada' => false,
+            'include_advance_salary' => false,
+            'queue_payroll_adjustments' => ['manual_entry' => true],
+        ]);
     }
 
     /**
@@ -669,7 +712,15 @@ class PayrollQueueService
                 throw new DomainException('Move this employee into payroll review before committing payment.');
             }
 
-            $payslip = $this->resolveSessionPayslip($ticket, lock: true);
+            if ($ticket->manual_payroll !== null) {
+                $branchId = $ticket->employee?->branch_id;
+                abort_unless($branchId && AppHelper::canAccessBranch($branchId), 403);
+                Branch::whereKey($branchId)->lockForUpdate()->firstOrFail();
+            }
+            $payslip = $this->resolveSessionPayslip($ticket, lock: true) ?? $this->manualPayslip($ticket);
+            if (!$payslip->exists && ($payslip->net_salary <= 0 || !isset($paymentData['expected_revision']))) {
+                throw new DomainException(__('index.payroll_queue_manual_amount_required'));
+            }
             if (!in_array($payslip->status, [PayslipStatusEnum::generated->value, PayslipStatusEnum::review->value, PayslipStatusEnum::locked->value], true)) {
                 throw new Exception('This payslip is not ready for payment.');
             }
@@ -701,16 +752,20 @@ class PayrollQueueService
             }
 
             // Update payslip to PAID
-            $payslip->update([
+            if (!$payslip->exists) {
+                $payslip->created_by = Auth::id();
+            }
+            $payslip->fill([
                 'paid_on' => $paidOn,
                 'status' => PayslipStatusEnum::paid->value,
                 'payment_method_id' => $paymentMethodId,
-            ]);
+            ])->save();
 
             // Update Ticket to PAID
             $ticket->update([
                 'status' => 'paid',
                 'payslip_id' => $payslip->id,
+                'manual_payroll' => null,
                 'paid_at' => now(),
                 'net_amount_paid' => $payslip->net_salary,
                 'payment_method_id' => $paymentMethodId,

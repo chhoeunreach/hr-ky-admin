@@ -117,6 +117,7 @@ class PayrollQueueSessionTest extends TestCase
             $t->unsignedBigInteger('session_id');
             $t->unsignedBigInteger('employee_id');
             $t->unsignedBigInteger('payslip_id')->nullable();
+            $t->json('manual_payroll')->nullable();
             $t->string('ticket_number', 20);
             $t->unsignedInteger('counter_number')->nullable();
             $t->string('status')->default('waiting');
@@ -441,42 +442,7 @@ class PayrollQueueSessionTest extends TestCase
 
     public function test_qr_join_review_and_payment_use_the_session_month(): void
     {
-        Schema::create('employee_payslips', function (Blueprint $table) {
-            $table->id();
-            $table->unsignedBigInteger('employee_id');
-            $table->string('salary_cycle')->default('monthly');
-            $table->date('salary_from');
-            $table->string('status')->default('generated');
-            $table->decimal('gross_salary')->default(150);
-            $table->decimal('bonus')->default(0);
-            $table->decimal('absent_deduction')->default(0);
-            $table->json('queue_payroll_adjustments')->nullable();
-            $table->unsignedBigInteger('updated_by')->nullable();
-            $table->decimal('net_salary')->default(125);
-            $table->date('paid_on')->nullable();
-            $table->unsignedBigInteger('payment_method_id')->nullable();
-            $table->timestamps();
-        });
-        foreach (['employee_payslip_details', 'employee_payslip_additional_details'] as $tableName) {
-            Schema::create($tableName, fn (Blueprint $table) => $table->unsignedBigInteger('employee_payslip_id'));
-        }
-        Schema::create('sell_out_reports', function (Blueprint $table) {
-            $table->unsignedBigInteger('user_id');
-            $table->string('service_type');
-            $table->decimal('commission');
-            $table->timestamps();
-        });
-        Schema::create('monthly_payroll_records', function (Blueprint $table) {
-            $table->string('month');
-            $table->unsignedBigInteger('branch_id');
-            $table->json('summary')->nullable();
-        });
-        Schema::create('payment_methods', function (Blueprint $table) {
-            $table->id();
-            $table->string('name');
-            $table->boolean('status');
-        });
-        DB::table('payment_methods')->insert(['id' => 1, 'name' => 'Cash', 'status' => true]);
+        $this->createPayrollPaymentTables();
         DB::table('employee_payslips')->insert([
             ['id' => 1, 'employee_id' => 1, 'salary_from' => '2026-10-01'],
             ['id' => 2, 'employee_id' => 1, 'salary_from' => '2026-11-01'],
@@ -565,6 +531,108 @@ class PayrollQueueSessionTest extends TestCase
         $this->assertDatabaseHas('employee_payslips', ['id' => 1, 'status' => 'generated']);
         $this->assertDatabaseHas('employee_payslips', ['id' => 2, 'status' => 'paid']);
         $this->get(route('admin.payroll-queue.print-slip', $ticket->id))->assertOk()->assertSee('A-001');
+    }
+
+    public function test_employee_can_join_and_be_paid_without_a_preexisting_payslip(): void
+    {
+        $this->createPayrollPaymentTables();
+        $sessionAttributes = [
+            'target_employee_id' => 1,
+            'branch_id' => 1,
+            'month' => '2026-12',
+            'title' => 'December payroll',
+        ];
+        $session = PayrollQueueSession::create($sessionAttributes + [
+            'session_code' => 'PQS-MANUAL',
+            'qr_token' => Str::random(32),
+        ]);
+        $secondSession = PayrollQueueSession::create($sessionAttributes + [
+            'session_code' => 'PQS-MANUAL-2',
+            'qr_token' => Str::random(32),
+        ]);
+        $employee = User::findOrFail(1);
+        $join = route('payroll-queue.submit-join', $session->qr_token);
+        $this->actingAs($employee)->postJson($join)
+            ->assertOk()->assertJsonPath('ticket.payslip_id', null);
+        $ticket = $session->tickets()->sole();
+
+        $this->actingAs((new Admin)->forceFill(['id' => 1]), 'admin');
+        $this->postJson(route('admin.payroll-queue.call-next', $session->id), ['counter_number' => 1])->assertOk();
+        $breakdown = route('admin.payroll-queue.breakdown', $ticket->id);
+        $update = route('admin.payroll-queue.quick-update', $ticket->id);
+        $payment = route('admin.payroll-queue.disburse', $ticket->id);
+        $paymentDetails = ['payment_method_id' => 1, 'paid_on' => '2026-12-01'];
+        $revision = $this->getJson($breakdown)->assertOk()
+            ->assertJsonPath('data.manual_entry', true)
+            ->assertJsonPath('data.payslip', null)
+            ->assertJsonPath('data.can_disburse', false)
+            ->json('data.revision');
+        $this->postJson($payment, $paymentDetails + ['expected_revision' => $revision])->assertStatus(400);
+
+        $entered = $this->postJson($update, ['amounts' => ['basic_salary' => 380, 'leave' => 318.71], 'expected_revision' => $revision])
+            ->assertOk()->assertJsonPath('data.net_salary', 61.29)->assertJsonPath('data.can_disburse', true);
+        $updatedRevision = $entered->json('data.revision');
+        $this->assertDatabaseCount('employee_payslips', 0);
+        $this->getJson($breakdown)->assertJsonPath('data.revision', $updatedRevision);
+        $this->postJson($payment, $paymentDetails + ['expected_revision' => $revision])->assertStatus(400);
+        $this->postJson($payment, $paymentDetails + ['expected_revision' => $updatedRevision])
+            ->assertOk()->assertJsonPath('ticket.status', 'paid')->assertJsonPath('ticket.net_amount_paid', '61.29');
+        $this->assertDatabaseHas('employee_payslips', [
+            'employee_id' => 1, 'status' => 'paid', 'salary_from' => '2026-12-01',
+            'salary_to' => '2026-12-31', 'net_salary' => 61.29,
+        ]);
+        $this->get(route('admin.payroll-queue.print-slip', $ticket->id))->assertOk()->assertSee('61.29');
+        $this->postJson($payment, $paymentDetails + ['expected_revision' => $updatedRevision])->assertStatus(400);
+        $this->actingAs($employee)->postJson(route('payroll-queue.submit-join', $secondSession->qr_token))
+            ->assertOk()->assertJsonPath('status', 'already_paid');
+    }
+
+    private function createPayrollPaymentTables(): void
+    {
+        Schema::create('employee_payslips', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('employee_id');
+            $table->string('salary_cycle')->default('monthly');
+            $table->date('salary_from');
+            $table->date('salary_to')->nullable();
+            $table->decimal('tds')->default(0);
+            $table->decimal('advance_salary')->default(0);
+            $table->decimal('tada')->default(0);
+            $table->boolean('attendance')->default(true);
+            $table->boolean('include_tada')->default(true);
+            $table->boolean('include_advance_salary')->default(true);
+            $table->unsignedBigInteger('created_by')->nullable();
+            $table->string('status')->default('generated');
+            $table->decimal('gross_salary')->default(150);
+            $table->decimal('bonus')->default(0);
+            $table->decimal('absent_deduction')->default(0);
+            $table->json('queue_payroll_adjustments')->nullable();
+            $table->unsignedBigInteger('updated_by')->nullable();
+            $table->decimal('net_salary')->default(125);
+            $table->date('paid_on')->nullable();
+            $table->unsignedBigInteger('payment_method_id')->nullable();
+            $table->timestamps();
+        });
+        foreach (['employee_payslip_details', 'employee_payslip_additional_details'] as $tableName) {
+            Schema::create($tableName, fn (Blueprint $table) => $table->unsignedBigInteger('employee_payslip_id'));
+        }
+        Schema::create('sell_out_reports', function (Blueprint $table) {
+            $table->unsignedBigInteger('user_id');
+            $table->string('service_type');
+            $table->decimal('commission');
+            $table->timestamps();
+        });
+        Schema::create('monthly_payroll_records', function (Blueprint $table) {
+            $table->string('month');
+            $table->unsignedBigInteger('branch_id');
+            $table->json('summary')->nullable();
+        });
+        Schema::create('payment_methods', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->boolean('status');
+        });
+        DB::table('payment_methods')->insert(['id' => 1, 'name' => 'Cash', 'status' => true]);
     }
 
     public function test_can_update_session_active_serving_counters_flexibly(): void

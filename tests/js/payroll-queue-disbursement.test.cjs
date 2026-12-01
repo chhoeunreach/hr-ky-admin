@@ -83,6 +83,32 @@ test('opening a valid payroll ticket leaves the details visible and payment enab
     assert.equal(dialog.elements.get('btnConfirmDisburse').disabled, false);
 });
 
+test('a ticket without a payslip opens for manual review with payment disabled', async () => {
+    const dialog = setup({
+        ok: true,
+        json: async () => ({
+            success: true,
+            data: {
+                employee: {name: 'Employee'},
+                ticket: {ticket_number: 'A-001'},
+                payslip: null,
+                manual_entry: true,
+                can_quick_update: true,
+                can_disburse: false,
+                deductions: {leave: 0},
+                earnings: {basic_salary: 0},
+                net_salary: 0,
+                payment_methods: [{id: 2, name: 'Cash'}],
+            },
+        }),
+    });
+    await dialog.open();
+    assert.equal(dialog.model.visible, true);
+    assert.equal(dialog.elements.get('modalEarnBasicInput').disabled, false);
+    assert.equal(dialog.elements.get('btnConfirmDisburse').disabled, true);
+    assert.match(dialog.elements.get('modalPayrollEditNote').textContent, /manual_entry_note/);
+});
+
 test('an expired session shows the sign-in message and keeps payment disabled', async () => {
     const dialog = setup({redirected: true, json: async () => assert.fail('Login HTML is not payroll JSON')});
     await dialog.open();

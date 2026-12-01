@@ -710,7 +710,8 @@ document.addEventListener('DOMContentLoaded', function () {
         const valid = payrollFields.every(input => input.disabled || (input.validity.valid && input.value !== ''));
         savePayroll.disabled = busy || !dirty || !valid;
         refreshPayroll.disabled = busy;
-        btnConfirm.disabled = busy || dirty || !currentBreakdown?.payment_methods?.length
+        btnConfirm.disabled = busy || dirty || currentBreakdown?.can_disburse === false
+            || !currentBreakdown?.payment_methods?.length
             || btnConfirm.dataset.paymentAllowed === '0';
     }
 
@@ -754,6 +755,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (data.quick_update_blocked_reason) {
             notes.push(data.quick_update_blocked_reason);
         } else {
+            if (data.manual_entry) notes.push(@js(__('index.payroll_queue_manual_entry_note')));
             if (data.has_saved_monthly_report) notes.push(@js(__('index.payroll_queue_saved_report_edit_note')));
             if (data.locked_fields?.includes('salary_advance')) notes.push(@js(__('index.payroll_queue_advance_edit_note')));
         }

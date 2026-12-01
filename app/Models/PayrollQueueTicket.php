@@ -16,6 +16,7 @@ class PayrollQueueTicket extends Model
         'session_id',
         'employee_id',
         'payslip_id',
+        'manual_payroll',
         'ticket_number',
         'counter_number',
         'status',
@@ -29,7 +30,10 @@ class PayrollQueueTicket extends Model
         'remarks',
     ];
 
+    protected $hidden = ['manual_payroll'];
+
     protected $casts = [
+        'manual_payroll' => 'array',
         'counter_number' => 'integer',
         'net_amount_paid' => 'decimal:2',
         'joined_at' => 'datetime',
