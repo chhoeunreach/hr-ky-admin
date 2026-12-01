@@ -421,7 +421,7 @@ class PayrollQueueService
             $payslip = $this->resolveSessionPayslip($ticket, lock: true);
             $breakdown = $this->getPayslipBreakdown($ticket, $payslip);
             if (!$breakdown['can_quick_update']) {
-                throw new DomainException('This payroll is locked or has already been saved; the quick update is unavailable.');
+                throw new DomainException('Only unpaid draft payslips can be edited here.');
             }
 
             if (isset($data['amounts'])) {
@@ -583,8 +583,9 @@ class PayrollQueueService
         $grossTotal = (float) $payslip->gross_salary;
         $netSalary = (float) $payslip->net_salary;
         $payslipMonth = substr((string) $payslip->salary_from, 0, 7);
-        $canQuickUpdate = in_array($payslip->status, ['generated', 'review'], true)
-            && !MonthlyPayrollRecord::where('month', $payslipMonth)->where('branch_id', $employee->branch_id)->exists();
+        $canQuickUpdate = in_array($payslip->status, ['generated', 'review'], true);
+        $hasSavedMonthlyReport = MonthlyPayrollRecord::where('month', $payslipMonth)
+            ->where('branch_id', $employee->branch_id)->exists();
 
         $paymentMethods = PaymentMethod::where('status', 1)->get();
 
@@ -622,6 +623,8 @@ class PayrollQueueService
             'locked_fields' => $lockedFields,
             'revision' => hash('sha256', json_encode([$payslip->id, $deductions, $earnings, $netSalary, $lockedFields])),
             'can_quick_update' => $canQuickUpdate,
+            'quick_update_blocked_reason' => $canQuickUpdate ? null : __('index.payroll_queue_draft_only'),
+            'has_saved_monthly_report' => $hasSavedMonthlyReport,
             'payment_methods' => $paymentMethods,
         ];
     }

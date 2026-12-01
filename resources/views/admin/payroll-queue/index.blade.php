@@ -739,6 +739,14 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('modalTotalGrossBadge').textContent = gross;
         document.getElementById('modalNetSalaryDisplay').textContent = '$' + Number(data.net_salary).toFixed(2);
         savePayroll.hidden = !data.can_quick_update;
+        const notes = [];
+        if (data.quick_update_blocked_reason) {
+            notes.push(data.quick_update_blocked_reason);
+        } else {
+            if (data.has_saved_monthly_report) notes.push(@js(__('index.payroll_queue_saved_report_edit_note')));
+            if (data.locked_fields?.includes('salary_advance')) notes.push(@js(__('index.payroll_queue_advance_edit_note')));
+        }
+        document.getElementById('modalPayrollEditNote').textContent = notes.join(' ');
     }
 
     function setPayrollStatus(message, error = false) {
@@ -795,9 +803,7 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             renderPayrollBreakdown(data);
-            setPayrollStatus(data.can_quick_update && data.locked_fields?.includes('salary_advance')
-                ? 'Approved advances are managed through advance salary settlement.'
-                : '');
+            setPayrollStatus('');
             contentContainer.style.display = 'block';
         } catch (error) {
             if (request !== breakdownRequest) return;

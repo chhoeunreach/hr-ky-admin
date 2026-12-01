@@ -206,6 +206,7 @@
                         </div>
 
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                            <div class="small text-muted" id="modalPayrollEditNote"></div>
                             <div class="small" id="modalPayrollStatus" role="status"></div>
                             <div class="d-flex gap-2 ms-auto">
                                 <button type="button" class="btn btn-sm btn-outline-secondary" id="btnRefreshPayroll" title="Reload saved payroll amounts">ផ្ទុកឡើងវិញ (Refresh)</button>

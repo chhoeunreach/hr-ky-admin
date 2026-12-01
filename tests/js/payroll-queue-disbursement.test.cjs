@@ -8,10 +8,10 @@ const viewPath = path.join(__dirname, '../../resources/views/admin/payroll-queue
 const page = fs.readFileSync(path.join(viewPath, 'index.blade.php'), 'utf8');
 const modal = fs.readFileSync(path.join(viewPath, 'partials/disburse-modal.blade.php'), 'utf8');
 const feather = require('../../public/assets/vendors/feather-icons/feather.js');
-const openModal = page.slice(
+const modalScript = page.slice(
     page.indexOf('    const payrollFields ='),
     page.indexOf('    // Submit Disbursement'),
-);
+).replace(/@js\(__\('([^']+)'\)\)/g, (_, key) => JSON.stringify(key));
 
 function setup(...responses) {
     const elements = new Map(Array.from(modal.matchAll(/id="([^"]+)"/g), ([, id]) => [
@@ -45,7 +45,7 @@ function setup(...responses) {
         contentContainer: elements.get('modalContentContainer'),
         btnConfirm: elements.get('btnConfirmDisburse'),
     });
-    vm.runInContext(openModal, context);
+    vm.runInContext(modalScript, context);
     return {open: () => context.openDisburseModal(42), elements, alerts, model, requests};
 }
 
@@ -107,6 +107,7 @@ test('quick edits save both groups and refresh totals without resetting payment 
         net_salary: 125,
         revision: 'before',
         can_quick_update: true,
+        has_saved_monthly_report: true,
         payment_methods: [{id: 2, name: 'Cash'}, {id: 3, name: 'Bank'}],
     };
     const updated = {
@@ -124,6 +125,7 @@ test('quick edits save both groups and refresh totals without resetting payment 
     };
     const dialog = setup(wrap(original), wrap(updated), wrap(updated));
     await dialog.open();
+    assert.match(dialog.elements.get('modalPayrollEditNote').textContent, /saved_report_edit_note/);
     const leave = dialog.elements.get('modalDedLeaveInput');
     const sell = dialog.elements.get('modalEarnSellInput');
     const payment = dialog.elements.get('modalPaymentMethod');

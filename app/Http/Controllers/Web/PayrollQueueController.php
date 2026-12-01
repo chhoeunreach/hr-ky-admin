@@ -576,7 +576,10 @@ class PayrollQueueController extends Controller
             $breakdown = DB::transaction(function () use ($ticket) {
                 $ticket = $this->queueService->startPayrollReview($ticket);
                 $breakdown = $this->queueService->getPayslipBreakdown($ticket);
-                $breakdown['can_quick_update'] = $breakdown['can_quick_update'] && Gate::allows('edit_payroll');
+                if (Gate::denies('edit_payroll')) {
+                    $breakdown['can_quick_update'] = false;
+                    $breakdown['quick_update_blocked_reason'] = __('index.payroll_queue_edit_permission_required');
+                }
 
                 return $breakdown;
             });

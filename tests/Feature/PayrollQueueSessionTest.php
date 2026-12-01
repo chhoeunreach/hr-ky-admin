@@ -449,6 +449,7 @@ class PayrollQueueSessionTest extends TestCase
             $table->string('status')->default('generated');
             $table->decimal('gross_salary')->default(150);
             $table->decimal('bonus')->default(0);
+            $table->decimal('absent_deduction')->default(0);
             $table->json('queue_payroll_adjustments')->nullable();
             $table->unsignedBigInteger('updated_by')->nullable();
             $table->decimal('net_salary')->default(125);
@@ -468,6 +469,7 @@ class PayrollQueueSessionTest extends TestCase
         Schema::create('monthly_payroll_records', function (Blueprint $table) {
             $table->string('month');
             $table->unsignedBigInteger('branch_id');
+            $table->json('summary')->nullable();
         });
         Schema::create('payment_methods', function (Blueprint $table) {
             $table->id();
@@ -478,6 +480,9 @@ class PayrollQueueSessionTest extends TestCase
         DB::table('employee_payslips')->insert([
             ['id' => 1, 'employee_id' => 1, 'salary_from' => '2026-10-01'],
             ['id' => 2, 'employee_id' => 1, 'salary_from' => '2026-11-01'],
+        ]);
+        DB::table('employee_payslips')->where('id', 2)->update([
+            'gross_salary' => 380, 'absent_deduction' => 318.71, 'net_salary' => 61.29,
         ]);
         $session = PayrollQueueSession::create([
             'session_code' => 'PQS-PAYMENT',
@@ -509,21 +514,35 @@ class PayrollQueueSessionTest extends TestCase
             ->assertOk()->assertJsonPath('ticket.status', 'serving');
 
         $quickUpdate = route('admin.payroll-queue.quick-update', $ticket->id);
-        $bonusChange = ['bonus' => 5, 'expected_bonus' => 0, 'expected_net' => 125];
-        $this->postJson($quickUpdate, $bonusChange)->assertOk()->assertJsonPath('data.net_salary', 130);
+        $bonusChange = ['bonus' => 5, 'expected_bonus' => 0, 'expected_net' => 61.29];
+        $this->postJson($quickUpdate, $bonusChange)->assertOk()->assertJsonPath('data.net_salary', 66.29);
         $this->postJson($quickUpdate, $bonusChange)->assertStatus(400);
 
         $breakdownUrl = route('admin.payroll-queue.breakdown', $ticket->id);
-        $revision = $this->getJson($breakdownUrl)->json('data.revision');
-        $changes = ['expected_revision' => $revision, 'amounts' => ['leave' => 3, 'sell' => 10]];
+        $savedSummary = json_encode(['gross' => 380, 'net' => 66.29]);
+        DB::table('monthly_payroll_records')->insert([
+            'month' => '2026-11', 'branch_id' => 1, 'summary' => $savedSummary,
+        ]);
+        $revision = $this->getJson($breakdownUrl)
+            ->assertJsonPath('data.can_quick_update', true)
+            ->assertJsonPath('data.has_saved_monthly_report', true)
+            ->assertJsonPath('data.deductions.leave', 318.71)
+            ->assertJsonPath('data.earnings.basic_salary', 380)
+            ->json('data.revision');
+        $changes = ['expected_revision' => $revision, 'amounts' => ['leave' => 300, 'basic_salary' => 390, 'sell' => 10]];
+        DB::table('employee_payslips')->where('id', 2)->update(['status' => 'locked']);
+        $this->getJson($breakdownUrl)->assertJsonPath('data.can_quick_update', false);
+        $this->postJson($quickUpdate, $changes)->assertStatus(400);
+        DB::table('employee_payslips')->where('id', 2)->update(['status' => 'generated']);
         $updatedRevision = $this->postJson($quickUpdate, $changes)
             ->assertOk()
-            ->assertJsonPath('data.deductions.leave', 3)
+            ->assertJsonPath('data.deductions.leave', 300)
             ->assertJsonPath('data.earnings.sell', 10)
-            ->assertJsonPath('data.earnings.basic_salary', 150)
-            ->assertJsonPath('data.earnings.gross_total', 165)
-            ->assertJsonPath('data.net_salary', 137)
+            ->assertJsonPath('data.earnings.basic_salary', 390)
+            ->assertJsonPath('data.earnings.gross_total', 405)
+            ->assertJsonPath('data.net_salary', 105)
             ->json('data.revision');
+        $this->assertSame($savedSummary, DB::table('monthly_payroll_records')->value('summary'));
         $this->postJson($quickUpdate, $changes)->assertStatus(400);
         $this->withExceptionHandling();
         $this->postJson($quickUpdate, ['expected_revision' => $updatedRevision, 'amounts' => ['net_salary' => 1]])
@@ -532,11 +551,11 @@ class PayrollQueueSessionTest extends TestCase
 
         $payment = route('admin.payroll-queue.disburse', $ticket->id);
         $data = ['payment_method_id' => 1, 'paid_on' => '2026-11-20'];
-        $this->postJson($payment, $data + ['expected_net' => 125])
+        $this->postJson($payment, $data + ['expected_net' => 61.29])
             ->assertStatus(400)->assertJsonPath('success', false);
         $next = $session->tickets()->create(['employee_id' => 2, 'ticket_number' => 'A-002', 'joined_at' => now()]);
-        $this->postJson($payment, $data + ['expected_net' => 137, 'expected_revision' => $revision])->assertStatus(400);
-        $this->postJson($payment, $data + ['expected_net' => 137, 'expected_revision' => $updatedRevision])
+        $this->postJson($payment, $data + ['expected_net' => 105, 'expected_revision' => $revision])->assertStatus(400);
+        $this->postJson($payment, $data + ['expected_net' => 105, 'expected_revision' => $updatedRevision])
             ->assertOk()
             ->assertJsonPath('ticket.status', 'paid')
             ->assertJsonPath('ticket.payslip_id', 2)
