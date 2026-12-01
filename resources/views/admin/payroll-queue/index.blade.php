@@ -682,108 +682,185 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 
+    const payrollFields = [...disburseModalEl.querySelectorAll('[data-payroll-field]')];
+    const savePayroll = document.getElementById('btnSavePayrollChanges');
+    const refreshPayroll = document.getElementById('btnRefreshPayroll');
+    const payrollStatus = document.getElementById('modalPayrollStatus');
+    const ticketIdField = document.getElementById('modalTicketId');
+    let currentBreakdown;
+    let payrollBusy = false;
+    let paymentBusy = false;
+    let breakdownRequest = 0;
+
+    function changedPayrollAmounts() {
+        const amounts = {};
+        for (const input of payrollFields) {
+            if (input.disabled) continue;
+            const {payrollGroup, payrollField} = input.dataset;
+            if (input.value === '' || Number(input.value) !== currentBreakdown[payrollGroup][payrollField]) {
+                amounts[payrollField] = input.value;
+            }
+        }
+        return amounts;
+    }
+
+    function updatePayrollButtons() {
+        const dirty = Object.keys(changedPayrollAmounts()).length > 0;
+        const busy = payrollBusy || paymentBusy;
+        const valid = payrollFields.every(input => input.disabled || (input.validity.valid && input.value !== ''));
+        savePayroll.disabled = busy || !dirty || !valid;
+        refreshPayroll.disabled = busy;
+        btnConfirm.disabled = busy || dirty || !currentBreakdown?.payment_methods?.length
+            || btnConfirm.dataset.paymentAllowed === '0';
+    }
+
+    function renderPayrollBreakdown(data) {
+        currentBreakdown = data;
+        for (const input of payrollFields) {
+            const {payrollGroup, payrollField, payrollDisplay} = input.dataset;
+            const amount = Number(data[payrollGroup][payrollField] ?? 0).toFixed(2);
+            const display = document.getElementById(payrollDisplay);
+            const prefix = payrollGroup === 'deductions' ? '-$' : (payrollField === 'basic_salary' ? '$' : '+$');
+            const editable = data.can_quick_update && !data.locked_fields?.includes(payrollField);
+            display.textContent = prefix + amount;
+            display.hidden = editable;
+            input.min = Math.min(0, Number(amount));
+            input.max = Math.max(999999999, Number(amount));
+            input.value = amount;
+            input.hidden = !editable;
+            input.disabled = !editable;
+            input.readOnly = paymentBusy;
+        }
+        const deductions = '-$' + Number(data.deductions.total ?? 0).toFixed(2);
+        const gross = '+$' + Number(data.earnings.gross_total ?? 0).toFixed(2);
+        document.getElementById('modalTotalDeductions').textContent = deductions;
+        document.getElementById('modalTotalDeductionBadge').textContent = deductions;
+        document.getElementById('modalTotalEarnings').textContent = gross;
+        document.getElementById('modalTotalGrossBadge').textContent = gross;
+        document.getElementById('modalNetSalaryDisplay').textContent = '$' + Number(data.net_salary).toFixed(2);
+        savePayroll.hidden = !data.can_quick_update;
+    }
+
+    function setPayrollStatus(message, error = false) {
+        payrollStatus.textContent = message;
+        payrollStatus.className = error ? 'small text-danger' : 'small text-muted';
+    }
+
+    async function payrollResponse(response, fallback) {
+        if (response.redirected || response.status === 401) {
+            throw new Error('សូមចូលគណនីម្តងទៀត រួចបើកសំបុត្រប្រាក់ខែឡើងវិញ។');
+        }
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result?.success) {
+            throw new Error(result?.message || fallback);
+        }
+        return result.data;
+    }
+
+    async function loadPayrollBreakdown(ticketId, opening = false) {
+        const request = ++breakdownRequest;
+        payrollBusy = true;
+        updatePayrollButtons();
+        for (const input of payrollFields) input.readOnly = true;
+        try {
+            const response = await fetch(paymentUrl('breakdown', ticketId), {
+                headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'}
+            });
+            const data = await payrollResponse(response, 'មិនអាចទាញទិន្នន័យប្រាក់ខែបានទេ។');
+            if (request !== breakdownRequest) return;
+
+            const employee = data.employee;
+            document.getElementById('modalEmpName').textContent = employee.name || '—';
+            document.getElementById('modalEmpCode').textContent = employee.employee_code || employee.username || '—';
+            document.getElementById('modalEmpDept').textContent = employee.department?.dept_name || '—';
+            document.getElementById('modalEmpBranch').textContent = employee.branch?.name || '—';
+            document.getElementById('modalTicketNumberBadge').textContent = data.ticket.ticket_number;
+            document.getElementById('modalSalaryMonth').textContent = data.ticket.session?.month || '—';
+            const avatar = document.getElementById('modalEmpAvatar');
+            avatar.src = employee.avatar_url || avatar.dataset.defaultSrc;
+
+            const select = document.getElementById('modalPaymentMethod');
+            const selected = opening ? '' : select.value;
+            select.innerHTML = '';
+            for (const method of data.payment_methods || []) {
+                const option = document.createElement('option');
+                option.value = String(method.id);
+                option.textContent = method.name;
+                select.appendChild(option);
+            }
+            if (!data.payment_methods?.length) {
+                select.innerHTML = '<option value="">No active payment methods</option>';
+            } else if (data.payment_methods.some(method => String(method.id) === selected)) {
+                select.value = selected;
+            }
+
+            renderPayrollBreakdown(data);
+            setPayrollStatus(data.can_quick_update && data.locked_fields?.includes('salary_advance')
+                ? 'Approved advances are managed through advance salary settlement.'
+                : '');
+            contentContainer.style.display = 'block';
+        } catch (error) {
+            if (request !== breakdownRequest) return;
+            if (opening) {
+                alert(error.message);
+                disburseModal.hide();
+            } else {
+                setPayrollStatus(error.message, true);
+            }
+        } finally {
+            if (request === breakdownRequest) {
+                loadingSpinner.style.display = 'none';
+                for (const input of payrollFields) input.readOnly = paymentBusy;
+                payrollBusy = false;
+                updatePayrollButtons();
+            }
+        }
+    }
+
     function openDisburseModal(ticketId) {
-        document.getElementById('modalTicketId').value = ticketId;
+        ticketIdField.value = ticketId;
         loadingSpinner.style.display = 'block';
         contentContainer.style.display = 'none';
         btnConfirm.disabled = true;
         disburseModal.show();
-
-        return fetch(paymentUrl('breakdown', ticketId), {
-            headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'}
-        })
-            .then(async response => {
-                if (response.redirected || response.status === 401) {
-                    throw new Error('សូមចូលគណនីម្តងទៀត រួចបើកសំបុត្រប្រាក់ខែឡើងវិញ។');
-                }
-                const res = await response.json().catch(() => null);
-                if (!response.ok || !res?.success) {
-                    throw new Error(res?.message || 'មិនអាចទាញទិន្នន័យប្រាក់ខែបានទេ។');
-                }
-                const d = res.data;
-                window.currentQueuePayslip = d.payslip;
-                const emp = d.employee;
-                const ticket = d.ticket;
-                const session = ticket.session;
-
-                // Profile info
-                document.getElementById('modalEmpName').textContent = emp.name || '—';
-                document.getElementById('modalEmpCode').textContent = emp.employee_code || emp.username || '—';
-                document.getElementById('modalEmpDept').textContent = emp.department ? emp.department.dept_name : '—';
-                document.getElementById('modalEmpBranch').textContent = emp.branch ? emp.branch.name : '—';
-                document.getElementById('modalTicketNumberBadge').textContent = ticket.ticket_number;
-                document.getElementById('modalSalaryMonth').textContent = session ? session.month : '—';
-                if (emp.avatar_url) {
-                    document.getElementById('modalEmpAvatar').src = emp.avatar_url;
-                }
-
-                // Deductions breakdown
-                const ded = d.deductions;
-                document.getElementById('modalDedLeave').textContent = '-$' + Number(ded.leave).toFixed(2);
-                document.getElementById('modalDedLate').textContent = '-$' + Number(ded.late_undertime).toFixed(2);
-                document.getElementById('modalDedAdvance').textContent = '-$' + Number(ded.salary_advance).toFixed(2);
-                document.getElementById('modalDedInstallment').textContent = '-$' + Number(ded.installment).toFixed(2);
-                document.getElementById('modalDedPenalty').textContent = '-$' + Number(ded.penalty).toFixed(2);
-                document.getElementById('modalDedOther').textContent = '-$' + Number(ded.other).toFixed(2);
-                document.getElementById('modalTotalDeductions').textContent = '-$' + Number(ded.total).toFixed(2);
-                document.getElementById('modalTotalDeductionBadge').textContent = '-$' + Number(ded.total).toFixed(2);
-
-                // Earnings breakdown
-                const earn = d.earnings;
-                document.getElementById('modalEarnBasic').textContent = '$' + Number(earn.basic_salary).toFixed(2);
-                document.getElementById('modalEarnSell').textContent = '+$' + Number(earn.sell).toFixed(2);
-                document.getElementById('modalEarnIron').textContent = '+$' + Number(earn.iron).toFixed(2);
-                document.getElementById('modalEarnMaterial').textContent = '+$' + Number(earn.material).toFixed(2);
-                document.getElementById('modalEarnAttendance').textContent = '+$' + Number(earn.attendance_bonus).toFixed(2);
-                document.getElementById('modalEarnPunctual').textContent = '+$' + Number(earn.punctuality_bonus).toFixed(2);
-                document.getElementById('modalTotalEarnings').textContent = '+$' + Number(earn.gross_total).toFixed(2);
-                document.getElementById('modalTotalGrossBadge').textContent = '+$' + Number(earn.gross_total).toFixed(2);
-
-                // Net display & formula
-                document.getElementById('modalNetSalaryDisplay').textContent = '$' + Number(d.net_salary).toFixed(2);
-                document.getElementById('modalFormulaGross').textContent = '$' + Number(earn.gross_total).toFixed(2);
-                document.getElementById('modalFormulaDed').textContent = '$' + Number(ded.total).toFixed(2);
-                document.getElementById('modalQuickBonus').value = Number(d.payslip.bonus || 0).toFixed(2);
-                document.getElementById('payrollQuickUpdateCard').style.display = d.can_quick_update ? 'block' : 'none';
-
-                // Payment methods populate
-                const selectPayment = document.getElementById('modalPaymentMethod');
-                selectPayment.innerHTML = '';
-                if (d.payment_methods && d.payment_methods.length > 0) {
-                    d.payment_methods.forEach(pm => {
-                        const opt = document.createElement('option');
-                        opt.value = pm.id;
-                        opt.textContent = pm.name;
-                        selectPayment.appendChild(opt);
-                    });
-                } else {
-                    selectPayment.innerHTML = '<option value="">No active payment methods</option>';
-                }
-
-                loadingSpinner.style.display = 'none';
-                contentContainer.style.display = 'block';
-                btnConfirm.disabled = !d.payment_methods?.length || btnConfirm.dataset.paymentAllowed === '0';
-            })
-            .catch(err => {
-                alert(err.message || 'មានបញ្ហាក្នុងការទាញយកទិន្នន័យ!');
-                disburseModal.hide();
-            });
+        return loadPayrollBreakdown(ticketId, true);
     }
 
-    document.getElementById('btnQuickUpdateBonus')?.addEventListener('click', function () {
-        const ticketId = document.getElementById('modalTicketId').value;
-        const bonus = document.getElementById('modalQuickBonus').value;
-        const payslip = window.currentQueuePayslip;
-        if (!payslip) return;
-        this.disabled = true;
-        fetch(paymentUrl('update', ticketId), {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}', 'X-Requested-With': 'XMLHttpRequest'},
-            body: JSON.stringify({bonus, expected_bonus: payslip.bonus ?? 0, expected_net: payslip.net_salary})
-        }).then(res => res.json()).then(data => {
-            if (!data.success) { alert(data.message || 'Could not update this payroll.'); return; }
-            openDisburseModal(ticketId);
-        }).catch(() => alert('Could not update this payroll.')).finally(() => { this.disabled = false; });
+    for (const input of payrollFields) {
+        input.addEventListener('input', updatePayrollButtons);
+    }
+    refreshPayroll.addEventListener('click', () => loadPayrollBreakdown(ticketIdField.value));
+
+    savePayroll.addEventListener('click', async () => {
+        const ticketId = ticketIdField.value;
+        const request = ++breakdownRequest;
+        const payload = {amounts: changedPayrollAmounts(), expected_revision: currentBreakdown.revision};
+        payrollBusy = true;
+        updatePayrollButtons();
+        for (const input of payrollFields) input.readOnly = true;
+        setPayrollStatus('');
+        try {
+            const response = await fetch(paymentUrl('update', ticketId), {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json', 'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}', 'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: JSON.stringify(payload)
+            });
+            const data = await payrollResponse(response, 'Could not update this payroll.');
+            if (request !== breakdownRequest) return;
+            renderPayrollBreakdown(data);
+            setPayrollStatus('Payroll changes saved.');
+        } catch (error) {
+            if (request === breakdownRequest) setPayrollStatus(error.message, true);
+        } finally {
+            if (request === breakdownRequest) {
+                for (const input of payrollFields) input.readOnly = false;
+                payrollBusy = false;
+                updatePayrollButtons();
+            }
+        }
     });
 
     // Submit Disbursement
@@ -792,8 +869,11 @@ document.addEventListener('DOMContentLoaded', function () {
         if (btnConfirm.disabled) return;
         const ticketId = document.getElementById('modalTicketId').value;
         const formData = new FormData(this);
-        formData.set('expected_net', window.currentQueuePayslip.net_salary);
-        btnConfirm.disabled = true;
+        formData.set('expected_net', currentBreakdown.net_salary);
+        formData.set('expected_revision', currentBreakdown.revision);
+        paymentBusy = true;
+        updatePayrollButtons();
+        for (const input of payrollFields) input.readOnly = true;
         btnConfirm.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> កំពុងបើកប្រាក់ខែ...';
 
         fetch(paymentUrl('disburse', ticketId), {
@@ -806,7 +886,6 @@ document.addEventListener('DOMContentLoaded', function () {
         })
         .then(res => res.json())
         .then(data => {
-            btnConfirm.disabled = false;
             btnConfirm.innerHTML = '<i class="link-icon me-1" data-feather="check"></i> បញ្ជាក់បើកប្រាក់ខែ';
             
             if (data.success) {
@@ -819,9 +898,13 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         })
         .catch(err => {
-            btnConfirm.disabled = false;
             btnConfirm.innerHTML = '<i class="link-icon me-1" data-feather="check"></i> បញ្ជាក់បើកប្រាក់ខែ';
             alert('មានបញ្ហាបច្ចេកទេសក្នុងការបើកប្រាក់ខែ!');
+        })
+        .finally(() => {
+            paymentBusy = false;
+            for (const input of payrollFields) input.readOnly = false;
+            updatePayrollButtons();
         });
     });
 });

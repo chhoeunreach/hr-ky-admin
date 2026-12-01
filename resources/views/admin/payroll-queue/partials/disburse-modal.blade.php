@@ -1,5 +1,5 @@
 <div class="modal fade" id="disburseSalaryModal" tabindex="-1" aria-labelledby="disburseSalaryModalLabel" aria-hidden="true" data-bs-backdrop="static">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content border-0 shadow-lg">
             <div class="modal-header bg-primary text-white py-3">
                 <div class="d-flex align-items-center">
@@ -14,7 +14,7 @@
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             
-            <form id="disburseSalaryForm">
+            <form id="disburseSalaryForm" class="d-flex flex-column overflow-hidden">
                 @csrf
                 <input type="hidden" id="modalTicketId" name="ticket_id">
 
@@ -33,7 +33,7 @@
                         <div class="card bg-light border-0 mb-4">
                             <div class="card-body p-3">
                                 <div class="d-flex align-items-center">
-                                    <img id="modalEmpAvatar" src="{{ asset('assets/images/img.png') }}" alt="Avatar" 
+                                    <img id="modalEmpAvatar" src="{{ asset('assets/images/img.png') }}" alt="Avatar" data-default-src="{{ asset('assets/images/img.png') }}"
                                          class="rounded-circle border me-3" style="width: 58px; height: 58px; object-fit: cover;">
                                     <div class="flex-grow-1">
                                         <div class="d-flex justify-content-between align-items-start">
@@ -56,7 +56,7 @@
                         </div>
 
                         {{-- Breakdown: Deductions vs Earnings --}}
-                        <div class="row g-3 mb-4">
+                        <div class="row g-3 mb-2">
                             {{-- Left: Deductions Breakdown (កាត់ប្រាក់ខែ) --}}
                             <div class="col-md-6">
                                 <div class="card border-danger border-opacity-25 h-100">
@@ -69,29 +69,47 @@
                                     </div>
                                     <div class="card-body p-0">
                                         <ul class="list-group list-group-flush small">
-                                            <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-                                                <span>📝 កាត់ច្បាប់ (Leave/Absence)</span>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                                                <label for="modalDedLeaveInput" class="mb-0">📝 កាត់ច្បាប់ (Leave/Absence)</label>
                                                 <span class="fw-bold text-danger" id="modalDedLeave">-$0.00</span>
+                                                <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
+                                                       id="modalDedLeaveInput" data-payroll-group="deductions" data-payroll-field="leave" data-payroll-display="modalDedLeave"
+                                                       min="0" max="999999999" step="0.01" required hidden disabled>
                                             </li>
-                                            <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-                                                <span>⏳ កាត់យឺត / ចេញមុន (Late/Undertime)</span>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                                                <label for="modalDedLateInput" class="mb-0">⏳ កាត់យឺត / ចេញមុន (Late/Undertime)</label>
                                                 <span class="fw-bold text-danger" id="modalDedLate">-$0.00</span>
+                                                <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
+                                                       id="modalDedLateInput" data-payroll-group="deductions" data-payroll-field="late_undertime" data-payroll-display="modalDedLate"
+                                                       min="0" max="999999999" step="0.01" required hidden disabled>
                                             </li>
-                                            <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-                                                <span>💸 កាត់ខ្ចីលុយ (Advance Salary)</span>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                                                <label for="modalDedAdvanceInput" class="mb-0">💸 កាត់ខ្ចីលុយ (Advance Salary)</label>
                                                 <span class="fw-bold text-danger" id="modalDedAdvance">-$0.00</span>
+                                                <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
+                                                       id="modalDedAdvanceInput" data-payroll-group="deductions" data-payroll-field="salary_advance" data-payroll-display="modalDedAdvance"
+                                                       min="0" max="999999999" step="0.01" required hidden disabled>
                                             </li>
-                                            <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-                                                <span>🏢 កាត់បង់រំលស់ (Installment)</span>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                                                <label for="modalDedInstallmentInput" class="mb-0">🏢 កាត់បង់រំលស់ (Installment)</label>
                                                 <span class="fw-bold text-danger" id="modalDedInstallment">-$0.00</span>
+                                                <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
+                                                       id="modalDedInstallmentInput" data-payroll-group="deductions" data-payroll-field="installment" data-payroll-display="modalDedInstallment"
+                                                       min="0" max="999999999" step="0.01" required hidden disabled>
                                             </li>
-                                            <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-                                                <span>⚠️ ពិន័យ / ព្រមាន (Penalty)</span>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                                                <label for="modalDedPenaltyInput" class="mb-0">⚠️ ពិន័យ / ព្រមាន (Penalty)</label>
                                                 <span class="fw-bold text-danger" id="modalDedPenalty">-$0.00</span>
+                                                <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
+                                                       id="modalDedPenaltyInput" data-payroll-group="deductions" data-payroll-field="penalty" data-payroll-display="modalDedPenalty"
+                                                       min="0" max="999999999" step="0.01" required hidden disabled>
                                             </li>
-                                            <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-                                                <span>🔹 កាត់ផ្សេងៗ (SSF, PF, TDS)</span>
-                                                <span class="fw-bold text-muted" id="modalDedOther">-$0.00</span>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                                                <label for="modalDedOtherInput" class="mb-0">🔹 កាត់ផ្សេងៗ (SSF, PF, TDS)</label>
+                                                <span class="fw-bold text-danger" id="modalDedOther">-$0.00</span>
+                                                <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
+                                                       id="modalDedOtherInput" data-payroll-group="deductions" data-payroll-field="other" data-payroll-display="modalDedOther"
+                                                       min="0" max="999999999" step="0.01" required hidden disabled>
                                             </li>
                                             <li class="list-group-item d-flex justify-content-between align-items-center py-2 bg-light fw-bold">
                                                 <span>សរុបប្រាក់កាត់</span>
@@ -114,29 +132,68 @@
                                     </div>
                                     <div class="card-body p-0">
                                         <ul class="list-group list-group-flush small">
-                                            <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-                                                <span>💵 ប្រាក់ខែគោល (Basic Salary)</span>
-                                                <span class="fw-bold text-dark" id="modalEarnBasic">$0.00</span>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                                                <label for="modalEarnBasicInput" class="mb-0">💵 ប្រាក់ខែគោល (Basic Salary)</label>
+                                                <span class="fw-bold text-success" id="modalEarnBasic">$0.00</span>
+                                                <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
+                                                       id="modalEarnBasicInput" data-payroll-group="earnings" data-payroll-field="basic_salary" data-payroll-display="modalEarnBasic"
+                                                       min="0" max="999999999" step="0.01" required hidden disabled>
                                             </li>
-                                            <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-                                                <span>🏷️ កម្រៃជើងសារ លក់ (Sales)</span>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                                                <label for="modalEarnSellInput" class="mb-0">🏷️ កម្រៃជើងសារ លក់ (Sales)</label>
                                                 <span class="fw-bold text-success" id="modalEarnSell">+$0.00</span>
+                                                <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
+                                                       id="modalEarnSellInput" data-payroll-group="earnings" data-payroll-field="sell" data-payroll-display="modalEarnSell"
+                                                       min="0" max="999999999" step="0.01" required hidden disabled>
                                             </li>
-                                            <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-                                                <span>👔 កម្រៃជើងសារ អ៊ុត (Ironing)</span>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                                                <label for="modalEarnIronInput" class="mb-0">👔 កម្រៃជើងសារ អ៊ុត (Ironing)</label>
                                                 <span class="fw-bold text-success" id="modalEarnIron">+$0.00</span>
+                                                <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
+                                                       id="modalEarnIronInput" data-payroll-group="earnings" data-payroll-field="iron" data-payroll-display="modalEarnIron"
+                                                       min="0" max="999999999" step="0.01" required hidden disabled>
                                             </li>
-                                            <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-                                                <span>📦 កម្រៃជើងសារ សម្ភារ (Materials)</span>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                                                <label for="modalEarnMaterialInput" class="mb-0">📦 កម្រៃជើងសារ សម្ភារ (Materials)</label>
                                                 <span class="fw-bold text-success" id="modalEarnMaterial">+$0.00</span>
+                                                <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
+                                                       id="modalEarnMaterialInput" data-payroll-group="earnings" data-payroll-field="material" data-payroll-display="modalEarnMaterial"
+                                                       min="0" max="999999999" step="0.01" required hidden disabled>
                                             </li>
-                                            <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-                                                <span>🌟 ការមិនឈប់ (Attendance Bonus)</span>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                                                <label for="modalEarnAttendanceInput" class="mb-0">🌟 ការមិនឈប់ (Attendance Bonus)</label>
                                                 <span class="fw-bold text-success" id="modalEarnAttendance">+$0.00</span>
+                                                <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
+                                                       id="modalEarnAttendanceInput" data-payroll-group="earnings" data-payroll-field="attendance_bonus" data-payroll-display="modalEarnAttendance"
+                                                       min="0" max="999999999" step="0.01" required hidden disabled>
                                             </li>
-                                            <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-                                                <span>⏰ ការមកទៀងទាត់ (Punctuality)</span>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                                                <label for="modalEarnPunctualInput" class="mb-0">⏰ ការមកទៀងទាត់ (Punctuality)</label>
                                                 <span class="fw-bold text-success" id="modalEarnPunctual">+$0.00</span>
+                                                <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
+                                                       id="modalEarnPunctualInput" data-payroll-group="earnings" data-payroll-field="punctuality_bonus" data-payroll-display="modalEarnPunctual"
+                                                       min="0" max="999999999" step="0.01" required hidden disabled>
+                                            </li>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                                                <label for="modalEarnOvertimeInput" class="mb-0">ថែមម៉ោង (Overtime)</label>
+                                                <span class="fw-bold text-success" id="modalEarnOvertime">+$0.00</span>
+                                                <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
+                                                       id="modalEarnOvertimeInput" data-payroll-group="earnings" data-payroll-field="overtime" data-payroll-display="modalEarnOvertime"
+                                                       min="0" max="999999999" step="0.01" required hidden disabled>
+                                            </li>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                                                <label for="modalEarnOtherCommissionInput" class="mb-0">កម្រៃជើងសារផ្សេងៗ (Other Commission)</label>
+                                                <span class="fw-bold text-success" id="modalEarnOtherCommission">+$0.00</span>
+                                                <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
+                                                       id="modalEarnOtherCommissionInput" data-payroll-group="earnings" data-payroll-field="other_commission" data-payroll-display="modalEarnOtherCommission"
+                                                       min="0" max="999999999" step="0.01" required hidden disabled>
+                                            </li>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                                                <label for="modalEarnBonusInput" class="mb-0">ប្រាក់លើកទឹកចិត្ត (Approved Bonus)</label>
+                                                <span class="fw-bold text-success" id="modalEarnBonus">+$0.00</span>
+                                                <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
+                                                       id="modalEarnBonusInput" data-payroll-group="earnings" data-payroll-field="general_bonus" data-payroll-display="modalEarnBonus"
+                                                       min="0" max="999999999" step="0.01" required hidden disabled>
                                             </li>
                                             <li class="list-group-item d-flex justify-content-between align-items-center py-2 bg-light fw-bold">
                                                 <span>សរុបចំណូល (Gross Salary)</span>
@@ -148,26 +205,20 @@
                             </div>
                         </div>
 
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                            <div class="small" id="modalPayrollStatus" role="status"></div>
+                            <div class="d-flex gap-2 ms-auto">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" id="btnRefreshPayroll" title="Reload saved payroll amounts">ផ្ទុកឡើងវិញ (Refresh)</button>
+                                <button type="button" class="btn btn-sm btn-primary" id="btnSavePayrollChanges" hidden disabled>រក្សាទុក (Save changes)</button>
+                            </div>
+                        </div>
+
                         {{-- Net Salary Highlight Card --}}
                         <div class="card bg-success bg-opacity-10 border-success mb-4 text-center py-3">
                             <div class="text-uppercase small fw-bold text-success mb-1">
                                 <i class="link-icon me-1" data-feather="check"></i> ប្រាក់ខែសុទ្ធជាក់ស្តែងត្រូវបើក (Net Salary Payable)
                             </div>
                             <div class="display-5 fw-bold text-success" id="modalNetSalaryDisplay">$0.00</div>
-                            <div class="small text-muted mt-1">
-                                [ចំណូលសរុប <span id="modalFormulaGross">$0.00</span>] - [ប្រាក់កាត់សរុប <span id="modalFormulaDed">$0.00</span>]
-                            </div>
-                        </div>
-
-                        <div class="card border-primary border-opacity-25 mb-4" id="payrollQuickUpdateCard" style="display:none">
-                            <div class="card-body d-flex flex-wrap align-items-end gap-2">
-                                <div class="flex-grow-1">
-                                    <label for="modalQuickBonus" class="form-label fw-bold mb-1">Quick update: approved bonus</label>
-                                    <input type="number" min="0" step="0.01" class="form-control" id="modalQuickBonus">
-                                    <div class="form-text">Available while the payslip is still a draft and before the monthly payroll snapshot is saved.</div>
-                                </div>
-                                <button type="button" class="btn btn-outline-primary" id="btnQuickUpdateBonus">Save update</button>
-                            </div>
                         </div>
 
                         {{-- Payment Method & Date --}}

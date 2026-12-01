@@ -449,6 +449,7 @@ class PayrollQueueSessionTest extends TestCase
             $table->string('status')->default('generated');
             $table->decimal('gross_salary')->default(150);
             $table->decimal('bonus')->default(0);
+            $table->json('queue_payroll_adjustments')->nullable();
             $table->unsignedBigInteger('updated_by')->nullable();
             $table->decimal('net_salary')->default(125);
             $table->date('paid_on')->nullable();
@@ -512,12 +513,30 @@ class PayrollQueueSessionTest extends TestCase
         $this->postJson($quickUpdate, $bonusChange)->assertOk()->assertJsonPath('data.net_salary', 130);
         $this->postJson($quickUpdate, $bonusChange)->assertStatus(400);
 
+        $breakdownUrl = route('admin.payroll-queue.breakdown', $ticket->id);
+        $revision = $this->getJson($breakdownUrl)->json('data.revision');
+        $changes = ['expected_revision' => $revision, 'amounts' => ['leave' => 3, 'sell' => 10]];
+        $updatedRevision = $this->postJson($quickUpdate, $changes)
+            ->assertOk()
+            ->assertJsonPath('data.deductions.leave', 3)
+            ->assertJsonPath('data.earnings.sell', 10)
+            ->assertJsonPath('data.earnings.basic_salary', 150)
+            ->assertJsonPath('data.earnings.gross_total', 165)
+            ->assertJsonPath('data.net_salary', 137)
+            ->json('data.revision');
+        $this->postJson($quickUpdate, $changes)->assertStatus(400);
+        $this->withExceptionHandling();
+        $this->postJson($quickUpdate, ['expected_revision' => $updatedRevision, 'amounts' => ['net_salary' => 1]])
+            ->assertUnprocessable();
+        $this->getJson($breakdownUrl)->assertJsonPath('data.revision', $updatedRevision);
+
         $payment = route('admin.payroll-queue.disburse', $ticket->id);
         $data = ['payment_method_id' => 1, 'paid_on' => '2026-11-20'];
         $this->postJson($payment, $data + ['expected_net' => 125])
             ->assertStatus(400)->assertJsonPath('success', false);
         $next = $session->tickets()->create(['employee_id' => 2, 'ticket_number' => 'A-002', 'joined_at' => now()]);
-        $this->postJson($payment, $data + ['expected_net' => 130])
+        $this->postJson($payment, $data + ['expected_net' => 137, 'expected_revision' => $revision])->assertStatus(400);
+        $this->postJson($payment, $data + ['expected_net' => 137, 'expected_revision' => $updatedRevision])
             ->assertOk()
             ->assertJsonPath('ticket.status', 'paid')
             ->assertJsonPath('ticket.payslip_id', 2)

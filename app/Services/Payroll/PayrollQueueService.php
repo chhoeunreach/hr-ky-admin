@@ -26,6 +26,13 @@ use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
 class PayrollQueueService
 {
+    public const DEDUCTION_FIELDS = ['leave', 'late_undertime', 'salary_advance', 'installment', 'penalty', 'other'];
+
+    public const EARNING_FIELDS = [
+        'basic_salary', 'sell', 'iron', 'material', 'attendance_bonus', 'punctuality_bonus',
+        'overtime', 'other_commission', 'general_bonus',
+    ];
+
     public function __construct(
         protected AdvanceSalaryService $advanceSalaryService,
         protected TadaService $tadaService,
@@ -400,35 +407,79 @@ class PayrollQueueService
         });
     }
 
-    /** Update only the draft incentive, with stale-value protection. */
-    public function quickUpdateBonus(PayrollQueueTicket $ticket, float $bonus, float $expectedBonus, float $expectedNet): EmployeePayslip
+    public function quickUpdatePayroll(PayrollQueueTicket $ticket, array $data): array
     {
-        return DB::transaction(function () use ($ticket, $bonus, $expectedBonus, $expectedNet) {
+        return DB::transaction(function () use ($ticket, $data) {
             $ticket = PayrollQueueTicket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
-            if ($ticket->status !== 'serving') throw new Exception('Start payroll review before editing this payslip.');
+            if ($ticket->status !== 'serving') {
+                throw new DomainException('Start payroll review before editing this payslip.');
+            }
             $branchId = $ticket->employee?->branch_id;
             abort_unless(AppHelper::canAccessBranch($branchId), 403);
             abort_unless($branchId, 422);
             Branch::whereKey($branchId)->lockForUpdate()->firstOrFail();
             $payslip = $this->resolveSessionPayslip($ticket, lock: true);
-            $month = substr((string) $payslip->salary_from, 0, 7);
-            if (!in_array($payslip->status, ['generated', 'review'], true)
-                || MonthlyPayrollRecord::where('month', $month)->where('branch_id', $branchId)->exists()) {
-                throw new Exception('This payroll is locked or has already been saved; the quick update is unavailable.');
+            $breakdown = $this->getPayslipBreakdown($ticket, $payslip);
+            if (!$breakdown['can_quick_update']) {
+                throw new DomainException('This payroll is locked or has already been saved; the quick update is unavailable.');
             }
-            if (round((float) $payslip->bonus, 2) !== round($expectedBonus, 2)
-                || round((float) $payslip->net_salary, 2) !== round($expectedNet, 2)) {
-                throw new Exception('Payroll changed since it was loaded. Refresh and review it again.');
+
+            if (isset($data['amounts'])) {
+                $stale = $data['expected_revision'] !== $breakdown['revision'];
+                $amounts = $data['amounts'];
+            } else {
+                $stale = round((float) $payslip->bonus, 2) !== round((float) $data['expected_bonus'], 2)
+                    || $breakdown['net_salary'] !== round((float) $data['expected_net'], 2);
+                $amounts = ['general_bonus' => $data['bonus']];
             }
-            $bonus = round($bonus, 2);
-            $bonusDelta = round($bonus - (float) $payslip->bonus, 2);
-            $payslip->update([
-                'bonus' => $bonus,
-                'gross_salary' => round((float) $payslip->gross_salary + $bonusDelta, 2),
-                'net_salary' => round((float) $payslip->net_salary + $bonusDelta, 2),
+            if ($stale) {
+                throw new DomainException('Payroll changed since it was loaded. Refresh and review it again.');
+            }
+
+            $adjustments = $payslip->queue_payroll_adjustments ?? [];
+            $updates = [];
+            $earningsDelta = 0;
+            $deductionsDelta = 0;
+            foreach ($amounts as $field => $amount) {
+                $group = in_array($field, self::DEDUCTION_FIELDS, true) ? 'deductions' : 'earnings';
+                $amount = round((float) $amount, 2);
+                $delta = round($amount - $breakdown[$group][$field], 2);
+                if ($delta === 0.0) {
+                    continue;
+                }
+                if (in_array($field, $breakdown['locked_fields'], true)) {
+                    throw new DomainException('This advance salary deduction is tied to settlement of an approved advance.');
+                }
+
+                if ($field === 'general_bonus') {
+                    $updates['bonus'] = $amount;
+                } else {
+                    $adjustments[$group][$field] = $amount;
+                    if ($group === 'earnings') {
+                        $adjustments['gross_delta'] = round(($adjustments['gross_delta'] ?? 0) + $delta, 2);
+                    }
+                }
+                if ($group === 'earnings') {
+                    $earningsDelta += $delta;
+                } else {
+                    $deductionsDelta += $delta;
+                }
+            }
+
+            $netSalary = round((float) $payslip->net_salary + $earningsDelta - $deductionsDelta, 2);
+            if (isset($data['amounts']) && $netSalary < 0) {
+                throw new DomainException('The updated net salary cannot be negative.');
+            }
+            if ($adjustments !== ($payslip->queue_payroll_adjustments ?? [])) {
+                $updates['queue_payroll_adjustments'] = $adjustments;
+            }
+            $payslip->update($updates + [
+                'gross_salary' => round((float) $payslip->gross_salary + $earningsDelta, 2),
+                'net_salary' => $netSalary,
                 'updated_by' => Auth::id(),
             ]);
-            return $payslip->fresh();
+
+            return $this->getPayslipBreakdown($ticket, $payslip);
         });
     }
 
@@ -437,12 +488,13 @@ class PayrollQueueService
      * Deductions: ច្បាប់, យឺត, ខ្ចី, រំលស់
      * Earnings: លក់, អ៊ុត, សម្ភារ, ការមិនឈប់, ការមកធ្វើការទៀងទាត់
      */
-    public function getPayslipBreakdown(PayrollQueueTicket $ticket): array
+    public function getPayslipBreakdown(PayrollQueueTicket $ticket, ?EmployeePayslip $payslip = null): array
     {
         $ticket->load(['session', 'employee' => fn ($query) => $query->withTrashed()->with(['branch', 'department'])]);
         $employee = $ticket->employee;
         $session = $ticket->session;
-        $payslip = $this->resolveSessionPayslip($ticket);
+        $payslip ??= $this->resolveSessionPayslip($ticket);
+        $adjustments = $payslip->queue_payroll_adjustments ?? [];
         $payslip->load(['payslipDetail.salaryComponent', 'additionalData.salaryComponent']);
 
         // 1. Deductions Breakdown (កាត់ប្រាក់ខែ)
@@ -472,8 +524,6 @@ class PayrollQueueService
             }
         }
 
-        $totalDeductions = round($unpaidAbsence + $lateUndertime + $salaryAdvance + $installment + $warningPenalty + $otherDeductions, 2);
-
         // 2. Earnings Breakdown (ចំណូលបន្ថែម)
         // Basic salary & allowances
         $basicSalary = 0.0;
@@ -493,8 +543,9 @@ class PayrollQueueService
             }
         }
         if ($basicSalary <= 0) {
-            $basicSalary = (float) $payslip->gross_salary - $overtimeAmount - (float) $payslip->bonus;
-            if ($basicSalary < 0) $basicSalary = (float) $payslip->gross_salary;
+            $unadjustedGross = (float) $payslip->gross_salary - ($adjustments['gross_delta'] ?? 0);
+            $basicSalary = $unadjustedGross - $overtimeAmount - (float) $payslip->bonus;
+            if ($basicSalary < 0) $basicSalary = $unadjustedGross;
         }
 
         // Commissions from SellOutReport for this month
@@ -537,32 +588,39 @@ class PayrollQueueService
 
         $paymentMethods = PaymentMethod::where('status', 1)->get();
 
+        $deductions = array_replace([
+            'leave' => round($unpaidAbsence, 2),
+            'late_undertime' => round($lateUndertime, 2),
+            'salary_advance' => round($salaryAdvance, 2),
+            'installment' => round($installment, 2),
+            'penalty' => round($warningPenalty, 2),
+            'other' => round($otherDeductions, 2),
+        ], $adjustments['deductions'] ?? []);
+        $deductions['total'] = round(array_sum($deductions), 2);
+        $earnings = array_replace([
+            'basic_salary' => round($basicSalary, 2),
+            'overtime' => round($overtimeAmount, 2),
+            'sell' => round($commissionSell, 2),
+            'iron' => round($commissionIron, 2),
+            'material' => round($commissionMaterial, 2),
+            'other_commission' => round($commissionOther, 2),
+            'attendance_bonus' => round($attendanceBonus, 2),
+            'punctuality_bonus' => round($earlyPunctuality, 2),
+            'general_bonus' => round($generalBonus, 2),
+        ], $adjustments['earnings'] ?? []);
+        $earnings['gross_total'] = round($grossTotal, 2);
+        $lockedFields = $payslip->advance_salary > 0 ? ['salary_advance'] : [];
+        $netSalary = round($netSalary, 2);
+
         return [
             'ticket' => $ticket,
             'employee' => $employee,
             'payslip' => $payslip,
-            'deductions' => [
-                'leave' => round($unpaidAbsence, 2),             // ច្បាប់
-                'late_undertime' => round($lateUndertime, 2),   // យឺត / ចេញមុន
-                'salary_advance' => round($salaryAdvance, 2),   // ខ្ចីលុយ
-                'installment' => round($installment, 2),        // រំលស់
-                'penalty' => round($warningPenalty, 2),         // ពិន័យ
-                'other' => round($otherDeductions, 2),          // ផ្សេងៗ (SSF, PF, TDS)
-                'total' => $totalDeductions,
-            ],
-            'earnings' => [
-                'basic_salary' => round($basicSalary, 2),
-                'overtime' => round($overtimeAmount, 2),
-                'sell' => round($commissionSell, 2),                     // លក់
-                'iron' => round($commissionIron, 2),                     // អ៊ុត
-                'material' => round($commissionMaterial, 2),             // សម្ភារ
-                'other_commission' => round($commissionOther, 2),
-                'attendance_bonus' => round($attendanceBonus, 2),       // ការមិនឈប់
-                'punctuality_bonus' => round($earlyPunctuality, 2),      // ការមកធ្វើការទៀងទាត់
-                'general_bonus' => round($generalBonus, 2),
-                'gross_total' => round($grossTotal, 2),
-            ],
-            'net_salary' => round($netSalary, 2),
+            'deductions' => $deductions,
+            'earnings' => $earnings,
+            'net_salary' => $netSalary,
+            'locked_fields' => $lockedFields,
+            'revision' => hash('sha256', json_encode([$payslip->id, $deductions, $earnings, $netSalary, $lockedFields])),
             'can_quick_update' => $canQuickUpdate,
             'payment_methods' => $paymentMethods,
         ];
@@ -614,6 +672,11 @@ class PayrollQueueService
             }
             if (isset($paymentData['expected_net'])
                 && round((float) $paymentData['expected_net'], 2) !== round((float) $payslip->net_salary, 2)) {
+                throw new DomainException('Payroll changed since it was loaded. Refresh and review it again.');
+            }
+
+            if (isset($paymentData['expected_revision'])
+                && $paymentData['expected_revision'] !== $this->getPayslipBreakdown($ticket, $payslip)['revision']) {
                 throw new DomainException('Payroll changed since it was loaded. Refresh and review it again.');
             }
 

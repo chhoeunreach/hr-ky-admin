@@ -754,6 +754,9 @@ class GeneratePayrollService
                         if ($employeePaySlip) {
 
                             if ($employeePaySlip->status == PayslipStatusEnum::generated->value) {
+                                if ($employeePaySlip->queue_payroll_adjustments !== null) {
+                                    $employeePayslipData['queue_payroll_adjustments'] = null;
+                                }
                                 $this->payslipRepository->update($employeePaySlip, $employeePayslipData);
 
                                 $this->payslipDetailRepository->deleteByPayslipId($employeePaySlip->id);

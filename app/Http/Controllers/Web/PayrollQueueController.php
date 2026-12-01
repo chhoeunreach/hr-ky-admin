@@ -593,11 +593,16 @@ class PayrollQueueController extends Controller
         }
     }
 
-    /** Quick incentive correction while a cashier is reviewing an active, unsaved draft payslip. */
+    /** Correct an active draft payslip from the disbursement modal. */
     public function quickUpdatePayroll(Request $request, int $ticketId): JsonResponse
     {
         $this->authorize('edit_payroll');
-        $data = $request->validate([
+        $fields = implode(',', [...PayrollQueueService::DEDUCTION_FIELDS, ...PayrollQueueService::EARNING_FIELDS]);
+        $data = $request->has('amounts') ? $request->validate([
+            'amounts' => ['required', "array:$fields", 'min:1'],
+            'amounts.*' => ['required', 'numeric', 'min:0', 'max:999999999', 'decimal:0,2'],
+            'expected_revision' => ['required', 'string', 'size:64'],
+        ]) : $request->validate([
             'bonus' => ['required', 'numeric', 'min:0', 'max:999999999', 'decimal:0,2'],
             'expected_bonus' => ['required', 'numeric'],
             'expected_net' => ['required', 'numeric'],
@@ -605,8 +610,7 @@ class PayrollQueueController extends Controller
 
         $ticket = $this->findOperatorTicket($ticketId);
         try {
-            $this->queueService->quickUpdateBonus($ticket, (float) $data['bonus'], (float) $data['expected_bonus'], (float) $data['expected_net']);
-            $breakdown = $this->queueService->getPayslipBreakdown($ticket->fresh());
+            $breakdown = $this->queueService->quickUpdatePayroll($ticket, $data);
             return response()->json(['success' => true, 'data' => $breakdown]);
         } catch (Exception $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 400);
@@ -624,6 +628,7 @@ class PayrollQueueController extends Controller
             'paid_on' => 'required|date',
             'remarks' => 'nullable|string|max:500',
             'expected_net' => 'sometimes|required|numeric',
+            'expected_revision' => 'sometimes|required|string|size:64',
         ]);
 
         $ticket = $this->findOperatorTicket($ticketId);
@@ -633,6 +638,7 @@ class PayrollQueueController extends Controller
                 'paid_on',
                 'remarks',
                 'expected_net',
+                'expected_revision',
             ]));
 
             return response()->json($result);

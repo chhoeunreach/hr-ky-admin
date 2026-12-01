@@ -120,6 +120,24 @@
                     <td class="text-end">+${{ number_format($breakdown['earnings']['punctuality_bonus'], 2) }}</td>
                 </tr>
             @endif
+            @if(($breakdown['earnings']['overtime'] ?? 0) > 0)
+                <tr>
+                    <td>ថែមម៉ោង (Overtime)</td>
+                    <td class="text-end">+${{ number_format($breakdown['earnings']['overtime'], 2) }}</td>
+                </tr>
+            @endif
+            @if(($breakdown['earnings']['other_commission'] ?? 0) > 0)
+                <tr>
+                    <td>កម្រៃជើងសារផ្សេងៗ (Other Commission)</td>
+                    <td class="text-end">+${{ number_format($breakdown['earnings']['other_commission'], 2) }}</td>
+                </tr>
+            @endif
+            @if(($breakdown['earnings']['general_bonus'] ?? 0) > 0)
+                <tr>
+                    <td>ប្រាក់លើកទឹកចិត្ត (Approved Bonus)</td>
+                    <td class="text-end">+${{ number_format($breakdown['earnings']['general_bonus'], 2) }}</td>
+                </tr>
+            @endif
             <tr style="background: #fdfdfd; font-weight: 600;">
                 <td>សរុបចំណូល (Gross Total)</td>
                 <td class="text-end" style="color: #198754;">${{ number_format($breakdown['earnings']['gross_total'] ?? 0, 2) }}</td>
@@ -156,6 +174,12 @@
                 <tr>
                     <td>កាត់ពិន័យ (Penalty)</td>
                     <td class="text-end">-${{ number_format($breakdown['deductions']['penalty'], 2) }}</td>
+                </tr>
+            @endif
+            @if(($breakdown['deductions']['other'] ?? 0) > 0)
+                <tr>
+                    <td>កាត់ផ្សេងៗ (Other Deductions)</td>
+                    <td class="text-end">-${{ number_format($breakdown['deductions']['other'], 2) }}</td>
                 </tr>
             @endif
             <tr style="background: #fdfdfd; font-weight: 600;">

@@ -9,24 +9,35 @@ const page = fs.readFileSync(path.join(viewPath, 'index.blade.php'), 'utf8');
 const modal = fs.readFileSync(path.join(viewPath, 'partials/disburse-modal.blade.php'), 'utf8');
 const feather = require('../../public/assets/vendors/feather-icons/feather.js');
 const openModal = page.slice(
-    page.indexOf('    function openDisburseModal('),
-    page.indexOf("    document.getElementById('btnQuickUpdateBonus')"),
+    page.indexOf('    const payrollFields ='),
+    page.indexOf('    // Submit Disbursement'),
 );
 
-function setup(response) {
+function setup(...responses) {
     const elements = new Map(Array.from(modal.matchAll(/id="([^"]+)"/g), ([, id]) => [
-        id, {style: {}, dataset: {}, options: [], appendChild(option) { this.options.push(option); }},
+        id, {
+            style: {}, dataset: {}, options: [], validity: {valid: true}, disabled: true, handlers: {},
+            addEventListener(event, handler) { this.handlers[event] = handler; },
+            appendChild(option) { this.options.push(option); },
+        },
     ]));
+    const fields = Array.from(modal.matchAll(/id="([^"]+)" data-payroll-group="([^"]+)" data-payroll-field="([^"]+)" data-payroll-display="([^"]+)"/g),
+        ([, id, payrollGroup, payrollField, payrollDisplay]) => {
+            const input = elements.get(id);
+            input.dataset = {payrollGroup, payrollField, payrollDisplay};
+            return input;
+        });
+    const requests = [];
     const alerts = [];
     const model = {visible: false, show() { this.visible = true; }, hide() { this.visible = false; }};
     const context = vm.createContext({
         document: {getElementById: id => elements.get(id), createElement: () => ({})},
-        window: {},
+        disburseModalEl: {querySelectorAll: () => fields},
         alert: message => alerts.push(message),
         fetch: async (url, options) => {
-            assert.equal(url, '/hrs/admin/payroll-queue/ticket/42/breakdown');
+            requests.push({url, options});
             assert.equal(options.headers.Accept, 'application/json');
-            return response;
+            return responses.shift();
         },
         paymentUrl: (action, ticketId) => `/hrs/admin/payroll-queue/ticket/${ticketId}/${action}`,
         disburseModal: model,
@@ -35,7 +46,7 @@ function setup(response) {
         btnConfirm: elements.get('btnConfirmDisburse'),
     });
     vm.runInContext(openModal, context);
-    return {open: () => context.openDisburseModal(42), elements, alerts, model};
+    return {open: () => context.openDisburseModal(42), elements, alerts, model, requests};
 }
 
 test('payroll queue page uses icons supported by its bundled Feather library', () => {
@@ -85,4 +96,56 @@ test('a rejected ticket shows the reason returned by Laravel', async () => {
     assert.deepEqual(dialog.alerts, [message]);
     assert.equal(dialog.model.visible, false);
     assert.equal(dialog.elements.get('btnConfirmDisburse').disabled, true);
+});
+
+test('quick edits save both groups and refresh totals without resetting payment details', async () => {
+    const original = {
+        employee: {name: 'Employee'},
+        ticket: {ticket_number: 'A-001'},
+        deductions: {leave: 5, total: 5},
+        earnings: {sell: 10, gross_total: 130},
+        net_salary: 125,
+        revision: 'before',
+        can_quick_update: true,
+        payment_methods: [{id: 2, name: 'Cash'}, {id: 3, name: 'Bank'}],
+    };
+    const updated = {
+        ...original,
+        deductions: {leave: 3, total: 3},
+        earnings: {sell: 12, gross_total: 132},
+        net_salary: 129,
+        revision: 'after',
+    };
+    const wrap = data => {
+        for (const [, group, field] of modal.matchAll(/data-payroll-group="([^"]+)" data-payroll-field="([^"]+)"/g)) {
+            data[group][field] ??= 0;
+        }
+        return {ok: true, json: async () => ({success: true, data})};
+    };
+    const dialog = setup(wrap(original), wrap(updated), wrap(updated));
+    await dialog.open();
+    const leave = dialog.elements.get('modalDedLeaveInput');
+    const sell = dialog.elements.get('modalEarnSellInput');
+    const payment = dialog.elements.get('modalPaymentMethod');
+    const save = dialog.elements.get('btnSavePayrollChanges');
+    const confirm = dialog.elements.get('btnConfirmDisburse');
+    payment.value = '3';
+    leave.value = '3';
+    sell.value = '12';
+    leave.handlers.input();
+    assert.equal(confirm.disabled, true);
+    assert.equal(save.disabled, false);
+    await save.handlers.click();
+    assert.equal(dialog.requests[1].url, '/hrs/admin/payroll-queue/ticket/42/update');
+    assert.deepEqual(JSON.parse(dialog.requests[1].options.body), {
+        amounts: {leave: '3', sell: '12'}, expected_revision: 'before',
+    });
+    assert.equal(dialog.elements.get('modalNetSalaryDisplay').textContent, '$129.00');
+    assert.equal(dialog.elements.get('modalTotalDeductions').textContent, '-$3.00');
+    assert.equal(dialog.elements.get('modalTotalEarnings').textContent, '+$132.00');
+    assert.equal(payment.value, '3');
+    assert.equal(confirm.disabled, false);
+    await dialog.elements.get('btnRefreshPayroll').handlers.click();
+    assert.equal(payment.value, '3');
+    assert.equal(dialog.model.visible, true);
 });

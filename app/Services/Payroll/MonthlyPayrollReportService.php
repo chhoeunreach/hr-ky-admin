@@ -225,6 +225,7 @@ class MonthlyPayrollReportService
             : 0.0);
         $values['deduction_breakdown'] = $this->deductionBreakdown($payslip);
         $values['deduction'] = round(array_sum($values['deduction_breakdown']), 2);
+        $values['penalty'] = $payslip->queue_payroll_adjustments['deductions']['penalty'] ?? $values['penalty'];
         foreach ([
             'sell' => ['លក់', 'sell', 'sale'],
             'iron' => ['អ៊ុង', 'អ៊ុត', 'iron', 'scots'],
@@ -236,6 +237,10 @@ class MonthlyPayrollReportService
                 $type = mb_strtolower(trim((string) preg_replace('/[\x{200B}-\x{200D}\x{FEFF}]/u', '', $type)));
                 if (in_array($type, $types, true)) $values[$key] = round(($values[$key] ?? 0) + (float) $amount, 2);
             }
+        }
+        $adjustments = $payslip->queue_payroll_adjustments ?? [];
+        foreach (['basic_salary', 'overtime', 'attendance_bonus', 'sell', 'iron', 'material'] as $field) {
+            $values[$field] = $adjustments['earnings'][$field] ?? $values[$field];
         }
         return $values;
     }
@@ -264,6 +269,14 @@ class MonthlyPayrollReportService
                 default => 'other',
             };
             $amounts[$category] += (float) $detail->amount;
+        }
+        foreach ($payslip->queue_payroll_adjustments['deductions'] ?? [] as $field => $amount) {
+            $category = match ($field) {
+                'leave' => 'unpaid_absence',
+                'penalty' => 'warning',
+                default => $field,
+            };
+            $amounts[$category] = $amount;
         }
         return array_map(fn ($amount) => round($amount, 2), $amounts);
     }
