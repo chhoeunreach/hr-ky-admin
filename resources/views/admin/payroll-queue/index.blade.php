@@ -714,6 +714,19 @@ document.addEventListener('DOMContentLoaded', function () {
             || btnConfirm.dataset.paymentAllowed === '0';
     }
 
+    function renderDeductionTotal() {
+        const deductions = currentBreakdown.deductions;
+        let totalCents = Math.round(Number(deductions.total ?? 0) * 100);
+        for (const input of payrollFields) {
+            const {payrollGroup, payrollField} = input.dataset;
+            if (payrollGroup !== 'deductions' || input.disabled || !input.validity.valid || input.value === '') continue;
+            totalCents += Math.round(Number(input.value) * 100) - Math.round(Number(deductions[payrollField] ?? 0) * 100);
+        }
+        const total = '-$' + (totalCents / 100).toFixed(2);
+        document.getElementById('modalTotalDeductions').textContent = total;
+        document.getElementById('modalTotalDeductionBadge').textContent = total;
+    }
+
     function renderPayrollBreakdown(data) {
         currentBreakdown = data;
         for (const input of payrollFields) {
@@ -731,14 +744,12 @@ document.addEventListener('DOMContentLoaded', function () {
             input.disabled = !editable;
             input.readOnly = paymentBusy;
         }
-        const deductions = '-$' + Number(data.deductions.total ?? 0).toFixed(2);
+        renderDeductionTotal();
         const gross = '+$' + Number(data.earnings.gross_total ?? 0).toFixed(2);
-        document.getElementById('modalTotalDeductions').textContent = deductions;
-        document.getElementById('modalTotalDeductionBadge').textContent = deductions;
         document.getElementById('modalTotalEarnings').textContent = gross;
         document.getElementById('modalTotalGrossBadge').textContent = gross;
         document.getElementById('modalNetSalaryDisplay').textContent = '$' + Number(data.net_salary).toFixed(2);
-        savePayroll.hidden = !data.can_quick_update;
+        savePayroll.hidden = true;
         const notes = [];
         if (data.quick_update_blocked_reason) {
             notes.push(data.quick_update_blocked_reason);
@@ -833,18 +844,33 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     for (const input of payrollFields) {
-        input.addEventListener('input', updatePayrollButtons);
+        input.addEventListener('input', () => {
+            if (input.dataset.payrollGroup === 'deductions') renderDeductionTotal();
+            updatePayrollButtons();
+        });
+        input.addEventListener('change', () => {
+            if (input.reportValidity()) return savePayrollChanges();
+        });
+        input.addEventListener('keydown', event => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            // Blurring commits the amount and runs the same change handler as Tab.
+            input.blur();
+        });
     }
     refreshPayroll.addEventListener('click', () => loadPayrollBreakdown(ticketIdField.value));
+    savePayroll.addEventListener('click', savePayrollChanges);
 
-    savePayroll.addEventListener('click', async () => {
+    async function savePayrollChanges() {
+        updatePayrollButtons();
+        if (savePayroll.disabled) return;
         const ticketId = ticketIdField.value;
         const request = ++breakdownRequest;
         const payload = {amounts: changedPayrollAmounts(), expected_revision: currentBreakdown.revision};
         payrollBusy = true;
         updatePayrollButtons();
         for (const input of payrollFields) input.readOnly = true;
-        setPayrollStatus('');
+        setPayrollStatus(@js(__('index.payroll_queue_saving_changes')));
         try {
             const response = await fetch(paymentUrl('update', ticketId), {
                 method: 'POST',
@@ -857,9 +883,12 @@ document.addEventListener('DOMContentLoaded', function () {
             const data = await payrollResponse(response, 'Could not update this payroll.');
             if (request !== breakdownRequest) return;
             renderPayrollBreakdown(data);
-            setPayrollStatus('Payroll changes saved.');
+            setPayrollStatus(@js(__('index.payroll_queue_changes_saved')));
         } catch (error) {
-            if (request === breakdownRequest) setPayrollStatus(error.message, true);
+            if (request === breakdownRequest) {
+                setPayrollStatus(error.message, true);
+                savePayroll.hidden = false;
+            }
         } finally {
             if (request === breakdownRequest) {
                 for (const input of payrollFields) input.readOnly = false;
@@ -867,7 +896,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 updatePayrollButtons();
             }
         }
-    });
+    }
 
     // Submit Disbursement
     document.getElementById('disburseSalaryForm')?.addEventListener('submit', function (e) {

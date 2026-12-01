@@ -18,6 +18,8 @@ function setup(...responses) {
         id, {
             style: {}, dataset: {}, options: [], validity: {valid: true}, disabled: true, handlers: {},
             addEventListener(event, handler) { this.handlers[event] = handler; },
+            reportValidity() { return this.validity.valid && this.value !== ''; },
+            blur() { this.lastCommit = this.handlers.change(); },
             appendChild(option) { this.options.push(option); },
         },
     ]));
@@ -98,21 +100,28 @@ test('a rejected ticket shows the reason returned by Laravel', async () => {
     assert.equal(dialog.elements.get('btnConfirmDisburse').disabled, true);
 });
 
-test('quick edits save both groups and refresh totals without resetting payment details', async () => {
+test('quick edits autosave on field change or Enter and keep payment details', async () => {
     const original = {
         employee: {name: 'Employee'},
         ticket: {ticket_number: 'A-001'},
-        deductions: {leave: 5, total: 5},
+        deductions: {leave: 5, salary_advance: 1.25, total: 6.25},
         earnings: {sell: 10, gross_total: 130},
         net_salary: 125,
         revision: 'before',
         can_quick_update: true,
         has_saved_monthly_report: true,
+        locked_fields: ['salary_advance'],
         payment_methods: [{id: 2, name: 'Cash'}, {id: 3, name: 'Bank'}],
     };
-    const updated = {
+    const afterLeave = {
         ...original,
-        deductions: {leave: 3, total: 3},
+        deductions: {leave: 3, salary_advance: 1.25, total: 4.25},
+        net_salary: 127,
+        revision: 'after-leave',
+    };
+    const updated = {
+        ...afterLeave,
+        deductions: {leave: 3, salary_advance: 1.25, total: 4.25},
         earnings: {sell: 12, gross_total: 132},
         net_salary: 129,
         revision: 'after',
@@ -123,7 +132,8 @@ test('quick edits save both groups and refresh totals without resetting payment 
         }
         return {ok: true, json: async () => ({success: true, data})};
     };
-    const dialog = setup(wrap(original), wrap(updated), wrap(updated));
+    const failed = {ok: false, json: async () => ({success: false, message: 'Save failed'})};
+    const dialog = setup(wrap(original), wrap(afterLeave), failed, wrap(updated), wrap(updated));
     await dialog.open();
     assert.match(dialog.elements.get('modalPayrollEditNote').textContent, /saved_report_edit_note/);
     const leave = dialog.elements.get('modalDedLeaveInput');
@@ -132,18 +142,45 @@ test('quick edits save both groups and refresh totals without resetting payment 
     const save = dialog.elements.get('btnSavePayrollChanges');
     const confirm = dialog.elements.get('btnConfirmDisburse');
     payment.value = '3';
-    leave.value = '3';
-    sell.value = '12';
+    leave.value = '';
     leave.handlers.input();
+    await leave.handlers.change();
+    assert.equal(dialog.requests.length, 1);
+    assert.equal(dialog.elements.get('modalTotalDeductions').textContent, '-$6.25');
     assert.equal(confirm.disabled, true);
-    assert.equal(save.disabled, false);
-    await save.handlers.click();
+
+    leave.value = '3';
+    leave.handlers.input();
+    assert.equal(dialog.requests.length, 1);
+    assert.equal(dialog.elements.get('modalTotalDeductions').textContent, '-$4.25');
+    assert.equal(dialog.elements.get('modalTotalDeductionBadge').textContent, '-$4.25');
+    const autosave = leave.handlers.change();
+    assert.equal(confirm.disabled, true);
+    assert.equal(save.hidden, true);
+    await autosave;
     assert.equal(dialog.requests[1].url, '/hrs/admin/payroll-queue/ticket/42/update');
     assert.deepEqual(JSON.parse(dialog.requests[1].options.body), {
-        amounts: {leave: '3', sell: '12'}, expected_revision: 'before',
+        amounts: {leave: '3'}, expected_revision: 'before',
     });
+    assert.equal(dialog.elements.get('modalNetSalaryDisplay').textContent, '$127.00');
+    assert.equal(confirm.disabled, false);
+
+    sell.value = '12';
+    sell.handlers.input();
+    let prevented = false;
+    sell.handlers.keydown({key: 'Enter', preventDefault() { prevented = true; }});
+    assert.equal(prevented, true);
+    await sell.lastCommit;
+    assert.deepEqual(JSON.parse(dialog.requests[2].options.body), {
+        amounts: {sell: '12'}, expected_revision: 'after-leave',
+    });
+    assert.equal(confirm.disabled, true);
+    assert.equal(save.hidden, false);
+    assert.equal(sell.value, '12');
+    await save.handlers.click();
+    assert.equal(save.hidden, true);
     assert.equal(dialog.elements.get('modalNetSalaryDisplay').textContent, '$129.00');
-    assert.equal(dialog.elements.get('modalTotalDeductions').textContent, '-$3.00');
+    assert.equal(dialog.elements.get('modalTotalDeductions').textContent, '-$4.25');
     assert.equal(dialog.elements.get('modalTotalEarnings').textContent, '+$132.00');
     assert.equal(payment.value, '3');
     assert.equal(confirm.disabled, false);

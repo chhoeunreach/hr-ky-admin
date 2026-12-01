@@ -210,7 +210,7 @@
                             <div class="small" id="modalPayrollStatus" role="status"></div>
                             <div class="d-flex gap-2 ms-auto">
                                 <button type="button" class="btn btn-sm btn-outline-secondary" id="btnRefreshPayroll" title="Reload saved payroll amounts">ផ្ទុកឡើងវិញ (Refresh)</button>
-                                <button type="button" class="btn btn-sm btn-primary" id="btnSavePayrollChanges" hidden disabled>រក្សាទុក (Save changes)</button>
+                                <button type="button" class="btn btn-sm btn-primary" id="btnSavePayrollChanges" hidden disabled>{{ __('index.payroll_queue_retry_save') }}</button>
                             </div>
                         </div>
 
