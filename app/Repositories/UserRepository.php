@@ -22,8 +22,6 @@ class UserRepository
 
     const STATUS_VERIFIED = 'verified';
 
-    const ADMIN = 'admin';
-
     const ONLINE = 1;
 
 
