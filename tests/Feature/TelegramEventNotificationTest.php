@@ -287,10 +287,14 @@ class TelegramEventNotificationTest extends TestCase
         $editResponse = $this->get(route('admin.telegram-groups.edit', $created->id));
         $editResponse->assertOk();
         $editResponse->assertSee('Notification Events Matrix');
-        $editResponse->assertSee('btn-select-all-events');
-        $editResponse->assertSee('btn-deselect-all-events');
-        $editResponse->assertSee(TelegramGroup::EVENT_RESIGNATION_REQUEST);
+        $editResponse->assertSee(route('admin.telegram-rules.index'), false);
         $editResponse->assertSee('value="789"', false);
+
+        $ruleFormResponse = $this->get(route('admin.telegram-rules.create'));
+        $ruleFormResponse->assertOk();
+        $ruleFormResponse->assertSee('btn-select-all-events', false);
+        $ruleFormResponse->assertSee('btn-deselect-all-events', false);
+        $ruleFormResponse->assertSee(TelegramGroup::EVENT_RESIGNATION_REQUEST, false);
     }
 
     public function test_delivery_telegram_events_are_separated_by_delivery_type(): void

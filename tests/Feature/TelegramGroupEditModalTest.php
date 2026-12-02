@@ -136,7 +136,7 @@ class TelegramGroupEditModalTest extends TestCase
             ->assertSee('id="telegramGroupActionModal"', false)
             ->assertSee('data-telegram-group-action-frame', false)
             ->assertSee('telegram-group-action-modal.js', false)
-            ->assertSee('window.refreshTelegramGroupList', false)
+            ->assertSee('window.refreshTelegramGroupBlock', false)
             ->assertSee('telegram-group:refresh', false)
             ->assertSee('data-directory-refresh', false)
             ->assertSee('id="telegramGroupPaginationArea"', false)
@@ -326,7 +326,7 @@ class TelegramGroupEditModalTest extends TestCase
         $response->assertOk()
             ->assertJson([
                 'status' => true,
-                'message' => 'Telegram group deleted successfully.',
+                'message' => __('index.telegram_group_deleted'),
             ]);
 
         $this->assertNull(TelegramGroup::find($group->id));

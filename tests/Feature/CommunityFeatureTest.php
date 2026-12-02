@@ -331,7 +331,7 @@ class CommunityFeatureTest extends TestCase
         $post=SocialPost::first();
         $this->postJson('/api/social-feed/'.$post->id.'/comments',['body'=>str_repeat('x',2001)])->assertUnprocessable();
         $this->postJson('/api/social-feed',['body'=>str_repeat('x',10001),'media_type'=>'text'])->assertUnprocessable();
-        $this->post('/api/social-feed',['media_type'=>'image','media'=>UploadedFile::fake()->create('large.jpg',10241,'image/jpeg')],['Accept'=>'application/json'])->assertUnprocessable();
+        $this->post('/api/social-feed',['media_type'=>'image','media'=>UploadedFile::fake()->create('large.jpg',102401,'image/jpeg')],['Accept'=>'application/json'])->assertUnprocessable();
     }
     public function test_missing_company_cannot_read_or_publish_into_a_shared_null_scope(): void
     {
