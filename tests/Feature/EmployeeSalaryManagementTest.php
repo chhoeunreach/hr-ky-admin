@@ -338,6 +338,9 @@ class EmployeeSalaryManagementTest extends TestCase
                 ->assertSee('employeeSalaryToolkit')->assertSee('salarySearch')->assertSee('salaryRows')
                 ->assertSee(__('index.export_excel'))->assertSee(__('index.column_visibility'))
                 ->assertSee('salary-employee-avatar')->assertSee('ky.employee20')
+                ->assertSee('directory-list-heading')->assertSee('directory-filter-actions')
+                ->assertSee(__('index.department_apply_filters'))->assertSee(__('index.clear_filters'))
+                ->assertSee('data-salary-refresh')->assertSee('id="office_time_id"', false)
                 ->assertSee('Staff 38')->assertDontSee('Staff 39');
         } finally {
             unlink($layoutRoot.'/layouts/master.blade.php');

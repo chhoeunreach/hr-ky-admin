@@ -124,6 +124,15 @@ test('browser Back restores the block and filter controls without adding history
     assert.equal(state.count.value, '10');
     assert.equal(state.history.length, 0);
 });
+test('restoring filters announces the department and office time selections', async () => {
+    const state = setup();
+    state.location.href = 'http://hr.test/admin/employee-salaries?department_id=5&office_time_id%5B%5D=1&office_time_id%5B%5D=3';
+    state.events.window.popstate(); await flush();
+    const event = state.dispatched.find(item => item.type === 'employee-salary:filters-restored');
+    assert.ok(event);
+    assert.equal(event.detail.departmentId, '5');
+    assert.deepEqual(event.detail.officeTimeIds, ['1', '3']);
+});
 test('a failed cycle update restores the saved value and enables the control', async () => {
     const state = setup(async () => response('', false, 'Cycle rejected'));
     const cycle = {value: 'weekly', dataset: {current: 'monthly'}};
