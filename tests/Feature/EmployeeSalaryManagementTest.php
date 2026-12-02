@@ -97,6 +97,7 @@ class EmployeeSalaryManagementTest extends TestCase
         Route::delete('/_test/salary-setup/{employee}', fn ($employee) => app(EmployeeSalaryController::class)->deleteSalary($employee));
         Route::patch('/_test/salary-cycle/{employee}', fn ($employee) => app(EmployeeSalaryController::class)->changeSalaryCycle($employee, 'monthly'));
         Route::get('/_test/salary-directory', [EmployeeSalaryController::class, 'index']);
+        Route::get('/_test/salary-filter-options', [EmployeeSalaryController::class, 'filterOptions']);
         Route::get('/_test/revision-history/{employeeId}', [SalaryHistoryController::class, 'getEmployeeAllSalaryHistory']);
         Route::get('/_test/revision-history/{employeeId}/{history}/edit', fn ($employeeId, $history) => app(SalaryHistoryController::class)->edit($employeeId, SalaryReviseHistory::findOrFail($history)));
         Route::get('/_test/revision-history/{employeeId}/{history}/delete-confirmation', fn ($employeeId, $history) => app(SalaryHistoryController::class)->confirmDelete($employeeId, SalaryReviseHistory::findOrFail($history)));
@@ -293,8 +294,17 @@ class EmployeeSalaryManagementTest extends TestCase
         $this->setupSalaryGroup();
         Schema::create('roles', function (Blueprint $table) {$table->id(); $table->string('name');});
         DB::table('roles')->insert(['id' => 1, 'name' => 'Staff']);
+        Schema::create('branches', function (Blueprint $table) {$table->id(); $table->string('name');});
+        DB::table('branches')->insert([['id' => 1, 'name' => 'Head Office'], ['id' => 2, 'name' => 'Second Office']]);
+        Schema::create('office_times', function (Blueprint $table) {
+            $table->id(); $table->unsignedBigInteger('company_id')->nullable(); $table->integer('branch_id')->nullable();
+            $table->integer('office_time_schedule_id')->nullable(); $table->string('shift')->nullable();
+            $table->time('opening_time')->nullable(); $table->time('closing_time')->nullable();
+            $table->boolean('is_active')->default(true); $table->timestamps();
+        });
         Schema::table('users', function (Blueprint $table) {
             $table->integer('role_id')->default(1); $table->integer('department_id')->default(1);
+            $table->integer('office_time_id')->nullable();
             $table->string('email')->nullable(); $table->string('marital_status')->nullable();
             $table->string('username')->nullable(); $table->string('avatar')->nullable();
             $table->date('joining_date')->nullable();
@@ -372,6 +382,49 @@ class EmployeeSalaryManagementTest extends TestCase
         $this->assertEquals(20, $filtered->first()->employee_id);
         $this->assertCount(1, $repository->getAllVerifiedActiveEmployeeWithSalaryGroup(['branch_id' => 1, 'q' => 'ky.employee20', 'per_page' => 'all']));
         $this->assertCount(30, $repository->getAllVerifiedActiveEmployeeWithSalaryGroup(['branch_id' => 1, 'salary_status' => 'missing', 'per_page' => 'all']));
+    }
+
+    public function test_salary_directory_filters_by_office_time_and_lists_office_time_options(): void
+    {
+        $this->setupSalaryDirectory();
+        $this->mock(\App\Repositories\CompanyRepository::class, fn ($mock) => $mock->shouldReceive('getCompanyDetail')->andReturn(null));
+        DB::table('office_times')->insert([
+            ['id' => 1, 'shift' => 'Morning', 'opening_time' => '09:00:00', 'closing_time' => '17:00:00',
+                'office_time_schedule_id' => 11, 'branch_id' => 1, 'is_active' => 1],
+            ['id' => 2, 'shift' => 'Night', 'opening_time' => '21:00:00', 'closing_time' => '05:00:00',
+                'office_time_schedule_id' => 12, 'branch_id' => 2, 'is_active' => 1],
+            ['id' => 3, 'shift' => 'Evening', 'opening_time' => '13:00:00', 'closing_time' => '21:00:00',
+                'office_time_schedule_id' => 13, 'branch_id' => 1, 'is_active' => 0],
+        ]);
+        DB::table('users')->where('id', 20)->update(['office_time_id' => 1]);
+        DB::table('users')->where('id', 21)->update(['office_time_id' => 2]);
+        DB::table('users')->where('id', 30)->update(['office_time_id' => 3]);
+
+        $this->getJson('/_test/salary-filter-options?branch_id=1')
+            ->assertOk()
+            ->assertJsonCount(1, 'officeTimes')
+            ->assertJsonPath('officeTimes.0.id', 1)
+            ->assertJsonPath('officeTimes.0.name', 'Morning');
+
+        $layoutRoot = sys_get_temp_dir().'/salary-office-time-'.bin2hex(random_bytes(5));
+        mkdir($layoutRoot.'/layouts', 0777, true);
+        file_put_contents($layoutRoot.'/layouts/master.blade.php', "@yield('main-content')");
+        $this->app['view']->getFinder()->prependLocation($layoutRoot);
+        try {
+            $this->get('/_test/salary-directory?per_page=10&office_time_id[]=1')
+                ->assertOk()
+                ->assertSee('ky.employee20')
+                ->assertDontSee('Staff 30')
+                ->assertDontSee('Other employee');
+
+            $this->get('/_test/salary-directory?per_page=10&office_time_id[]=2')
+                ->assertOk()
+                ->assertDontSee('ky.employee20')
+                ->assertDontSee('Staff 30');
+        } finally {
+            unlink($layoutRoot.'/layouts/master.blade.php');
+            rmdir($layoutRoot.'/layouts'); rmdir($layoutRoot);
+        }
     }
 
     public function test_recommended_salary_columns_export_the_breakdown_for_the_selected_payment_cycle(): void

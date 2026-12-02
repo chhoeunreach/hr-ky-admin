@@ -749,6 +749,7 @@ Route::group([
         Route::resource('employee-salaries', EmployeeSalaryController::class,[
             'except' =>['destroy','create','edit','update','store','show']
         ]);
+        Route::get('employee-salaries/filter-options', [EmployeeSalaryController::class, 'filterOptions'])->name('employee-salaries.filter-options');
         Route::get('employee-salaries/import-csv', [EmployeeSalaryController::class, 'salaryImport'])->name('employee-salaries.import-csv.show');
         Route::post('employee-salaries/import-csv', [EmployeeSalaryController::class, 'importSalaries'])->name('employee-salaries.import-csv.store');
         Route::patch('employee-salaries/update-cycle/{employeeId}/{cycle}', [EmployeeSalaryController::class, 'changeSalaryCycle'])->name('employee-salaries.update-salary-cycle');

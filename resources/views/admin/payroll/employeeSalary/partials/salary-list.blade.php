@@ -1,16 +1,15 @@
         <div class="card" id="employeeSalaryResults" aria-busy="false">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h6 class="card-title mb-0">{{ __('index.employee_salaries') }}</h6>
-                <div class="d-flex align-items-center gap-2">
-                    <button type="button" class="btn btn-outline-secondary btn-sm" data-salary-refresh>
-                        <i class="link-icon" data-feather="refresh-cw"></i> {{ __('index.refresh') }}
-                    </button>
-                @can('create_salary')
-                    <a href="{{ route('admin.employee-salaries.import-csv.show') }}" class="btn btn-primary btn-sm">
-                        <i class="link-icon" data-feather="upload"></i> {{ __('index.csv_import') }}
-                    </a>
-                @endcan
+            <div class="directory-list-heading">
+                <div class="directory-title">
+                    <i data-feather="briefcase"></i>
+                    <h6>{{ __('index.employee_salaries') }}</h6>
+                    <span class="directory-count">{{ number_format(method_exists($employeeLists, 'total') ? $employeeLists->total() : $employeeLists->count()) }}</span>
                 </div>
+            @can('create_salary')
+                <a href="{{ route('admin.employee-salaries.import-csv.show') }}" class="directory-add">
+                    <i data-feather="upload"></i> {{ __('index.csv_import') }}
+                </a>
+            @endcan
             </div>
             <div class="card-body">
                 <input type="hidden" name="name_direction" form="employeeSalaryFilters" value="{{ $filterParameters['name_direction'] ?? 'asc' }}">

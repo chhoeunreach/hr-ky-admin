@@ -6,6 +6,7 @@
     $(document).ready(function () {
         $('#branch_id').select2();
         $('#department_id').select2();
+        $('#office_time_id').select2();
         $.ajaxSetup({
             headers: {
                 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
@@ -111,16 +112,47 @@
             }
         };
 
+        const loadOfficeTimes = async (selectedIds = null) => {
+            const isAdmin = {{ auth('admin')->check() ? 'true' : 'false' }};
+            const defaultBranchId = {{ auth()->user()->branch_id ?? 'null' }};
+            const branchId = isAdmin ? $('#branch_id').val() : defaultBranchId;
+            const departmentId = $('#department_id').val() || null;
+            const officeTime = $('#office_time_id');
+            const previous = (selectedIds === null ? (officeTime.val() || []) : selectedIds).map(value => String(value));
 
+            const query = new URLSearchParams();
+            if (branchId) query.set('branch_id', branchId);
+            if (departmentId) query.set('department_id', departmentId);
+
+            try {
+                const response = await $.ajax({
+                    type: 'GET',
+                    url: `{{ url('admin/employee-salaries/filter-options') }}${query.toString() ? `?${query}` : ''}`,
+                });
+                officeTime.empty();
+                (response.officeTimes || []).forEach(item => {
+                    officeTime.append(new Option(item.name, item.id, false, previous.includes(String(item.id))));
+                });
+                officeTime.trigger('change.select2');
+            } catch (error) {
+                officeTime.empty().append('<option disabled>{{ __("index.error_loading_shifts") }}</option>');
+                officeTime.trigger('change.select2');
+            }
+        };
 
         const isAdmin = {{ auth('admin')->check() ? 'true' : 'false' }};
         if (isAdmin) {
-            $('#branch_id').on('change', () => loadDepartments());
-            loadDepartments(@json($filterParameters['department_id'] ?? old('department_id')));
-        } else {
-            loadDepartments(@json($filterParameters['department_id'] ?? old('department_id')));
+            $('#branch_id').on('change', async () => {
+                await loadDepartments();
+                await loadOfficeTimes(null);
+            });
         }
-        document.addEventListener('employee-salary:filters-restored', event => loadDepartments(event.detail.departmentId));
+        $('#department_id').on('change', () => loadOfficeTimes(null));
+        loadDepartments(@json($filterParameters['department_id'] ?? old('department_id')));
+        document.addEventListener('employee-salary:filters-restored', async event => {
+            await loadDepartments(event.detail.departmentId);
+            await loadOfficeTimes(event.detail.officeTimeIds ?? []);
+        });
     });
 
 </script>

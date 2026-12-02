@@ -38,6 +38,9 @@
     <div class="salary-table-search">
         <label for="salarySearch" class="visually-hidden">{{ __('index.search') }}</label>
         <input type="search" class="form-control form-control-sm" id="salarySearch" name="q" form="employeeSalaryFilters" value="{{ $filterParameters['q'] }}" maxlength="200" placeholder="{{ __('index.search') }}…">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-salary-refresh title="{{ __('index.refresh') }}" aria-label="{{ __('index.refresh') }}">
+            <i data-feather="refresh-cw"></i>
+        </button>
     </div>
 </div>
 <p class="salary-toolkit-status small text-muted" role="status" aria-live="polite" data-salary-status></p>

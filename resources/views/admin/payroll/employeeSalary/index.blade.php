@@ -6,6 +6,7 @@
 
 @section('styles')
     <link rel="stylesheet" href="{{ asset('assets/css/employee-salary-table.css') }}?v={{ filemtime(public_path('assets/css/employee-salary-table.css')) }}">
+    <link rel="stylesheet" href="{{ asset('assets/css/directory-table-tools.css') }}?v={{ filemtime(public_path('assets/css/directory-table-tools.css')) }}">
 @endsection
 
 @section('main-content')
@@ -54,6 +55,20 @@
                         </select>
                     </div>
                     <div class="col-lg-2 col-md-6">
+                        <label for="office_time_id" class="form-label">{{ __('index.office_time') }}</label>
+                        <select class="form-select" id="office_time_id" name="office_time_id[]" multiple data-placeholder="{{ __('index.select_office_time') }}">
+                            @foreach($officeTimeOptions as $officeTime)
+                                @php
+                                    $officeTimeLabel = $officeTime->shift ?: trim(($officeTime->opening_time ?: '') . ' - ' . ($officeTime->closing_time ?: ''));
+                                @endphp
+                                <option value="{{ $officeTime->id }}"
+                                    @selected(in_array($officeTime->id, (array) ($filterParameters['office_time_id'] ?? []), true))>
+                                    {{ $officeTimeLabel ?: __('index.office_time') . ' #' . $officeTime->id }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-lg-2 col-md-6">
                         <label for="employee_name" class="form-label">{{ __('index.employee_name') }}</label>
                         <input type="text" maxlength="200" id="employee_name" placeholder="{{ __('index.employee_name') }}" name="employee_name" value="{{$filterParameters['employee_name']}}" class="form-control">
                     </div>
@@ -76,12 +91,11 @@
                             @endforeach
                         </select>
                     </div>
-                    <div class="col-lg-2 col-md-6">
-                        <div class="d-flex">
-                            <button type="submit" class="btn btn-primary me-2">{{ __('index.filter') }}</button>
-                            <a class="btn btn-outline-secondary" href="{{ route('admin.employee-salaries.index', request()->only('employee_id')) }}" data-salary-reset>{{ __('index.reset') }}</a>
-                        </div>
-                    </div>
+                </div>
+
+                <div class="directory-filter-actions">
+                    <a class="btn btn-outline-secondary" href="{{ route('admin.employee-salaries.index', request()->only('employee_id')) }}" data-salary-reset>{{ __('index.clear_filters') }}</a>
+                    <button type="submit" class="btn btn-primary">{{ __('index.department_apply_filters') }}</button>
                 </div>
             </form>
         </div>

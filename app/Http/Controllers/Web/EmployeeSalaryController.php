@@ -15,6 +15,7 @@ use App\Imports\EmployeeSalaryImport;
 use App\Models\Company;
 use App\Models\EmployeeAccount;
 use App\Models\EmployeePayslipDetail;
+use App\Models\OfficeTime;
 use App\Models\UnderTimeSetting;
 use App\Models\User;
 use App\Repositories\BranchRepository;
@@ -91,6 +92,7 @@ class EmployeeSalaryController extends Controller
         $request->validate([
             'employee_id' => ['nullable', 'integer', 'min:1'],
             'branch_id' => ['nullable', 'integer', 'min:1'], 'department_id' => ['nullable', 'integer', 'min:1'],
+            'office_time_id' => ['nullable', 'array'], 'office_time_id.*' => ['integer', 'min:1'],
             'employee_name' => ['nullable', 'string', 'max:200'], 'q' => ['nullable', 'string', 'max:200'],
             'payment_type' => ['nullable', 'in:monthly,weekly'], 'salary_status' => ['nullable', 'in:configured,missing'],
             'per_page' => ['nullable', 'in:10,25,50,100,all'], 'export' => ['nullable', 'in:csv,excel,print,pdf,json'],
@@ -100,11 +102,19 @@ class EmployeeSalaryController extends Controller
         ]);
         try{
 
+            $officeTimeIds = collect($request->input('office_time_id'))
+                ->filter(fn ($id) => is_numeric($id) && (int) $id > 0)
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
             $filterParameters = [
                 'employee_name' => $request->employee_name ?? null,
                 'employee_id' => $request->filled('employee_id') ? $request->integer('employee_id') : null,
                 'department_id' => $request->department_id ?? null,
                 'branch_id' => $request->branch_id ?? null,
+                'office_time_id' => $officeTimeIds,
+                'office_time_ids' => $officeTimeIds ? $this->resolveOfficeTimeIds($officeTimeIds) : null,
                 'q' => trim((string) $request->input('q', '')),
                 'payment_type' => $request->input('payment_type'), 'salary_status' => $request->input('salary_status'),
                 'per_page' => $request->input('per_page') ?: '25', 'exporting' => $request->filled('export'),
@@ -134,7 +144,11 @@ class EmployeeSalaryController extends Controller
             $with = ['branches:id,name'];
             $select = ['id', 'name'];
             $companyDetail = $this->companyRepository->getCompanyDetail($select, $with);
-            return view($this->view.'index',compact('employeeLists','employeeSalaries','filterParameters','companyDetail', 'salaryColumns', 'defaultSalaryColumns'));
+            $officeTimeOptions = $this->userRepository->salaryOfficeTimeOptions(
+                $filterParameters['branch_id'] ?: null,
+                $filterParameters['department_id'] ?: null,
+            );
+            return view($this->view.'index',compact('employeeLists','employeeSalaries','filterParameters','companyDetail', 'salaryColumns', 'defaultSalaryColumns', 'officeTimeOptions'));
         }catch(Exception $exception){
             if ($request->header('X-Salary-Fragment') === '1') {
                 return response()->json(['message' => __('index.salary_refresh_error')], 500);
@@ -157,6 +171,56 @@ class EmployeeSalaryController extends Controller
     private function defaultSalaryColumns(): array
     {
         return ['employee', 'working_life', 'salary', 'basic_salary', 'allowance', 'payment_type', 'status'];
+    }
+
+    public function filterOptions(Request $request)
+    {
+        $this->authorize('view_salary_list');
+        $request->validate([
+            'branch_id' => ['nullable', 'integer', 'min:1'],
+            'department_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $officeTimes = $this->userRepository->salaryOfficeTimeOptions(
+            $request->filled('branch_id') ? $request->integer('branch_id') : null,
+            $request->filled('department_id') ? $request->integer('department_id') : null,
+        );
+
+        return response()->json([
+            'officeTimes' => $officeTimes->map(fn ($officeTime) => [
+                'id' => $officeTime->id,
+                'name' => $this->officeTimeLabel($officeTime),
+            ])->values(),
+        ]);
+    }
+
+    private function officeTimeLabel(OfficeTime $officeTime): string
+    {
+        $label = $officeTime->shift ?: trim(($officeTime->opening_time ?: '') . ' - ' . ($officeTime->closing_time ?: ''));
+
+        return $label ?: __('index.office_time') . ' #' . $officeTime->id;
+    }
+
+    private function resolveOfficeTimeIds(array $selectedIds): array
+    {
+        if (!$selectedIds) return [];
+
+        $companyId = auth()->user()?->company_id;
+        $selected = OfficeTime::whereIn('id', $selectedIds)
+            ->when($companyId, fn ($query) => $query->where('company_id', $companyId))
+            ->get(['id', 'office_time_schedule_id']);
+
+        if ($selected->isEmpty()) return [];
+
+        $scheduleIds = $selected->pluck('office_time_schedule_id')->filter()->unique()->values();
+        if ($scheduleIds->isEmpty()) return $selected->pluck('id')->all();
+
+        return OfficeTime::whereIn('office_time_schedule_id', $scheduleIds)
+            ->when($companyId, fn ($query) => $query->where('company_id', $companyId))
+            ->pluck('id')
+            ->unique()
+            ->values()
+            ->all();
     }
 
     private function exportSalaryTable(Request $request, $employees, $salaries)

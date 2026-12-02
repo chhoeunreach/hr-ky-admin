@@ -7,6 +7,7 @@ use App\Helpers\PMHelper;
 use App\Models\Award;
 use App\Models\EmployeeLocation;
 use App\Models\Event;
+use App\Models\OfficeTime;
 use App\Models\Training;
 use App\Models\User;
 use App\Traits\ImageService;
@@ -21,6 +22,8 @@ class UserRepository
     const IS_ACTIVE = 1;
 
     const STATUS_VERIFIED = 'verified';
+
+    const ADMIN = 'admin';
 
     const ONLINE = 1;
 
@@ -548,6 +551,9 @@ class UserRepository
            ->when(isset($filterParameters['branch_id']), function($query) use ($filterParameters){
                 $query->where('users.branch_id',$filterParameters['branch_id']);
             })
+            ->when(($filterParameters['office_time_ids'] ?? null) !== null, function($query) use ($filterParameters){
+                $query->whereIn('users.office_time_id', (array) $filterParameters['office_time_ids']);
+            })
           ->orderBy('users.name', ($filterParameters['name_direction'] ?? 'asc') === 'desc' ? 'desc' : 'asc')->orderBy('users.id');
 
        if (($filterParameters['per_page'] ?? 'all') === 'all' || !empty($filterParameters['exporting'])) return $query->get();
@@ -561,6 +567,31 @@ class UserRepository
             ->where('users.is_active', self::IS_ACTIVE)
             ->where('users.status', self::STATUS_VERIFIED)
             ->where('roles.name', '!=', self::ADMIN);
+    }
+
+    public function salaryOfficeTimeOptions($branchId = null, $departmentId = null)
+    {
+        $officeTimeIds = $this->salaryDirectoryEmployees()
+            ->when($branchId, fn ($query) => $query->where('users.branch_id', $branchId))
+            ->when($departmentId, fn ($query) => $query->where('users.department_id', $departmentId))
+            ->whereNotNull('users.office_time_id')
+            ->pluck('users.office_time_id')
+            ->unique()
+            ->values();
+
+        if ($officeTimeIds->isEmpty()) return collect();
+
+        return OfficeTime::query()
+            ->whereIn('id', $officeTimeIds)
+            ->where('is_active', 1)
+            ->when($branchId, fn ($query) => $query->where(function ($query) use ($branchId) {
+                $query->where('branch_id', $branchId)->orWhereNull('branch_id');
+            }))
+            ->orderBy('shift')
+            ->orderBy('opening_time')
+            ->get(['id', 'shift', 'opening_time', 'closing_time', 'office_time_schedule_id'])
+            ->unique('office_time_schedule_id')
+            ->values();
     }
 
     public function countActiveEmployeesExcludedFromSalaryDirectory(): int

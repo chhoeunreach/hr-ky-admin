@@ -22,7 +22,10 @@
             window.jQuery('#branch_id, #department_id').trigger('change.select2');
         }
         document.dispatchEvent(new CustomEvent('employee-salary:filters-restored', {
-            detail: {departmentId: url.searchParams.get('department_id')},
+            detail: {
+                departmentId: url.searchParams.get('department_id'),
+                officeTimeIds: url.searchParams.getAll('office_time_id[]'),
+            },
         }));
     };
     const responseError = async response => {
