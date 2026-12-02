@@ -50,6 +50,7 @@ class AttendanceTimeVerificationTest extends TestCase
         $this->employee = $this->createEmployee();
         $this->setting('attendance_limit', 1);
         $this->setting('attendance_method', 1, ['default', 'qr', 'nfc']);
+        DB::table('companies')->insert(['id' => 1, 'email' => 'company@example.test', 'weekend' => '["5"]']);
     }
 
     protected function tearDown(): void
@@ -514,6 +515,26 @@ class AttendanceTimeVerificationTest extends TestCase
         $fieldFarGps->assertJsonPath('error_code', 'OUT_OF_GEOFENCE');
     }
 
+    public function test_legacy_check_in_endpoint_keeps_its_contract(): void
+    {
+        \Illuminate\Support\Facades\Gate::define('check_in', fn () => true);
+        $this->actingAs($this->employee, 'api');
+        $this->freeze('2026-11-20 09:15:04');
+
+        $response = $this->postJson('/api/employees/check-in', [
+            'check_in_latitude' => 11.55,
+            'check_in_longitude' => 104.92,
+            'recorded_at' => '2020-01-01T22:00:00-05:00',
+        ]);
+
+        $response->assertOk()->assertJsonStructure(['status', 'message', 'status_code', 'data']);
+        $this->assertDatabaseHas('attendances', [
+            'user_id' => $this->employee->id,
+            'attendance_date' => '2026-11-20',
+            'check_in_at' => '09:15:04',
+        ]);
+    }
+
     private function freeze(string $localTime): void
     {
         Carbon::setTestNow(Carbon::parse($localTime, 'Asia/Phnom_Penh'));
@@ -674,6 +695,26 @@ class AttendanceTimeVerificationTest extends TestCase
             $table->text('details')->nullable();
             $table->dateTime('occurred_at')->nullable();
             $table->dateTime('archived_at')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('companies', function (Blueprint $table) {
+            $table->id();
+            $table->string('email')->nullable();
+            $table->text('weekend')->nullable();
+        });
+        Schema::create('holidays', function (Blueprint $table) {
+            $table->id();
+            $table->date('event_date');
+            $table->boolean('is_active')->default(true);
+        });
+        Schema::create('leave_requests_master', function (Blueprint $table) {
+            $table->id();
+            $table->date('leave_from');
+            $table->date('leave_to');
+            $table->string('status');
+            $table->foreignId('company_id')->nullable();
+            $table->foreignId('requested_by')->nullable();
+            $table->foreignId('branch_id')->nullable();
             $table->timestamps();
         });
     }

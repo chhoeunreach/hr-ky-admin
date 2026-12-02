@@ -9,20 +9,14 @@
     const modalInstance = () => window.bootstrap.Modal.getOrCreateInstance(modal);
 
     const refreshBlock = () => {
-        // 1. Direct in-place block refresh function
-        if (typeof window.refreshTelegramGroupList === 'function') {
-            window.refreshTelegramGroupList();
-            return true;
-        }
-
-        // 2. Toolbar refresh button
+        // Toolbar refresh button
         const refreshBtn = document.querySelector('[data-directory-refresh]');
         if (refreshBtn) {
             refreshBtn.click();
             return true;
         }
 
-        // 3. Custom event
+        // Custom event
         document.dispatchEvent(new CustomEvent('telegram-group:refresh'));
         return false;
     };
