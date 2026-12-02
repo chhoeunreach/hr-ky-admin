@@ -6,6 +6,7 @@ use App\Helpers\AppHelper;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Delivery;
+use App\Models\DeliveryLocationPoint;
 use App\Services\Telegram\TelegramNotificationHub;
 use Carbon\Carbon;
 use Exception;
@@ -367,6 +368,15 @@ class DeliveryApiController extends Controller
                 'heading' => $heading,
                 'speed' => $speed,
                 'last_ping_at' => $now,
+            ]);
+
+            DeliveryLocationPoint::create([
+                'delivery_id' => $delivery->id,
+                'latitude' => $lat,
+                'longitude' => $lng,
+                'heading' => $heading,
+                'speed' => $speed,
+                'recorded_at' => $now,
             ]);
 
             return response()->json([

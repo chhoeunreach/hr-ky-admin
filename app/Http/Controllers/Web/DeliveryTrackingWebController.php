@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\Delivery;
+use App\Models\DeliveryLocationPoint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 
@@ -36,6 +37,19 @@ class DeliveryTrackingWebController extends Controller
             $delivery->speed = $cached['speed'] ?? $delivery->speed;
         }
 
-        return view('public.delivery-tracking', compact('delivery'));
+        $locationHistory = DeliveryLocationPoint::where('delivery_id', $delivery->id)
+            ->orderByDesc('recorded_at')
+            ->limit(5000)
+            ->get(['latitude', 'longitude', 'recorded_at'])
+            ->reverse()
+            ->values()
+            ->map(fn ($point) => [
+                'latitude' => $point->latitude,
+                'longitude' => $point->longitude,
+                'recorded_at' => $point->recorded_at?->toIso8601String(),
+            ])
+            ->values();
+
+        return view('public.delivery-tracking', compact('delivery', 'locationHistory'));
     }
 }

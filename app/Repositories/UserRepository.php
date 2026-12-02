@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class UserRepository
 {
@@ -581,7 +582,11 @@ class UserRepository
 
         if ($officeTimeIds->isEmpty()) return collect();
 
-        return OfficeTime::query()
+        $hasSharedSchedules = Schema::hasColumn('office_times', 'office_time_schedule_id');
+        $columns = ['id', 'shift', 'opening_time', 'closing_time'];
+        if ($hasSharedSchedules) $columns[] = 'office_time_schedule_id';
+
+        $officeTimes = OfficeTime::query()
             ->whereIn('id', $officeTimeIds)
             ->where('is_active', 1)
             ->when($branchId, fn ($query) => $query->where(function ($query) use ($branchId) {
@@ -589,9 +594,11 @@ class UserRepository
             }))
             ->orderBy('shift')
             ->orderBy('opening_time')
-            ->get(['id', 'shift', 'opening_time', 'closing_time', 'office_time_schedule_id'])
-            ->unique('office_time_schedule_id')
-            ->values();
+            ->get($columns);
+
+        return $hasSharedSchedules
+            ? $officeTimes->unique('office_time_schedule_id')->values()
+            : $officeTimes;
     }
 
     public function countActiveEmployeesExcludedFromSalaryDirectory(): int

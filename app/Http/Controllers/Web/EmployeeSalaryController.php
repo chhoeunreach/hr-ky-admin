@@ -49,6 +49,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
@@ -206,6 +207,14 @@ class EmployeeSalaryController extends Controller
         if (!$selectedIds) return [];
 
         $companyId = auth()->user()?->company_id;
+        if (!Schema::hasColumn('office_times', 'office_time_schedule_id')) {
+            return OfficeTime::whereIn('id', $selectedIds)
+                ->when($companyId, fn ($query) => $query->where('company_id', $companyId))
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+        }
+
         $selected = OfficeTime::whereIn('id', $selectedIds)
             ->when($companyId, fn ($query) => $query->where('company_id', $companyId))
             ->get(['id', 'office_time_schedule_id']);

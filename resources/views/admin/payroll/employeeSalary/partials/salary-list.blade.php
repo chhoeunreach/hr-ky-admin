@@ -167,6 +167,7 @@
                                     </ul>
                                 </div>
                             </td>
+                            </tr>
                             @empty
                                 <tr>
                                     <td colspan="{{ count($defaultSalaryColumns) + 1 }}" data-salary-empty>

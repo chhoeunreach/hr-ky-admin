@@ -227,6 +227,60 @@
             font-weight: 700;
         }
 
+        .route-metrics {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 8px;
+            margin: 8px 0 12px;
+        }
+        .route-metric {
+            min-width: 0;
+            padding: 10px 7px;
+            border-radius: 14px;
+            text-align: center;
+            background: #eff6ff;
+        }
+        .route-metric:nth-child(2) { background: #ecfdf5; }
+        .route-metric:nth-child(3) { background: #fff1f2; }
+        .route-metric-label {
+            display: block;
+            color: #64748b;
+            font-size: 10px;
+            line-height: 1.35;
+        }
+        .route-metric-value {
+            display: block;
+            margin-top: 3px;
+            color: #0f172a;
+            font: 800 18px 'Plus Jakarta Sans', sans-serif;
+            white-space: nowrap;
+        }
+        .route-metric-note {
+            margin: -4px 0 10px;
+            color: #64748b;
+            font-size: 10px;
+            text-align: center;
+        }
+        .map-legend {
+            position: absolute;
+            left: max(12px, env(safe-area-inset-left));
+            bottom: calc(var(--card-height, 270px) + max(24px, env(safe-area-inset-bottom)) + 12px);
+            z-index: 999;
+            display: flex;
+            gap: 8px;
+            padding: 8px 10px;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            background: rgba(255,255,255,.96);
+            box-shadow: 0 4px 12px rgba(15,23,42,.12);
+            font-size: 10px;
+        }
+        .legend-item { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+        .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+        .legend-start { background: #16a34a; }
+        .legend-driver { background: #2563eb; }
+        .legend-destination { background: #ef4444; }
+
         /* Driver card row */
         .driver-row {
             display: flex;
@@ -458,6 +512,9 @@
             .stepper-container { padding: 0 2px; margin-bottom: 12px; }
             .step-label { font-size: 9px; }
             .driver-row { gap: 8px; margin-bottom: 10px; }
+            .route-metric { padding: 8px 4px; }
+            .route-metric-value { font-size: 15px; }
+            .map-legend { gap: 5px; padding: 7px; font-size: 9px; }
             .driver-info { min-width: 0; gap: 8px; }
             .driver-name, .driver-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
             .action-call-btn { flex: 0 0 auto; padding: 8px 10px; font-size: 12px; }
@@ -492,11 +549,16 @@
     <button class="recenter-btn" onclick="fitDeliveryBounds()" title="បង្ហាញទាំងស្រុង">
         🎯
     </button>
+    <div class="map-legend" aria-label="សញ្ញាផែនទី">
+        <span class="legend-item"><i class="legend-dot legend-start"></i>A ចេញ</span>
+        <span class="legend-item"><i class="legend-dot legend-driver"></i>B អ្នកដឹក</span>
+        <span class="legend-item"><i class="legend-dot legend-destination"></i>C គោលដៅ</span>
+    </div>
 
     <!-- Bottom Tracking Info Card -->
     <div class="bottom-card">
-        <!-- 4-Step Progress Indicator -->
-        <div class="stepper-container">
+        <!-- Compact status; map and distance metrics show route progress. -->
+        <div class="stepper-container" style="display:none">
             <div class="stepper-line-bg"></div>
             <div class="stepper-line-fill" id="stepperLineFill" style="width: 33%;"></div>
             
@@ -545,6 +607,22 @@
                 </a>
             @endif
         </div>
+
+        <div class="route-metrics" aria-label="ចម្ងាយការដឹកជញ្ជូន">
+            <div class="route-metric">
+                <span class="route-metric-label">បានធ្វើដំណើរ</span>
+                <strong class="route-metric-value" id="travelledDistance">— km</strong>
+            </div>
+            <div class="route-metric">
+                <span class="route-metric-label">ទៅគោលដៅ</span>
+                <strong class="route-metric-value" id="remainingDistance">— km</strong>
+            </div>
+            <div class="route-metric">
+                <span class="route-metric-label">ពេលប៉ាន់ស្មាន</span>
+                <strong class="route-metric-value" id="estimatedArrival">—</strong>
+            </div>
+        </div>
+        <div class="route-metric-note">ចម្ងាយទៅគោលដៅគិតតាមបន្ទាត់ត្រង់ · ពេលវេលាជាការប៉ាន់ស្មាន</div>
 
         @if($delivery->product_photo_urls && count($delivery->product_photo_urls) > 0)
         <!-- Product / Parcel Photos Thumbnails -->
@@ -634,21 +712,21 @@
         // Custom HTML Marker Icons
         const driverIcon = L.divIcon({
             className: 'driver-marker-wrapper',
-            html: '<div class="driver-marker-icon" id="driverPinIcon">🛵</div>',
+            html: '<div class="driver-marker-icon" id="driverPinIcon">🛵<small style="position:absolute;right:-7px;bottom:-7px;background:#2563eb;color:#fff;border:2px solid #fff;border-radius:50%;width:18px;height:18px;font:700 10px sans-serif;display:grid;place-items:center">B</small></div>',
             iconSize: [44, 44],
             iconAnchor: [22, 22]
         });
 
         const destIcon = L.divIcon({
             className: 'dest-marker-wrapper',
-            html: '<div class="dest-marker-icon">📍</div>',
+            html: '<div class="dest-marker-icon">C</div>',
             iconSize: [38, 38],
             iconAnchor: [19, 19]
         });
 
         const originIcon = L.divIcon({
             className: 'origin-marker-wrapper',
-            html: '<div class="origin-marker-icon">🏪</div>',
+            html: '<div class="origin-marker-icon">A</div>',
             iconSize: [36, 36],
             iconAnchor: [18, 18]
         });
@@ -657,7 +735,13 @@
         let driverMarker = L.marker([driverLat, driverLng], { icon: driverIcon }).addTo(map);
         let destMarker = null;
         let originMarker = null;
-        let routeLine = null;
+        const locationHistory = @json($locationHistory);
+        const routePoints = locationHistory
+            .map(point => [Number(point.latitude), Number(point.longitude)])
+            .filter(point => Number.isFinite(point[0]) && Number.isFinite(point[1]));
+        let lastHistoryTimestamp = locationHistory.length
+            ? locationHistory[locationHistory.length - 1].recorded_at
+            : null;
 
         if (destLat && destLng) {
             destMarker = L.marker([destLat, destLng], { icon: destIcon }).addTo(map);
@@ -667,24 +751,55 @@
             originMarker = L.marker([originLat, originLng], { icon: originIcon }).addTo(map);
         }
 
-        // Draw path line between driver and destination
+        // A→B is the recorded GPS breadcrumb. B→C is a dashed direction line;
+        // distance-to-destination is labelled straight-line until a routing
+        // provider is configured for road distance and traffic-aware ETA.
+        const travelledLine = L.polyline([], {
+            color: '#2563eb', weight: 5, opacity: 0.9,
+            lineCap: 'round', lineJoin: 'round'
+        }).addTo(map);
+        const remainingLine = L.polyline([], {
+            color: '#2563eb', weight: 4, opacity: 0.8, dashArray: '8, 8'
+        }).addTo(map);
+
+        function distanceMeters(a, b) {
+            const toRad = value => value * Math.PI / 180;
+            const dLat = toRad(b[0] - a[0]);
+            const dLng = toRad(b[1] - a[1]);
+            const lat1 = toRad(a[0]);
+            const lat2 = toRad(b[0]);
+            const h = Math.sin(dLat / 2) ** 2 +
+                Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+            return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+        }
+
         function updateRouteLine() {
-            if (destLat && destLng) {
-                const points = [
-                    [driverLat, driverLng],
-                    [destLat, destLng]
-                ];
-                if (routeLine) {
-                    routeLine.setLatLngs(points);
-                } else {
-                    routeLine = L.polyline(points, {
-                        color: '#059669',
-                        weight: 4,
-                        opacity: 0.8,
-                        dashArray: '8, 8',
-                    }).addTo(map);
-                }
+            const current = [driverLat, driverLng];
+            const driven = [];
+            if (originLat !== null && originLng !== null) driven.push([originLat, originLng]);
+            driven.push(...routePoints);
+            if (!driven.length || distanceMeters(driven[driven.length - 1], current) > 5) {
+                driven.push(current);
             }
+            travelledLine.setLatLngs(driven);
+            let remaining = null;
+            if (destLat !== null && destLng !== null) {
+                remainingLine.setLatLngs([current, [destLat, destLng]]);
+                remaining = distanceMeters(current, [destLat, destLng]);
+                document.getElementById('remainingDistance').innerText =
+                    remaining >= 1000 ? '~' + (remaining / 1000).toFixed(1) + ' km' : '~' + Math.round(remaining) + ' m';
+            } else {
+                remainingLine.setLatLngs([]);
+                document.getElementById('remainingDistance').innerText = '—';
+            }
+            let travelled = 0;
+            for (let i = 1; i < driven.length; i++) travelled += distanceMeters(driven[i - 1], driven[i]);
+            document.getElementById('travelledDistance').innerText = (travelled / 1000).toFixed(1) + ' km';
+            const speedMps = Number(window.currentDeliverySpeed || 0);
+            const eta = speedMps > 1 && remaining !== null
+                ? Math.ceil(remaining / Math.max(speedMps * 0.7, 1) / 60)
+                : 0;
+            document.getElementById('estimatedArrival').innerText = eta > 0 ? '~' + eta + ' នាទី' : 'កំពុងគណនា';
         }
         updateRouteLine();
 
@@ -757,6 +872,17 @@
                         driverLat = parseFloat(d.current_latitude);
                         driverLng = parseFloat(d.current_longitude);
                         driverMarker.setLatLng([driverLat, driverLng]);
+                        if (d.last_ping_at && d.last_ping_at !== lastHistoryTimestamp) {
+                            const nextPoint = [driverLat, driverLng];
+                            const lastPoint = routePoints.length
+                                ? routePoints[routePoints.length - 1]
+                                : (originLat !== null && originLng !== null ? [originLat, originLng] : null);
+                            if (!lastPoint || distanceMeters(lastPoint, nextPoint) >= 5) {
+                                routePoints.push(nextPoint);
+                                lastHistoryTimestamp = d.last_ping_at;
+                            }
+                        }
+                        window.currentDeliverySpeed = d.speed;
                         updateRouteLine();
                     }
 

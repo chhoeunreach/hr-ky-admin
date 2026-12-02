@@ -430,6 +430,36 @@ class EmployeeSalaryManagementTest extends TestCase
         }
     }
 
+    public function test_salary_directory_works_before_shared_office_time_schedule_migration(): void
+    {
+        $this->setupSalaryDirectory();
+        $this->mock(\App\Repositories\CompanyRepository::class, fn ($mock) => $mock->shouldReceive('getCompanyDetail')->andReturn(null));
+        Schema::table('office_times', fn (Blueprint $table) => $table->dropColumn('office_time_schedule_id'));
+        DB::table('office_times')->insert([
+            'id' => 1, 'branch_id' => 1, 'shift' => 'Morning', 'opening_time' => '09:00:00',
+            'closing_time' => '17:00:00', 'is_active' => 1,
+        ]);
+        DB::table('users')->where('id', 20)->update(['office_time_id' => 1]);
+
+        $this->getJson('/_test/salary-filter-options?branch_id=1')
+            ->assertOk()
+            ->assertJsonPath('officeTimes.0.id', 1)
+            ->assertJsonPath('officeTimes.0.name', 'Morning');
+
+        $layoutRoot = sys_get_temp_dir().'/salary-legacy-office-time-'.bin2hex(random_bytes(5));
+        mkdir($layoutRoot.'/layouts', 0777, true);
+        file_put_contents($layoutRoot.'/layouts/master.blade.php', "@yield('main-content')");
+        $this->app['view']->getFinder()->prependLocation($layoutRoot);
+        try {
+            $this->get('/_test/salary-directory?per_page=10&office_time_id[]=1')
+                ->assertOk()
+                ->assertSee('ky.employee20');
+        } finally {
+            unlink($layoutRoot.'/layouts/master.blade.php');
+            rmdir($layoutRoot.'/layouts'); rmdir($layoutRoot);
+        }
+    }
+
     public function test_recommended_salary_columns_export_the_breakdown_for_the_selected_payment_cycle(): void
     {
         $this->setupSalaryDirectory();
