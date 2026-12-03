@@ -14,8 +14,9 @@ return new class extends Migration
                 $table->foreign('department_id', 'notices_department_id_fk')->references('id')->on('departments')->nullOnDelete();
             }
             if (!Schema::hasColumn('notices', 'office_time_id')) {
+                // office_times is a view backed by office_time_assignments in
+                // current installations, so MySQL cannot reference it as an FK.
                 $table->unsignedBigInteger('office_time_id')->nullable();
-                $table->foreign('office_time_id', 'notices_office_time_id_fk')->references('id')->on('office_times')->nullOnDelete();
             }
         });
     }
@@ -28,7 +29,6 @@ return new class extends Migration
                 $table->dropColumn('department_id');
             }
             if (Schema::hasColumn('notices', 'office_time_id')) {
-                $table->dropForeign('notices_office_time_id_fk');
                 $table->dropColumn('office_time_id');
             }
         });
