@@ -23,6 +23,8 @@ class Notice extends Model
         'notice_publish_date',
         'company_id',
         'branch_id',
+        'department_id',
+        'office_time_id',
         'is_active',
         'created_by',
         'updated_by',
@@ -95,6 +97,16 @@ class Notice extends Model
     public function branch(): BelongsTo
     {
         return $this->belongsTo(Branch::class, 'branch_id', 'id');
+    }
+
+    public function department(): BelongsTo
+    {
+        return $this->belongsTo(Department::class, 'department_id');
+    }
+
+    public function officeTime(): BelongsTo
+    {
+        return $this->belongsTo(OfficeTime::class, 'office_time_id');
     }
 
 }

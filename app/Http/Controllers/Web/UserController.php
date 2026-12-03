@@ -1274,12 +1274,15 @@ class UserController extends Controller
      * @param $branchId
      * @return JsonResponse
      */
-    public function getBranchEmployeeData($branchId)
+    public function getBranchEmployeeData(Request $request, $branchId)
     {
         $this->authorizeEmployeeLookup(['list_notice', 'create_notice', 'edit_notice']);
         try {
 
-            $users = $this->userRepo->getAllBranchUsers($branchId, ['id','name']);
+            $users = $this->userRepo->getAllBranchUsers($branchId, ['id','name','department_id','office_time_id'])
+                ->when($request->filled('department_id'), fn ($users) => $users->where('department_id', (int) $request->input('department_id')))
+                ->when($request->filled('office_time_id'), fn ($users) => $users->where('office_time_id', (int) $request->input('office_time_id')))
+                ->values();
 
             return response()->json([
                 'users' => $users,

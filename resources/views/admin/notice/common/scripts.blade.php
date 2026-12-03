@@ -102,6 +102,7 @@
         });
 
         $('#branch_id').select2({placeholder: @json(__('notice.branch_placeholder')), closeOnSelect: !$('#notification').length, width: '100%'});
+        $('#department_id, #office_time_id').select2({width: '100%', allowClear: true});
 
 
         const updateRecipientSummary = () => {
@@ -253,6 +254,7 @@
                 const responses = await Promise.all(branchIds.map(id => $.ajax({
                     type: 'GET',
                     url: `{{ url('admin/get-branch-employee-data') }}/${encodeURIComponent(id)}`,
+                    data: { department_id: $('#department_id').val() || '', office_time_id: $('#office_time_id').val() || '' },
                 })));
                 if (version !== employeeLoadVersion) return;
                 const users = new Map();
@@ -268,6 +270,12 @@
                 $('#notice').append('<option disabled>{{ __("index.error_loading_employees") }}</option>');
             }
         };
+
+        $('#department_id, #office_time_id').on('change', async function () {
+            receiverUserIds = ($('#notice').val() || []).map(String);
+            const selectedBranches = $('#branch_id').length ? $('#branch_id').val() : defaultBranchId;
+            await loadEmployees(selectedBranches);
+        });
 
         const initializeDropdowns = async () => {
             let selectedBranchId;

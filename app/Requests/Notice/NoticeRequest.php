@@ -50,6 +50,8 @@ class NoticeRequest extends FormRequest
             'branch_ids.*' => ['required', 'integer', 'distinct', Rule::exists('branches', 'id')->where('company_id', \App\Helpers\AppHelper::getAuthUserCompanyId())],
             'title' => 'required|string',
             'description' => 'required|string|min:10',
+            'department_id' => ['nullable', 'integer', Rule::exists('departments', 'id')->where('company_id', \App\Helpers\AppHelper::getAuthUserCompanyId())],
+            'office_time_id' => ['nullable', 'integer', Rule::exists('office_times', 'id')->where('company_id', \App\Helpers\AppHelper::getAuthUserCompanyId())],
             'receiver' => 'required|array|min:1',
             'receiver.*.notice_receiver_id' => 'required|exists:users,id',
             'notice_publish_date' => 'nullable|date|after_or_equal:today',

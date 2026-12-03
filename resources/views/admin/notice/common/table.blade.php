@@ -3,6 +3,8 @@
         <th class="notice-number">#</th>
         @include('admin.notice.common.sort-heading', ['noticeSort' => 'title', 'noticeLabel' => __('index.title')])
         <th>{{ __('index.branch') }}</th>
+        <th>Department</th>
+        <th>Office time</th>
         @include('admin.notice.common.sort-heading', ['noticeSort' => 'published', 'noticeLabel' => __('index.publish_date')])
         <th>{{ __('index.notice_receiver') }}</th>
         @can('show_notice')<th class="text-center">{{ __('index.description') }}</th>@endcan
@@ -24,6 +26,8 @@
                 @can('show_notice')<p class="notice-preview">{{ Str::limit($descriptionText, 110) }}</p>@endcan
             </td>
             <td><span class="notice-branch">{{ $value->branches->isNotEmpty() ? $value->branches->pluck('name')->join(', ') : ($value->branch?->name ?? '—') }}</span></td>
+            <td>{{ $value->department?->dept_name ?? 'All departments' }}</td>
+            <td>{{ $value->officeTime?->shift ?? 'All office times' }}</td>
             <td class="notice-date">{{ $value->notice_publish_date ? convertDateTimeFormat($value->notice_publish_date) : __('index.not_published_yet') }}</td>
             <td class="notice-receivers" data-directory-value="{{ $receivers->implode(', ') }}">
                 @forelse($receivers->take(2) as $name)
@@ -69,7 +73,7 @@
             @endcanany
         </tr>
     @empty
-        <tr><td colspan="{{ 6 + (Gate::allows('show_notice') ? 1 : 0) + (Gate::any(['edit_notice', 'delete_notice', 'send_notice']) ? 1 : 0) }}" class="notice-empty"><i data-feather="bell"></i><p>{{ __('index.no_records_found') }}</p></td></tr>
+        <tr><td colspan="{{ 8 + (Gate::allows('show_notice') ? 1 : 0) + (Gate::any(['edit_notice', 'delete_notice', 'send_notice']) ? 1 : 0) }}" class="notice-empty"><i data-feather="bell"></i><p>{{ __('index.no_records_found') }}</p></td></tr>
     @endforelse
     </tbody>
 </table>

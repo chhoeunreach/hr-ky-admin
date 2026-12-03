@@ -28,6 +28,29 @@
     <aside class="notice-form-sidebar">
         <div class="notice-form-section">
             <div class="notice-form-section-heading"><i data-feather="users"></i><h6>{{ __('notice.recipients_heading') }}</h6></div>
+            <div class="row g-3 mb-3">
+                <div class="col-12">
+                    <label for="department_id" class="form-label">Department</label>
+                    <select class="form-select" id="department_id" name="department_id">
+                        <option value="">All departments</option>
+                        @foreach($departments ?? [] as $department)
+                            <option value="{{ $department->id }}" @selected((string) old('department_id', $noticeDetail->department_id ?? '') === (string) $department->id)>{{ $department->dept_name }}</option>
+                        @endforeach
+                    </select>
+                    @error('department_id')<div class="notice-field-error" role="alert">{{ $message }}</div>@enderror
+                </div>
+                <div class="col-12">
+                    <label for="office_time_id" class="form-label">Office time</label>
+                    <select class="form-select" id="office_time_id" name="office_time_id">
+                        <option value="">All office times</option>
+                        @foreach($officeTimes ?? [] as $officeTime)
+                            <option value="{{ $officeTime->id }}" @selected((string) old('office_time_id', $noticeDetail->office_time_id ?? '') === (string) $officeTime->id)>{{ $officeTime->shift }} ({{ substr($officeTime->opening_time, 0, 5) }}–{{ substr($officeTime->closing_time, 0, 5) }})</option>
+                        @endforeach
+                    </select>
+                    @error('office_time_id')<div class="notice-field-error" role="alert">{{ $message }}</div>@enderror
+                </div>
+            </div>
+            <p class="notice-form-help">Choose a department and office time to narrow the employee list below. You can still choose specific recipients.</p>
             @if(!isset(auth()->user()->branch_id))
                 <div class="notice-branch-field">
                     <label for="branch_id" class="form-label">{{ __('index.branch') }} <span class="text-danger">*</span></label>
