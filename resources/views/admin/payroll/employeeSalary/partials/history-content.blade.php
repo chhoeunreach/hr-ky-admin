@@ -12,6 +12,8 @@
             <thead><tr>
                 <th>{{ __('index.salary_revised_on') }}</th>
                 <th>{{ __('index.applicable_from') }}</th>
+                <th>{{ __('index.effective_at') }}</th>
+                <th>{{ __('index.recorded_at') }}</th>
                 <th class="text-end">{{ __('index.old_salary') }} ({{ $currency }})</th>
                 <th class="text-end">{{ __('index.new_salary') }} ({{ $currency }})</th>
                 <th class="text-end">{{ __('index.increment_value') }} ({{ $currency }})</th>
@@ -25,6 +27,8 @@
                     <tr>
                         <td>{{ $record->salary_revised_on ? \App\Helpers\AppHelper::timeLeaverequestDate($record->salary_revised_on) : '—' }}</td>
                         <td>{{ $record->date_from ? \App\Helpers\AppHelper::timeLeaverequestDate($record->date_from) : '—' }}</td>
+                        <td>{{ $record->effective_at?->timezone(config('app.timezone'))->format('Y-m-d H:i:s P') ?: '—' }}</td>
+                        <td>{{ $record->recorded_at?->timezone(config('app.timezone'))->format('Y-m-d H:i:s P') ?: '—' }}</td>
                         <td class="text-end">{{ number_format((float) $record->base_salary, 2) }}</td>
                         <td class="text-end fw-semibold">{{ number_format((float) $record->revised_salary, 2) }}</td>
                         <td class="text-end">{{ number_format((float) $record->increment_amount, 2) }}</td>
@@ -47,7 +51,7 @@
                         @endif
                     </tr>
                 @empty
-                    <tr><td colspan="{{ $canManageHistory ? 9 : 8 }}" class="text-center text-muted py-5">{{ __('index.no_records_found') }}</td></tr>
+                    <tr><td colspan="{{ $canManageHistory ? 11 : 10 }}" class="text-center text-muted py-5">{{ __('index.no_records_found') }}</td></tr>
                 @endforelse
             </tbody>
         </table>

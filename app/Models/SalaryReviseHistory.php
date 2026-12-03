@@ -20,6 +20,8 @@ class SalaryReviseHistory extends Model
     protected $fillable = [
         'employee_id',
         'salary_revised_on',
+        'effective_at',
+        'recorded_at',
         'increment_amount',
         'revised_salary',
         'base_salary',
@@ -38,6 +40,11 @@ class SalaryReviseHistory extends Model
         'hour_rate',
         'weekly_hours',
         'monthly_hours'
+    ];
+
+    protected $casts = [
+        'effective_at' => 'datetime',
+        'recorded_at' => 'datetime',
     ];
 
     public static function boot()

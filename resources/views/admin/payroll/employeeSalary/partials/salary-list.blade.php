@@ -5,11 +5,34 @@
                     <h6>{{ __('index.employee_salaries') }}</h6>
                     <span class="directory-count">{{ number_format(method_exists($employeeLists, 'total') ? $employeeLists->total() : $employeeLists->count()) }}</span>
                 </div>
-            @can('create_salary')
-                <a href="{{ route('admin.employee-salaries.import-csv.show') }}" class="directory-add">
-                    <i data-feather="upload"></i> {{ __('index.csv_import') }}
-                </a>
-            @endcan
+                <div class="salary-heading-actions">
+                    @can('import_basic_salary')
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#basicSalaryImportModal"><i data-feather="upload"></i>{{ __('index.employee_basic_salary_import') }}</button>
+                    @endcan
+                    @can('export_basic_salary')
+                        <div class="dropdown">
+                            <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">{{ __('index.employee_basic_salary_export') }}</button>
+                            <div class="dropdown-menu">
+                                @foreach(['xlsx', 'csv'] as $format)
+                                    <a class="dropdown-item" href="{{ route('admin.employee-salaries.basic-salaries.export', ['format' => $format]) }}">{{ strtoupper($format) }}</a>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endcan
+                    @can('import_salary_increase')
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#salaryIncreaseImportModal"><i data-feather="upload"></i>{{ __('index.salary_increase_import') }}</button>
+                    @endcan
+                    @can('export_salary_increase')
+                        <div class="dropdown">
+                            <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">{{ __('index.salary_increase_export') }}</button>
+                            <div class="dropdown-menu">
+                                @foreach(['xlsx', 'csv'] as $format)
+                                    <a class="dropdown-item" href="{{ route('admin.employee-salaries.increases.export', ['format' => $format]) }}">{{ strtoupper($format) }}</a>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endcan
+                </div>
             </div>
             <div class="card-body">
                 <input type="hidden" name="name_direction" form="employeeSalaryFilters" value="{{ $filterParameters['name_direction'] ?? 'asc' }}">

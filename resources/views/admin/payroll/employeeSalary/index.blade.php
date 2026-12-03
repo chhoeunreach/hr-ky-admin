@@ -109,6 +109,8 @@
         ])
         @include('admin.payroll.employeeSalary.partials.delete-modal')
         @include('admin.payroll.employeeSalary.partials.history-modal')
+        @include('admin.payroll.employeeSalary.partials.basic-salary-import-modal')
+        @include('admin.payroll.employeeSalary.partials.salary-increase-import-modal')
     </section>
 
 @endsection
@@ -120,5 +122,7 @@
     <script src="{{ asset('assets/js/employee-profile-form-modal.js') }}?v={{ filemtime(public_path('assets/js/employee-profile-form-modal.js')) }}"></script>
     <script src="{{ asset('assets/js/employee-salary-modals.js') }}?v={{ filemtime(public_path('assets/js/employee-salary-modals.js')) }}"></script>
     <script src="{{ asset('assets/js/employee-salary-history-modal.js') }}?v={{ filemtime(public_path('assets/js/employee-salary-history-modal.js')) }}"></script>
+    <script src="{{ asset('assets/js/employee-salary-import-modal.js') }}?v={{ filemtime(public_path('assets/js/employee-salary-import-modal.js')) }}"></script>
+    <script src="{{ asset('assets/js/employee-salary-increase-import-modal.js') }}?v={{ filemtime(public_path('assets/js/employee-salary-increase-import-modal.js')) }}"></script>
 @endsection
 

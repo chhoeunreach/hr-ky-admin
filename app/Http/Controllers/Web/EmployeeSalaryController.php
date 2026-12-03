@@ -12,10 +12,14 @@ use App\Helpers\PayrollHelper;
 use App\Helpers\SMPush\SMPushHelper;
 use App\Http\Controllers\Controller;
 use App\Imports\EmployeeSalaryImport;
+use App\Imports\EmployeeBasicSalaryImport;
+use App\Imports\EmployeeSalaryIncreaseImport;
 use App\Models\Company;
 use App\Models\EmployeeAccount;
 use App\Models\EmployeePayslipDetail;
+use App\Models\EmployeeSalary;
 use App\Models\OfficeTime;
+use App\Models\SalaryReviseHistory;
 use App\Models\UnderTimeSetting;
 use App\Models\User;
 use App\Repositories\BranchRepository;
@@ -50,6 +54,7 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
@@ -936,11 +941,11 @@ class EmployeeSalaryController extends Controller
         }
     }
 
-    public function salaryImport(): Factory|View|Application
+    public function salaryImport(): RedirectResponse
     {
-        $this->authorize('add_salary');
+        $this->authorize('import_basic_salary');
 
-        return view($this->view.'importSalaries');
+        return redirect()->route('admin.employee-salaries.basic-salaries.import');
     }
 
     public function importSalaries(Request $request): RedirectResponse
@@ -966,6 +971,142 @@ class EmployeeSalaryController extends Controller
                 ->back()
                 ->with('danger', $exception->getMessage());
         }
+    }
+
+    public function basicSalaryImport(): Factory|View|Application
+    {
+        $this->authorize('import_basic_salary');
+
+        return view($this->view.'imports.basic-salary');
+    }
+
+    public function importBasicSalaries(Request $request): RedirectResponse
+    {
+        $this->authorize('import_basic_salary');
+        $validated = $request->validate([
+            'file' => ['required', 'file', 'mimes:xlsx,csv,txt'],
+            'existing_action' => ['required', 'in:overwrite,skip'],
+        ]);
+
+        try {
+            $import = new EmployeeBasicSalaryImport(
+                app(\App\Services\Payroll\EmployeeSalaryManagementService::class),
+                $validated['existing_action'],
+            );
+            DB::transaction(fn () => Excel::import($import, $request->file('file')));
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'message' => __('index.employee_basic_salary_imported', [
+                        'imported' => $import->importedRows,
+                        'skipped' => $import->skippedRows,
+                    ]),
+                ]);
+            }
+            return redirect()->route('admin.employee-salaries.index')->with('success', __('index.employee_basic_salary_imported', [
+                'imported' => $import->importedRows,
+                'skipped' => $import->skippedRows,
+            ]));
+        } catch (Exception $exception) {
+            Log::error('Employee basic salary import failed', ['message' => $exception->getMessage()]);
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $exception->getMessage()], 422);
+            }
+            return redirect()->back()->with('danger', $exception->getMessage())->withInput();
+        }
+    }
+
+    public function exportBasicSalaries(Request $request)
+    {
+        $this->authorize('export_basic_salary');
+        $query = EmployeeSalary::query()
+            ->join('users', 'users.id', '=', 'employee_salaries.employee_id')
+            ->where('users.is_active', UserRepository::IS_ACTIVE)
+            ->where('users.status', UserRepository::STATUS_VERIFIED)
+            ->select([
+                'users.username', 'employee_salaries.monthly_basic_salary',
+                'employee_salaries.weekly_basic_salary', 'employee_salaries.payment_type',
+            ])
+            ->orderBy('users.name')->orderBy('users.id');
+        if (!auth('admin')->check() && auth()->check() && !AppHelper::canAccessAllBranches()) {
+            $query->whereIn('users.branch_id', AppHelper::accessibleBranchIds());
+        }
+
+        $headings = ['username', 'basic_salary'];
+        $rows = $query->get()->map(fn ($salary) => [
+            (string) $salary->username,
+            (string) ($salary->payment_type === 'weekly' ? $salary->weekly_basic_salary : $salary->monthly_basic_salary),
+        ])->all();
+
+        return $this->downloadSalaryData($headings, $rows, 'employee-basic-salaries', $request->query('format', 'xlsx'));
+    }
+
+    public function salaryIncreaseImport(): Factory|View|Application
+    {
+        $this->authorize('import_salary_increase');
+        $exactTimeReady = Schema::hasColumn('salary_revise_histories', 'effective_at')
+            && Schema::hasColumn('salary_revise_histories', 'recorded_at');
+
+        return view($this->view.'imports.salary-increases', compact('exactTimeReady'));
+    }
+
+    public function importSalaryIncreases(Request $request): RedirectResponse
+    {
+        $this->authorize('import_salary_increase');
+        abort_unless(Schema::hasColumn('salary_revise_histories', 'effective_at')
+            && Schema::hasColumn('salary_revise_histories', 'recorded_at'), 503, __('index.salary_exact_time_migration_required'));
+        $request->validate(['file' => ['required', 'file', 'mimes:xlsx,csv,txt']]);
+
+        try {
+            DB::transaction(fn () => Excel::import(new EmployeeSalaryIncreaseImport(app(\App\Services\Payroll\EmployeeSalaryManagementService::class)), $request->file('file')));
+            if ($request->expectsJson()) {
+                return response()->json(['message' => __('index.salary_increases_imported')]);
+            }
+            return redirect()->route('admin.employee-salaries.index')->with('success', __('index.salary_increases_imported'));
+        } catch (Exception $exception) {
+            Log::error('Employee salary increase import failed', ['message' => $exception->getMessage()]);
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $exception->getMessage()], 422);
+            }
+            return redirect()->back()->with('danger', $exception->getMessage())->withInput();
+        }
+    }
+
+    public function exportSalaryIncreases(Request $request)
+    {
+        $this->authorize('export_salary_increase');
+        $query = SalaryReviseHistory::query()->with('employee:id,username,name,branch_id');
+        if (!Schema::hasColumn('salary_revise_histories', 'deleted_at')) {
+            $query->withoutGlobalScope(SoftDeletingScope::class);
+        }
+        if (!auth('admin')->check() && auth()->check() && !AppHelper::canAccessAllBranches()) {
+            $branchIds = AppHelper::accessibleBranchIds();
+            $query->whereHas('employee', fn ($employee) => $employee->whereIn('branch_id', $branchIds));
+        }
+
+        $headings = ['employee_id', 'username', 'employee_name', 'base_salary', 'revised_salary', 'increment_amount',
+            'increment_percent', 'date_from', 'effective_at', 'recorded_at', 'remark', 'created_by_name'];
+        $rows = $query->orderBy('date_from')->orderBy('id')->get()->map(function ($record) {
+            return [
+                (string) $record->employee_id, (string) ($record->employee?->username ?? ''), (string) ($record->employee?->name ?? ''),
+                (string) $record->base_salary, (string) $record->revised_salary, (string) $record->increment_amount,
+                (string) $record->increment_percent, (string) $record->date_from,
+                $record->effective_at?->timezone(config('app.timezone'))->toIso8601String() ?? '',
+                $record->recorded_at?->timezone(config('app.timezone'))->toIso8601String() ?? '',
+                (string) ($record->remark ?? ''), (string) ($record->created_by_name ?? ''),
+            ];
+        })->all();
+
+        return $this->downloadSalaryData($headings, $rows, 'employee-salary-increases', $request->query('format', 'xlsx'));
+    }
+
+    private function downloadSalaryData(array $headings, array $rows, string $filename, string $format)
+    {
+        abort_unless(in_array($format, ['csv', 'xlsx'], true), 422);
+        if ($format === 'csv') {
+            $rows = array_map(fn ($row) => array_map(fn ($value) => preg_match('/^[=+\-@\t\r]/', $value) ? "'".$value : $value, $row), $rows);
+        }
+
+        return Excel::download(new \App\Exports\EmployeeSalaryTableExport($headings, $rows), $filename.'-'.now()->format('Ymd').'.'.$format);
     }
 
 }

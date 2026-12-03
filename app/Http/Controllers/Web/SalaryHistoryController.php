@@ -126,7 +126,15 @@ class SalaryHistoryController extends Controller
         foreach (array_slice($amountFields, 2) as $field) {
             $rules[$field] = ['nullable', 'numeric', 'min:0', 'max:99999999.99'];
         }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('salary_revise_histories', 'effective_at')) {
+            $rules['effective_at'] = ['sometimes', 'required', 'date_format:Y-m-d\\TH:i', 'before_or_equal:now'];
+        }
         $data = $request->validate($rules);
+        if (!empty($data['effective_at'])) {
+            $effectiveAt = \Carbon\Carbon::createFromFormat('!Y-m-d\\TH:i', $data['effective_at'], config('app.timezone'));
+            $data['effective_at'] = $effectiveAt;
+            $data['date_from'] = $effectiveAt->toDateString();
+        }
         DB::transaction(function () use ($history, $employeeId, $data, $request, $amountFields) {
             \App\Models\User::whereKey($employeeId)->lockForUpdate()->firstOrFail();
             $record = SalaryReviseHistory::whereKey($history->id)->lockForUpdate()->firstOrFail();

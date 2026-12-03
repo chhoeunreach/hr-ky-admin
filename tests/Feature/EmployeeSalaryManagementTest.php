@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\Payroll\EmployeeSalaryManagementService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
@@ -98,6 +99,10 @@ class EmployeeSalaryManagementTest extends TestCase
         Route::patch('/_test/salary-cycle/{employee}', fn ($employee) => app(EmployeeSalaryController::class)->changeSalaryCycle($employee, 'monthly'));
         Route::get('/_test/salary-directory', [EmployeeSalaryController::class, 'index']);
         Route::get('/_test/salary-filter-options', [EmployeeSalaryController::class, 'filterOptions']);
+        Route::post('/_test/basic-salary-import', fn (Request $request) => app(EmployeeSalaryController::class)->importBasicSalaries($request));
+        Route::post('/_test/salary-increase-import', fn (Request $request) => app(EmployeeSalaryController::class)->importSalaryIncreases($request));
+        Route::get('/_test/basic-salary-export', fn (Request $request) => app(EmployeeSalaryController::class)->exportBasicSalaries($request));
+        Route::get('/_test/salary-increase-export', fn (Request $request) => app(EmployeeSalaryController::class)->exportSalaryIncreases($request));
         Route::get('/_test/revision-history/{employeeId}', [SalaryHistoryController::class, 'getEmployeeAllSalaryHistory']);
         Route::get('/_test/revision-history/{employeeId}/{history}/edit', fn ($employeeId, $history) => app(SalaryHistoryController::class)->edit($employeeId, SalaryReviseHistory::findOrFail($history)));
         Route::get('/_test/revision-history/{employeeId}/{history}/delete-confirmation', fn ($employeeId, $history) => app(SalaryHistoryController::class)->confirmDelete($employeeId, SalaryReviseHistory::findOrFail($history)));
@@ -176,10 +181,12 @@ class EmployeeSalaryManagementTest extends TestCase
         $this->abilities = ['show_salary_history', 'employee.salary.history.edit'];
         $this->get('/_test/revision-history/20/'.$record->id.'/edit')->assertOk()->assertSee('Original reason')
             ->assertSee('name="base_salary"', false)->assertSee('name="revised_salary"', false)
-            ->assertSee('name="date_from"', false)->assertSee('name="base_monthly_salary"', false);
+            ->assertSee('name="effective_at"', false)->assertDontSee('name="date_from"', false)
+            ->assertSee('name="base_monthly_salary"', false);
         $this->putJson('/_test/revision-history/20/'.$record->id, [
             'base_salary' => 18000, 'revised_salary' => 19800, 'remark' => 'Corrected reason',
-            'salary_revised_on' => '2026-10-24', 'date_from' => '2026-10-20', 'date_to' => '2026-10-31', 'fiscal_year_id' => 1,
+            'salary_revised_on' => '2026-10-24', 'date_from' => '2026-10-20', 'effective_at' => '2026-10-20T14:30',
+            'date_to' => '2026-10-31', 'fiscal_year_id' => 1,
             'base_monthly_salary' => 1500, 'base_weekly_salary' => 346.15, 'base_monthly_allowance' => 10,
             'base_weekly_allowance' => 2.31, 'hour_rate' => 10, 'weekly_hours' => 37.5, 'monthly_hours' => 150,
         ])->assertOk();
@@ -188,6 +195,7 @@ class EmployeeSalaryManagementTest extends TestCase
         $this->assertEquals(1800, $record->fresh()->increment_amount);
         $this->assertEquals(10, $record->fresh()->increment_percent);
         $this->assertSame('2026-10-20', $record->fresh()->date_from);
+        $this->assertSame('2026-10-20 14:30:00', $record->fresh()->effective_at->format('Y-m-d H:i:s'));
         $this->assertSame('2026-10-24', $record->fresh()->salary_revised_on);
         $this->assertEquals(1500, $record->fresh()->base_monthly_salary);
         $this->assertEquals(37.5, $record->fresh()->weekly_hours);
@@ -321,7 +329,7 @@ class EmployeeSalaryManagementTest extends TestCase
         }
         $this->salary();
         auth()->user()->branch_id = 1;
-        $this->abilities = ['view_salary_list', 'export_salary'];
+        $this->abilities = ['view_salary_list', 'export_salary', 'import_basic_salary'];
     }
 
     public function test_salary_directory_renders_the_toolbar_and_paginated_rows(): void
@@ -341,6 +349,7 @@ class EmployeeSalaryManagementTest extends TestCase
                 ->assertSee('directory-list-heading')->assertSee('directory-filter-actions')
                 ->assertSee(__('index.department_apply_filters'))->assertSee(__('index.clear_filters'))
                 ->assertSee('data-salary-refresh')->assertSee('id="office_time_id"', false)
+                ->assertSee('basicSalaryImportModal')->assertSee('data-basic-salary-import-form')
                 ->assertSee('Staff 38')->assertDontSee('Staff 39');
         } finally {
             unlink($layoutRoot.'/layouts/master.blade.php');
@@ -460,6 +469,78 @@ class EmployeeSalaryManagementTest extends TestCase
         }
     }
 
+    public function test_basic_salary_import_updates_existing_salary_and_recalculates_allowance(): void
+    {
+        $this->setupSalaryDirectory();
+        $this->abilities = ['import_basic_salary'];
+
+        $file = UploadedFile::fake()->createWithContent('basic-salaries.csv', "username,basic_salary\nky.employee20,900.00\n");
+        $this->post('/_test/basic-salary-import', ['file' => $file, 'existing_action' => 'overwrite'])->assertRedirect();
+
+        $salary = EmployeeSalary::where('employee_id', 20)->firstOrFail();
+        $this->assertSame('fixed', $salary->basic_salary_type);
+        $this->assertEquals(900, $salary->monthly_basic_salary);
+        $this->assertEquals(12000, $salary->annual_salary);
+        $this->assertEquals(100, $salary->monthly_fixed_allowance);
+    }
+
+    public function test_basic_salary_import_can_skip_employees_with_an_existing_basic_salary(): void
+    {
+        $this->setupSalaryDirectory();
+        $this->abilities = ['import_basic_salary'];
+
+        $file = UploadedFile::fake()->createWithContent('basic-salaries.csv', "username,basic_salary\nky.employee20,900.00\n");
+        $this->post('/_test/basic-salary-import', ['file' => $file, 'existing_action' => 'skip'])
+            ->assertRedirect()->assertSessionHas('success', 'Basic salary import complete. Updated: 0. Skipped: 1.');
+
+        $salary = EmployeeSalary::where('employee_id', 20)->firstOrFail();
+        $this->assertEquals(800, $salary->monthly_basic_salary);
+        $this->assertSame('percent', $salary->basic_salary_type);
+    }
+
+    public function test_salary_increase_import_applies_new_basic_salary_and_keeps_exact_timestamps(): void
+    {
+        $this->setupSalaryDirectory();
+        $this->abilities = ['import_salary_increase'];
+        config(['app.timezone' => 'Asia/Phnom_Penh']);
+
+        $file = UploadedFile::fake()->createWithContent('salary-increases.csv', "username,increase_amount,recorded_at,reason\nky.employee20,100.00,2026-10-25T08:20:45+07:00,Annual review\n");
+        $this->post('/_test/salary-increase-import', ['file' => $file])->assertRedirect();
+
+        $salary = EmployeeSalary::where('employee_id', 20)->firstOrFail();
+        $this->assertEquals(900, $salary->monthly_basic_salary);
+        $this->assertEquals(13200, $salary->annual_salary);
+        $revision = SalaryReviseHistory::where('employee_id', 20)->firstOrFail();
+        $this->assertSame('2026-10-25 12:00:00', $revision->effective_at->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-10-25 08:20:45', $revision->recorded_at->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-10-25', $revision->date_from);
+    }
+
+    public function test_salary_data_exports_include_basic_and_exact_increase_timestamps(): void
+    {
+        $this->setupSalaryDirectory();
+        $this->abilities = ['export_basic_salary', 'export_salary_increase'];
+        $revision = $this->revisionRecord();
+        $revision->fill(['effective_at' => '2026-10-25 08:15:30', 'recorded_at' => '2026-10-25 08:20:45'])->save();
+        \Maatwebsite\Excel\Facades\Excel::fake();
+
+        $this->get('/_test/basic-salary-export?format=csv')->assertOk();
+        \Maatwebsite\Excel\Facades\Excel::assertDownloaded('employee-basic-salaries-20261025.csv', function ($export) {
+            $this->assertSame(['username', 'basic_salary'], $export->headings());
+            $this->assertSame(['ky.employee20', '800'], array_map('strval', $export->array()[0]));
+            return true;
+        });
+
+        $this->get('/_test/salary-increase-export?format=csv')->assertOk();
+        \Maatwebsite\Excel\Facades\Excel::assertDownloaded('employee-salary-increases-20261025.csv', function ($export) {
+            $this->assertSame('effective_at', $export->headings()[8]);
+            $this->assertSame('recorded_at', $export->headings()[9]);
+            $this->assertSame('2026-10-25T08:15:30+07:00', $export->array()[0][8]);
+            $this->assertSame('2026-10-25T08:20:45+07:00', $export->array()[0][9]);
+            return true;
+        });
+    }
+
     public function test_recommended_salary_columns_export_the_breakdown_for_the_selected_payment_cycle(): void
     {
         $this->setupSalaryDirectory();
@@ -486,6 +567,36 @@ class EmployeeSalaryManagementTest extends TestCase
         $this->assertNotContains('Other employee', array_column($response->json('rows'), 0));
         $this->getJson('/_test/salary-directory?export=json&q=employee@ky.test')->assertOk()->assertJsonCount(1, 'rows');
         $this->getJson('/_test/salary-directory?export=json&columns[]=password')->assertUnprocessable();
+    }
+
+    public function test_salary_import_export_options_have_independent_role_permissions(): void
+    {
+        $keys = array_column(\App\Helpers\RolePermissionHelper::permissionArray(), 'permission_key');
+        foreach (['import_basic_salary', 'export_basic_salary', 'import_salary_increase', 'export_salary_increase'] as $key) {
+            $this->assertContains($key, $keys);
+        }
+    }
+
+    public function test_salary_import_export_permissions_are_added_for_role_configuration(): void
+    {
+        Schema::create('permissions', function (Blueprint $table) {
+            $table->id(); $table->string('permission_key')->unique(); $table->string('name')->unique();
+            $table->integer('permission_groups_id')->nullable();
+        });
+        Schema::create('permission_roles', function (Blueprint $table) {
+            $table->integer('permission_id'); $table->integer('role_id');
+        });
+        DB::table('permissions')->insert(['permission_key' => 'view_salary_list', 'name' => 'View Salary', 'permission_groups_id' => 33]);
+
+        $migration = require database_path('migrations/2026_12_03_000001_add_employee_salary_import_export_permissions.php');
+        $migration->up();
+        $migration->up();
+
+        $this->assertSame(5, DB::table('permissions')->count());
+        $this->assertSame(0, DB::table('permission_roles')->count());
+        $this->assertSame(33, DB::table('permissions')->where('permission_key', 'import_basic_salary')->value('permission_groups_id'));
+        $migration->down();
+        $this->assertSame(1, DB::table('permissions')->count());
     }
 
     public function test_salary_csv_and_excel_export_selected_columns_and_escape_csv_formulas(): void

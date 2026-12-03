@@ -11,7 +11,11 @@ use App\Models\EmployeeSalaryHistory;
 use App\Models\SalaryReviseHistory;
 use App\Models\SalaryGroup;
 use App\Models\User;
+use Carbon\Carbon;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class EmployeeSalaryManagementService
@@ -105,7 +109,8 @@ class EmployeeSalaryManagementService
             $before = $salary->toArray();
             $old = $this->amounts($salary);
             $this->updateAmounts($salary, $annual, $annualBasic);
-            $this->recordRevision($salary, $before, $data['date_from'] ?? now()->toDateString(), $data['remark'] ?? null);
+            $effectiveAt = isset($data['effective_at']) ? Carbon::parse($data['effective_at']) : Carbon::parse(($data['date_from'] ?? now()->toDateString()).' 00:00:00');
+            $this->recordRevision($salary, $before, $data['date_from'] ?? $effectiveAt->toDateString(), $data['remark'] ?? null, $effectiveAt);
             $after = $this->amounts($salary);
             $record = EmployeeSalaryHistory::create([
                 'employee_id' => $salary->employee_id, 'effective_date' => $data['date_from'] ?? now()->toDateString(),
@@ -158,7 +163,7 @@ class EmployeeSalaryManagementService
                 'approval_status' => 'approved', 'approved_by' => $this->actorId(), 'reviewed_by' => $this->actorId(),
                 'approved_by_name' => $this->actorName(),
             ])->save();
-            $this->recordRevision($salary, $before, $record->effective_date->toDateString(), $record->reason);
+            $this->recordRevision($salary, $before, $record->effective_date->toDateString(), $record->reason, Carbon::parse($record->effective_date->toDateString().' 00:00:00'));
             $this->syncProfile($salary, $before);
             $this->audit($salary->employee_id, 'approve', $record->id, $oldRecord, $record->toArray());
         });
@@ -185,9 +190,72 @@ class EmployeeSalaryManagementService
         $salary->fill($data)->save();
     }
 
-    private function recordRevision(EmployeeSalary $salary, array $before, string $date, ?string $reason): void
+    public function updateBasicSalary(int $employeeId, string $basicSalaryType, float $basicSalaryValue): void
     {
-        SalaryReviseHistory::create([
+        DB::transaction(function () use ($employeeId, $basicSalaryType, $basicSalaryValue) {
+            $this->lockEmployee($employeeId);
+            $salary = EmployeeSalary::where('employee_id', $employeeId)->lockForUpdate()->first();
+            if (!$salary) $this->invalid('employee_id', 'salary_manage_setup_required');
+
+            $before = $salary->toArray();
+            $data = array_merge($salary->getAttributes(), [
+                'basic_salary_type' => $basicSalaryType,
+                'basic_salary_value' => $basicSalaryValue,
+            ]);
+            $salary->fill($this->setupAmounts($data))->save();
+            $this->syncProfile($salary->fresh(), $before);
+        });
+    }
+
+    public function reviseToBasicSalary(int $employeeId, float $newBasicSalary, CarbonInterface $effectiveAt, ?CarbonInterface $recordedAt = null, ?string $reason = null): void
+    {
+        DB::transaction(function () use ($employeeId, $newBasicSalary, $effectiveAt, $recordedAt, $reason) {
+            $this->lockEmployee($employeeId);
+            $salary = EmployeeSalary::where('employee_id', $employeeId)->lockForUpdate()->first();
+            if (!$salary) $this->invalid('employee_id', 'salary_manage_setup_required');
+
+            $effectiveAt = Carbon::instance($effectiveAt)->setTimezone(config('app.timezone'));
+            $effectiveDate = $effectiveAt->toDateString();
+            $this->checkEffectiveDate($effectiveDate, $employeeId);
+            $old = $this->amounts($salary);
+            if (!is_finite($newBasicSalary) || $newBasicSalary <= $old['base'] || $newBasicSalary > 99999999.99) {
+                $this->invalid('new_basic_salary', 'salary_increase_must_be_greater');
+            }
+
+            $structure = $this->earningStructure($salary);
+            if ($structure['ctc'] >= 100) $this->invalid('new_basic_salary', 'salary_manage_invalid_amount');
+            $annualBasic = round($newBasicSalary * $old['periods'], 2);
+            $annual = round((($newBasicSalary + $old['allowance']) * $old['periods'] + $structure['fixed'] + $annualBasic * $structure['basic'] / 100)
+                / (1 - $structure['ctc'] / 100), 2);
+            if ($annual < (float) $salary->annual_salary - 0.01 || $annual > 99999999.99) {
+                $this->invalid('new_basic_salary', 'salary_manage_invalid_amount');
+            }
+
+            $before = $salary->toArray();
+            $salary->basic_salary_type = 'fixed';
+            $salary->basic_salary_value = round($annualBasic / 12, 2);
+            $this->updateAmounts($salary, $annual, $annualBasic);
+            $this->recordRevision($salary, $before, $effectiveDate, $reason, $effectiveAt, $recordedAt);
+            $after = $this->amounts($salary);
+            $history = EmployeeSalaryHistory::create([
+                'employee_id' => $employeeId, 'effective_date' => $effectiveDate,
+                'old_base_salary' => $old['base'], 'new_base_salary' => $after['base'],
+                'increase_amount' => round($after['base'] - $old['base'], 2),
+                'increase_percentage' => $old['base'] > 0 ? round(($after['base'] - $old['base']) / $old['base'] * 100, 2) : null,
+                'allowance_before' => $old['allowance'], 'allowance_after' => $after['allowance'],
+                'approval_status' => 'approved', 'requested_by' => $this->actorId(), 'approved_by' => $this->actorId(),
+                'requested_by_name' => $this->actorName(), 'approved_by_name' => $this->actorName(), 'reason' => $reason,
+            ]);
+            $this->syncProfile($salary, $before);
+            $this->audit($employeeId, 'approve', $history->id, null, $history->toArray());
+        });
+    }
+
+    private function recordRevision(EmployeeSalary $salary, array $before, string $date, ?string $reason, ?CarbonInterface $effectiveAt = null, ?CarbonInterface $recordedAt = null): void
+    {
+        $effectiveAt = $effectiveAt ? Carbon::instance($effectiveAt)->setTimezone(config('app.timezone')) : Carbon::parse($date.' 00:00:00', config('app.timezone'));
+        $recordedAt = $recordedAt ? Carbon::instance($recordedAt)->setTimezone(config('app.timezone')) : now();
+        $revision = [
             'employee_id' => $salary->employee_id, 'salary_revised_on' => now()->toDateString(),
             'base_salary' => $before['annual_salary'], 'revised_salary' => $salary->annual_salary,
             'increment_amount' => round((float) $salary->annual_salary - (float) $before['annual_salary'], 2),
@@ -197,13 +265,22 @@ class EmployeeSalaryManagementService
             'base_monthly_allowance' => $before['monthly_fixed_allowance'], 'base_weekly_allowance' => $before['weekly_fixed_allowance'],
             'hour_rate' => $before['hour_rate'], 'monthly_hours' => $before['monthly_hours'], 'weekly_hours' => $before['weekly_hours'],
             'date_from' => $date, 'remark' => $reason,
-        ]);
+        ];
+        if (Schema::hasColumn('salary_revise_histories', 'effective_at')) $revision['effective_at'] = $effectiveAt;
+        if (Schema::hasColumn('salary_revise_histories', 'recorded_at')) $revision['recorded_at'] = $recordedAt;
+        SalaryReviseHistory::create($revision);
     }
 
     private function checkEffectiveDate(?string $date, int $employeeId): void
     {
         if (!$date || $date > now()->toDateString()) $this->invalid('effective_date', 'salary_manage_future');
-        if (SalaryReviseHistory::withTrashed()->where('employee_id', $employeeId)->where('date_from', '>', $date)->exists()) {
+        $history = SalaryReviseHistory::query();
+        if (Schema::hasColumn('salary_revise_histories', 'deleted_at')) {
+            $history->withTrashed();
+        } else {
+            $history->withoutGlobalScope(SoftDeletingScope::class);
+        }
+        if ($history->where('employee_id', $employeeId)->where('date_from', '>', $date)->exists()) {
             $this->invalid('effective_date', 'salary_manage_backdated');
         }
     }

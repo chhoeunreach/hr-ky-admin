@@ -15,6 +15,9 @@
 .salary-table-tools .btn { display: inline-flex; align-items: center; gap: 6px; border-radius: 7px; min-height: 34px; white-space: nowrap; font-weight: 500; }
 .salary-table-tools svg { width: 15px; height: 15px; }
 .salary-table-search input { width: 220px; min-height: 36px; }
+.salary-heading-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.salary-heading-actions .btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.salary-heading-actions svg { width: 15px; height: 15px; }
 .salary-column-menu { padding: 10px; min-width: 220px; }
 .salary-column-menu label { display: flex; align-items: center; gap: 10px; padding: 8px; margin: 0; cursor: pointer; border-radius: 5px; }
 .salary-column-menu label:hover { background: var(--bs-tertiary-bg, rgba(148, 163, 184, .12)); }

@@ -1630,6 +1630,26 @@ class RolePermissionHelper
                 "permission_groups_id" => 33
             ],
             [
+                "name" => "Import Basic Employee Salary",
+                "permission_key" => "import_basic_salary",
+                "permission_groups_id" => 33
+            ],
+            [
+                "name" => "Export Basic Employee Salary",
+                "permission_key" => "export_basic_salary",
+                "permission_groups_id" => 33
+            ],
+            [
+                "name" => "Import Employee Salary Increases",
+                "permission_key" => "import_salary_increase",
+                "permission_groups_id" => 33
+            ],
+            [
+                "name" => "Export Employee Salary Increase History",
+                "permission_key" => "export_salary_increase",
+                "permission_groups_id" => 33
+            ],
+            [
                 "name" => "Add Employee Salary",
                 "permission_key" => "add_salary",
                 "permission_groups_id" => 33

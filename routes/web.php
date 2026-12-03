@@ -750,6 +750,12 @@ Route::group([
             'except' =>['destroy','create','edit','update','store','show']
         ]);
         Route::get('employee-salaries/filter-options', [EmployeeSalaryController::class, 'filterOptions'])->name('employee-salaries.filter-options');
+        Route::get('employee-salaries/basic-salaries/export', [EmployeeSalaryController::class, 'exportBasicSalaries'])->name('employee-salaries.basic-salaries.export');
+        Route::get('employee-salaries/basic-salaries/import', [EmployeeSalaryController::class, 'basicSalaryImport'])->name('employee-salaries.basic-salaries.import');
+        Route::post('employee-salaries/basic-salaries/import', [EmployeeSalaryController::class, 'importBasicSalaries'])->name('employee-salaries.basic-salaries.import.store');
+        Route::get('employee-salaries/increases/export', [EmployeeSalaryController::class, 'exportSalaryIncreases'])->name('employee-salaries.increases.export');
+        Route::get('employee-salaries/increases/import', [EmployeeSalaryController::class, 'salaryIncreaseImport'])->name('employee-salaries.increases.import');
+        Route::post('employee-salaries/increases/import', [EmployeeSalaryController::class, 'importSalaryIncreases'])->name('employee-salaries.increases.import.store');
         Route::get('employee-salaries/import-csv', [EmployeeSalaryController::class, 'salaryImport'])->name('employee-salaries.import-csv.show');
         Route::post('employee-salaries/import-csv', [EmployeeSalaryController::class, 'importSalaries'])->name('employee-salaries.import-csv.store');
         Route::patch('employee-salaries/update-cycle/{employeeId}/{cycle}', [EmployeeSalaryController::class, 'changeSalaryCycle'])->name('employee-salaries.update-salary-cycle');

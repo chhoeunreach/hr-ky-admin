@@ -6,13 +6,28 @@
         @csrf
         @method($deleting ? 'DELETE' : 'PUT')
         @if(!$deleting)
+            @php $hasExactEffectiveTime = \Illuminate\Support\Facades\Schema::hasColumn('salary_revise_histories', 'effective_at'); @endphp
             <div class="row g-3 mb-4">
-                @foreach(['salary_revised_on' => 'salary_revised_on', 'date_from' => 'applicable_from', 'date_to' => 'date_to'] as $field => $label)
+                @foreach(['salary_revised_on' => 'salary_revised_on', 'date_to' => 'date_to'] as $field => $label)
                     <div class="col-md-4">
                         <label for="review_{{ $field }}" class="form-label">{{ __('index.' . $label) }}</label>
                         <input class="form-control" type="date" id="review_{{ $field }}" name="{{ $field }}" value="{{ $history->{$field} }}" @if($field !== 'date_to') required max="{{ now()->toDateString() }}" @endif>
                     </div>
                 @endforeach
+                @if($hasExactEffectiveTime)
+                    @php
+                        $effectiveAtValue = $history->effective_at?->format('Y-m-d\\TH:i') ?: ($history->date_from ? $history->date_from.'T00:00' : '');
+                    @endphp
+                    <div class="col-md-4">
+                        <label for="review_effective_at" class="form-label">{{ __('index.effective_at') }}</label>
+                        <input class="form-control" type="datetime-local" step="60" id="review_effective_at" name="effective_at" value="{{ $effectiveAtValue }}" max="{{ now()->format('Y-m-d\\TH:i') }}">
+                    </div>
+                @else
+                    <div class="col-md-4">
+                        <label for="review_date_from" class="form-label">{{ __('index.applicable_from') }}</label>
+                        <input class="form-control" type="date" id="review_date_from" name="date_from" value="{{ $history->date_from }}" required max="{{ now()->toDateString() }}">
+                    </div>
+                @endif
                 @foreach(['base_salary' => 'old_salary', 'revised_salary' => 'new_salary'] as $field => $label)
                     <div class="col-md-6">
                         <label for="review_{{ $field }}" class="form-label">{{ __('index.' . $label) }} · {{ __('index.annual_salary') }} ({{ $currency }})</label>

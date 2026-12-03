@@ -81,8 +81,13 @@
                     <legend class="h6 border-bottom pb-2">3. {{ __('index.salary_manage_confirm') }}</legend>
                     <div class="row g-3">
                         <div class="col-md-4">
-                            <label class="form-label" for="date_from">{{ __('index.effective_date') }} *</label>
-                            <input type="date" class="form-control" id="date_from" name="date_from" required max="{{ now()->toDateString() }}" value="{{ old('date_from', now()->toDateString()) }}">
+                            @if(\Illuminate\Support\Facades\Schema::hasColumn('salary_revise_histories', 'effective_at'))
+                                <label class="form-label" for="effective_at">{{ __('index.effective_at') }} *</label>
+                                <input type="datetime-local" step="60" class="form-control" id="effective_at" name="effective_at" required max="{{ now()->format('Y-m-d\\TH:i') }}" value="{{ old('effective_at', now()->format('Y-m-d\\TH:i')) }}">
+                            @else
+                                <label class="form-label" for="date_from">{{ __('index.effective_date') }} *</label>
+                                <input type="date" class="form-control" id="date_from" name="date_from" required max="{{ now()->toDateString() }}" value="{{ old('date_from', now()->toDateString()) }}">
+                            @endif
                             <p class="form-text">{{ __('index.salary_manage_date_help') }}</p>
                         </div>
                         <div class="col-md-8">
