@@ -73,6 +73,8 @@ return [
     'save_dispatch' => 'Dispatch Delivery',
     'auto_refresh' => 'Auto-refresh (10s)',
     'fit_all_drivers' => 'Fit All Drivers',
+    'fullscreen_map' => 'Fullscreen',
+    'exit_fullscreen' => 'Exit Fullscreen',
     'no_active_drivers' => 'No active drivers in-transit currently',
     'no_deliveries_found' => 'No delivery records found',
     'no_deliveries_help' => 'When dispatches are assigned, records will appear here.',

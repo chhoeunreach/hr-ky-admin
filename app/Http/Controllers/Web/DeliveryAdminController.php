@@ -139,6 +139,8 @@ class DeliveryAdminController extends Controller
             ->when($filters['to'] ?? null, fn ($q, $v) => $q->whereDate('created_at', '<=', $v))
             ->when($filters['driver_id'] ?? null, fn ($q, $v) => $q->where('user_id', $v));
         $summary = (clone $query)->selectRaw("COUNT(*) as delivery_count, COALESCE(SUM(distance_km),0) as distance_total, COALESCE(SUM(amount + adjustment_amount),0) as commission_total, COALESCE(SUM(CASE WHEN status='paid' THEN amount + adjustment_amount ELSE 0 END),0) as paid_total")->first();
+        $summary->customer_delivery_count = (clone $query)->whereHas('delivery', fn ($q) => $q->where('delivery_type', Delivery::TYPE_CUSTOMER))->count();
+        $summary->branch_delivery_count = (clone $query)->whereHas('delivery', fn ($q) => $q->where('delivery_type', Delivery::TYPE_BRANCH))->count();
         $entries = $query->latest()->paginate(25)->withQueryString();
         return view('admin.deliveries.commissions', compact('rules', 'drivers', 'branches', 'entries', 'filters', 'summary'));
     }

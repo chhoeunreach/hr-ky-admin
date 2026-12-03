@@ -137,6 +137,7 @@
         @media (max-width: 575.98px) {
             .fleet-kpi-chip { min-width: calc(50% - 6px); flex: 1 1 calc(50% - 6px); padding: 5px 9px; }
             .fleet-kpi-label { white-space: normal; }
+            .fleet-kpi-strip { top: 118px !important; }
         }
     </style>
 @endsection
@@ -460,7 +461,7 @@
                     </div>
                     <div class="d-flex align-items-center gap-2">
                         <button type="button" class="btn btn-sm btn-light border shadow-sm fw-semibold" id="btnFitAllFleet">
-                            <i class="fa-solid fa-expand me-1 text-primary"></i> {{ __('deliveries.fit_all_drivers') }}
+                            <i class="fa-solid fa-crosshairs me-1 text-primary"></i> {{ __('deliveries.fit_all_drivers') }}
                         </button>
                         <button type="button" class="btn btn-sm btn-light border shadow-sm fw-semibold" id="btnRefreshFleet">
                             <i class="fa-solid fa-arrows-rotate text-success"></i>
@@ -742,10 +743,22 @@ document.addEventListener('DOMContentLoaded', function () {
     let fleetMap = null;
     let fleetMarkersGroup = null;
     let fleetPollingTimer = null;
+    let fleetHasFitted = false;
 
     tabMapBtn.addEventListener('shown.bs.tab', function () {
         initOrUpdateFleetMap();
         startFleetPolling();
+    });
+
+    tabMapBtn.addEventListener('hide.bs.tab', function () {
+        // Leave fullscreen when switching back to the list view
+        if (isFleetFullscreen()) {
+            exitFleetFullscreen();
+        }
+        if (fleetPollingTimer) {
+            clearInterval(fleetPollingTimer);
+            fleetPollingTimer = null;
+        }
     });
 
     function initOrUpdateFleetMap() {
@@ -754,7 +767,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         if (!fleetMap) {
             fleetMap = L.map(mapContainer, {
-                zoomControl: true,
+                zoomControl: false,
                 attributionControl: true
             }).setView([11.5564, 104.9282], 12);
 
@@ -763,10 +776,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 attribution: '&copy; OpenStreetMap'
             }).addTo(fleetMap);
 
+            L.control.zoom({ position: 'bottomleft' }).addTo(fleetMap);
+
             fleetMarkersGroup = L.featureGroup().addTo(fleetMap);
         }
 
         fleetMap.invalidateSize();
+        fleetHasFitted = false; // re-fit when the tab is reopened
         fetchFleetLocations();
     }
 
@@ -836,10 +852,11 @@ document.addEventListener('DOMContentLoaded', function () {
                     }
                 });
 
-                if (fleetMarkersGroup.getLayers().length > 0) {
+                if (fleetMarkersGroup.getLayers().length > 0 && !fleetHasFitted) {
                     const bounds = fleetMarkersGroup.getBounds();
                     if (bounds.isValid()) {
                         fleetMap.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+                        fleetHasFitted = true;
                     }
                 }
             })
@@ -974,6 +991,7 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('btnFitAllFleet').addEventListener('click', function () {
         if (fleetMarkersGroup && fleetMarkersGroup.getLayers().length > 0) {
             fleetMap.fitBounds(fleetMarkersGroup.getBounds(), { padding: [40, 40], maxZoom: 15 });
+            fleetHasFitted = true;
         }
     });
 
