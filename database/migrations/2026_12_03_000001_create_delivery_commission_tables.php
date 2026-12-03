@@ -25,7 +25,8 @@ return new class extends Migration
             $table->date('effective_to')->nullable();
             $table->boolean('active')->default(true);
             $table->timestamps();
-            $table->index(['active', 'effective_from', 'effective_to']);
+            // Avoid MySQL's 64-character identifier limit for Laravel's
+            // generated name on this long table name.
             });
         }
 

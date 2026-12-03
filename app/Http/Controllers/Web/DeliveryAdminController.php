@@ -21,8 +21,6 @@ class DeliveryAdminController extends Controller
      */
     public function index(Request $request)
     {
-        $today = Carbon::now('Asia/Phnom_Penh')->toDateString();
-
         $filters = $request->validate([
             'status' => 'nullable|string|in:all,active,pending,in_transit,arrived,delivered,cancelled',
             'date' => 'nullable|date_format:Y-m-d',
@@ -73,15 +71,8 @@ class DeliveryAdminController extends Controller
         }
 
         // KPIs calculation
-        $summary = [
-            'total_today' => Delivery::whereDate('created_at', $today)->count(),
-            'in_transit' => Delivery::where('status', Delivery::STATUS_IN_TRANSIT)->count(),
-            'delivered_today' => Delivery::where('status', Delivery::STATUS_DELIVERED)->whereDate('completed_at', $today)->count(),
-            'pending' => Delivery::where('status', Delivery::STATUS_PENDING)->count(),
-            'active_drivers' => Delivery::whereIn('status', [Delivery::STATUS_IN_TRANSIT, Delivery::STATUS_ARRIVED])
-                ->distinct('user_id')
-                ->count('user_id'),
-        ];
+        $summary = $this->todayKpis();
+        $summary['pending'] = Delivery::where('status', Delivery::STATUS_PENDING)->count();
 
         $perPage = ($filters['per_page'] ?? '25') === 'all' ? 1000 : (int) ($filters['per_page'] ?? 25);
         $rows = $query->latest('id')->paginate($perPage)->withQueryString();
@@ -230,7 +221,25 @@ class DeliveryAdminController extends Controller
             'status' => true,
             'count' => $deliveries->count(),
             'deliveries' => $deliveries,
+            'kpi' => $this->todayKpis(),
         ]);
+    }
+
+    /**
+     * Today's delivery KPIs (shared by index view & live map polling)
+     */
+    private function todayKpis(): array
+    {
+        $today = Carbon::now('Asia/Phnom_Penh')->toDateString();
+
+        return [
+            'total_today' => Delivery::whereDate('created_at', $today)->count(),
+            'in_transit' => Delivery::where('status', Delivery::STATUS_IN_TRANSIT)->count(),
+            'delivered_today' => Delivery::where('status', Delivery::STATUS_DELIVERED)->whereDate('completed_at', $today)->count(),
+            'active_drivers' => Delivery::whereIn('status', [Delivery::STATUS_IN_TRANSIT, Delivery::STATUS_ARRIVED])
+                ->distinct('user_id')
+                ->count('user_id'),
+        ];
     }
 
     /**

@@ -446,7 +446,7 @@
 
         {{-- Tab 2: Live Fleet Map --}}
         <div class="tab-pane fade" id="tab-map-pane" role="tabpanel" aria-labelledby="tab-map-btn">
-            <div class="dr-card p-0 overflow-hidden position-relative border rounded-3 shadow-xs">
+            <div class="dr-card p-0 overflow-hidden position-relative border rounded-3 shadow-xs" id="fleetMapCard">
                 {{-- Floating Top Map Action Bar --}}
                 <div class="position-absolute top-0 start-0 end-0 m-3 d-flex flex-wrap align-items-center justify-content-between gap-2" style="z-index: 1000;">
                     <div class="bg-white p-2 rounded-3 shadow-sm border d-flex align-items-center gap-2">
@@ -465,11 +465,49 @@
                         <button type="button" class="btn btn-sm btn-light border shadow-sm fw-semibold" id="btnRefreshFleet">
                             <i class="fa-solid fa-arrows-rotate text-success"></i>
                         </button>
+                        <button type="button" class="btn btn-sm btn-dark shadow-sm fw-semibold" id="btnToggleFleetFullscreen" title="{{ __('deliveries.fullscreen_map') }}">
+                            <i class="fa-solid fa-expand me-1"></i> <span id="fleetFullscreenLabel">{{ __('deliveries.fullscreen_map') }}</span>
+                        </button>
+                    </div>
+                </div>
+
+                {{-- Floating KPI Overlay (live stats) --}}
+                <div class="position-absolute fleet-kpi-strip d-flex flex-wrap gap-2" style="top: 76px; left: 12px; right: 12px; z-index: 1000;" aria-label="Live fleet KPIs">
+                    <div class="fleet-kpi-chip">
+                        <i class="fa-solid fa-boxes-packing text-primary"></i>
+                        <div>
+                            <div class="fleet-kpi-label">{{ __('deliveries.kpi_total_today') }}</div>
+                            <div class="fleet-kpi-value" id="fleetKpiTotalToday">{{ number_format($summary['total_today']) }}</div>
+                        </div>
+                    </div>
+                    <div class="fleet-kpi-chip">
+                        <i class="fa-solid fa-truck-arrow-right text-success"></i>
+                        <div>
+                            <div class="fleet-kpi-label">{{ __('deliveries.kpi_in_transit') }}</div>
+                            <div class="fleet-kpi-value text-success" id="fleetKpiInTransit">
+                                @if($summary['in_transit'] > 0)<span class="delivery-pulse-dot"></span>@endif
+                                <span>{{ number_format($summary['in_transit']) }}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="fleet-kpi-chip">
+                        <i class="fa-solid fa-circle-check text-info"></i>
+                        <div>
+                            <div class="fleet-kpi-label">{{ __('deliveries.kpi_delivered_today') }}</div>
+                            <div class="fleet-kpi-value" id="fleetKpiDeliveredToday">{{ number_format($summary['delivered_today']) }}</div>
+                        </div>
+                    </div>
+                    <div class="fleet-kpi-chip">
+                        <i class="fa-solid fa-motorcycle text-warning"></i>
+                        <div>
+                            <div class="fleet-kpi-label">{{ __('deliveries.kpi_active_drivers') }}</div>
+                            <div class="fleet-kpi-value" id="fleetKpiActiveDrivers">{{ number_format($summary['active_drivers']) }}</div>
+                        </div>
                     </div>
                 </div>
 
                 {{-- Leaflet Map Container --}}
-                <div id="fleetMap" style="min-height: 600px; height: 68vh; width: 100%; background: #f8fafc;"></div>
+                <div id="fleetMap" style="min-height: 600px; height: 72vh; width: 100%; background: #f8fafc;"></div>
             </div>
         </div>
     </div>
@@ -743,6 +781,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
                 document.getElementById('badgeActiveFleetCount').textContent = deliveries.length;
 
+                // Sync map KPI overlay with live data
+                updateFleetKpis(data.kpi, deliveries);
+
                 deliveries.forEach(function (d) {
                     if (!d.current_latitude || !d.current_longitude) return;
 
@@ -808,6 +849,125 @@ document.addEventListener('DOMContentLoaded', function () {
     function startFleetPolling() {
         if (fleetPollingTimer) clearInterval(fleetPollingTimer);
         fleetPollingTimer = setInterval(fetchFleetLocations, 10000); // 10s interval
+    }
+
+    function formatKpiNumber(value) {
+        const n = Number(value || 0);
+        return isNaN(n) ? '0' : n.toLocaleString();
+    }
+
+    function updateFleetKpis(kpi, deliveries) {
+        const totalEl = document.getElementById('fleetKpiTotalToday');
+        const transitEl = document.getElementById('fleetKpiInTransit');
+        const deliveredEl = document.getElementById('fleetKpiDeliveredToday');
+        const driversEl = document.getElementById('fleetKpiActiveDrivers');
+        if (!totalEl || !transitEl || !deliveredEl || !driversEl) return;
+
+        if (kpi) {
+            totalEl.textContent = formatKpiNumber(kpi.total_today);
+            transitEl.innerHTML = (Number(kpi.in_transit) > 0 ? '<span class="delivery-pulse-dot"></span>' : '')
+                + '<span>' + formatKpiNumber(kpi.in_transit) + '</span>';
+            deliveredEl.textContent = formatKpiNumber(kpi.delivered_today);
+            driversEl.textContent = formatKpiNumber(kpi.active_drivers);
+        } else {
+            // Fallback: derive from live fleet payload
+            const inTransit = deliveries.filter(d => d.status === 'in_transit').length;
+            const activeDrivers = new Set(deliveries.map(d => d.driver_name)).size;
+            transitEl.innerHTML = (inTransit > 0 ? '<span class="delivery-pulse-dot"></span>' : '')
+                + '<span>' + formatKpiNumber(inTransit) + '</span>';
+            driversEl.textContent = formatKpiNumber(activeDrivers);
+        }
+    }
+
+    // -------------------------------------------------------------
+    // Fullscreen (Full Manage) mode for the fleet map
+    // -------------------------------------------------------------
+    const fleetMapCard = document.getElementById('fleetMapCard');
+    const btnToggleFleetFullscreen = document.getElementById('btnToggleFleetFullscreen');
+    const fleetFullscreenLabel = document.getElementById('fleetFullscreenLabel');
+    let fleetCssFullscreen = false;
+
+    function isFleetFullscreen() {
+        return fleetCssFullscreen
+            || document.fullscreenElement === fleetMapCard
+            || document.webkitFullscreenElement === fleetMapCard;
+    }
+
+    function syncFleetFullscreenUi() {
+        const active = isFleetFullscreen();
+        if (btnToggleFleetFullscreen) {
+            const icon = btnToggleFleetFullscreen.querySelector('i');
+            if (icon) icon.className = active ? 'fa-solid fa-compress me-1' : 'fa-solid fa-expand me-1';
+        }
+        if (fleetFullscreenLabel) {
+            fleetFullscreenLabel.textContent = active
+                ? "{{ __('deliveries.exit_fullscreen') }}"
+                : "{{ __('deliveries.fullscreen_map') }}";
+        }
+        // Leaflet needs a resize nudge after the layout changes
+        setTimeout(() => { if (fleetMap) fleetMap.invalidateSize(); }, 250);
+        setTimeout(() => { if (fleetMap) fleetMap.invalidateSize(); }, 600);
+    }
+
+    function enterFleetFullscreen() {
+        const el = fleetMapCard;
+        const req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (req) {
+            const result = req.call(el);
+            if (result && result.catch) {
+                result.catch(() => applyCssFleetFullscreen(true));
+            }
+        } else {
+            applyCssFleetFullscreen(true);
+        }
+        // Fallback state for browsers where promise may not exist
+        setTimeout(syncFleetFullscreenUi, 350);
+    }
+
+    function exitFleetFullscreen() {
+        if (document.fullscreenElement || document.webkitFullscreenElement) {
+            const exit = document.exitFullscreen || document.webkitExitFullscreen;
+            if (exit) exit.call(document);
+        }
+        applyCssFleetFullscreen(false);
+        setTimeout(syncFleetFullscreenUi, 350);
+    }
+
+    function applyCssFleetFullscreen(on) {
+        fleetCssFullscreen = on;
+        if (!fleetMapCard) return;
+        fleetMapCard.classList.toggle('is-fleet-fullscreen', on);
+        document.body.classList.toggle('fleet-fullscreen-lock', on);
+        syncFleetFullscreenUi();
+    }
+
+    if (btnToggleFleetFullscreen && fleetMapCard) {
+        btnToggleFleetFullscreen.addEventListener('click', function () {
+            if (isFleetFullscreen()) {
+                exitFleetFullscreen();
+            } else {
+                enterFleetFullscreen();
+            }
+        });
+
+        ['fullscreenchange', 'webkitfullscreenchange'].forEach(evt => {
+            document.addEventListener(evt, function () {
+                const nativeActive = document.fullscreenElement === fleetMapCard
+                    || document.webkitFullscreenElement === fleetMapCard;
+                if (!nativeActive && fleetCssFullscreen) {
+                    applyCssFleetFullscreen(false);
+                } else {
+                    syncFleetFullscreenUi();
+                }
+            });
+        });
+
+        // ESC key support for the CSS fallback mode
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && fleetCssFullscreen) {
+                applyCssFleetFullscreen(false);
+            }
+        });
     }
 
     document.getElementById('btnRefreshFleet').addEventListener('click', fetchFleetLocations);
