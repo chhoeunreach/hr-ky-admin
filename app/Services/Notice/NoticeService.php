@@ -6,6 +6,7 @@ use App\Helpers\AppHelper;
 use App\Repositories\NoticeRepository;
 use Exception;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class NoticeService
 {
@@ -46,7 +47,7 @@ class NoticeService
             $validatedData['department_id'] = $validatedData['department_ids'][0] ?? null;
             $notice = $this->noticeRepo->store($validatedData);
             $notice->branches()->sync($validatedData['branch_ids']);
-            $notice->departments()->sync($validatedData['department_ids'] ?? []);
+            $this->syncNoticeDepartments($notice, $validatedData['department_ids'] ?? []);
             if ($notice) {
                 $this->createManyNoticeReceiver($notice, $validatedData);
             }
@@ -61,6 +62,18 @@ class NoticeService
     public function createManyNoticeReceiver($noticeDetail, $validatedData)
     {
         $this->noticeRepo->createManyNoticeReceiver($noticeDetail, $validatedData['receiver']);
+    }
+
+    private function syncNoticeDepartments($notice, array $departmentIds): void
+    {
+        if (!Schema::hasTable('notice_departments')) {
+            if ($departmentIds) {
+                throw new Exception('Notice department setup is incomplete. Run php artisan migrate, then try again.');
+            }
+            return;
+        }
+
+        $notice->departments()->sync($departmentIds);
     }
 
     /**
@@ -112,7 +125,7 @@ class NoticeService
             $validatedData['department_id'] = $validatedData['department_ids'][0] ?? null;
             $notice = $this->noticeRepo->update($noticeDetail, $validatedData);
             $notice->branches()->sync($validatedData['branch_ids']);
-            $notice->departments()->sync($validatedData['department_ids'] ?? []);
+            $this->syncNoticeDepartments($notice, $validatedData['department_ids'] ?? []);
             if ($notice) {
                 $deleteReceiverDetail = $this->noticeRepo->deleteNoticeReceiversDetail($notice);
                 if ($deleteReceiverDetail) {

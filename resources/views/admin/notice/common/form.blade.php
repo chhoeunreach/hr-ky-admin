@@ -46,11 +46,16 @@
                     <input type="hidden" id="notice_default_branch_id" value="{{ auth()->user()->branch_id }}">
                 @endif
                 <div class="col-12">
-                    @php($selectedDepartmentIds = array_map('strval', (array) old('department_ids', isset($noticeDetail) ? ($noticeDetail->departments->isNotEmpty() ? $noticeDetail->departments->modelKeys() : array_filter([$noticeDetail->department_id])) : [])))
+                    @php($savedDepartmentIds = isset($noticeDetail) ? ((($hasNoticeDepartments ?? false) && $noticeDetail->departments->isNotEmpty()) ? $noticeDetail->departments->modelKeys() : array_filter([$noticeDetail->department_id])) : [])
+                    @php($selectedDepartmentIds = array_map('strval', (array) old('department_ids', $savedDepartmentIds)))
                     <label for="department_ids" class="form-label">Department <span class="text-muted">(multi-select)</span></label>
                     <select class="form-select" id="department_ids" name="department_ids[]" multiple data-placeholder="Select one or more departments">
-                        @foreach($departments ?? [] as $department)
-                            <option value="{{ $department->id }}" data-branch-id="{{ $department->branch_id }}" @selected(in_array((string) $department->id, $selectedDepartmentIds, true))>{{ $department->dept_name }}</option>
+                        @foreach($companyDetail?->branches ?? [] as $branch)
+                            <optgroup label="{{ $branch->name }}" data-branch-id="{{ $branch->id }}">
+                                @foreach(($departments ?? collect())->where('branch_id', $branch->id) as $department)
+                                    <option value="{{ $department->id }}" data-branch-id="{{ $department->branch_id }}" @selected(in_array((string) $department->id, $selectedDepartmentIds, true))>{{ $department->dept_name }}</option>
+                                @endforeach
+                            </optgroup>
                         @endforeach
                     </select>
                     @error('department_ids')<div class="notice-field-error" role="alert">{{ $message }}</div>@enderror

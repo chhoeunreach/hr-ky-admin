@@ -17,6 +17,8 @@ use Carbon\Carbon;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 class NoticeController extends Controller
@@ -55,14 +57,20 @@ class NoticeController extends Controller
 
 
             $select = ['*'];
-            $with = ['noticeReceiversDetail.employee:id,name', 'branch:id,name', 'branches:id,name', 'departments:id,dept_name', 'officeTime:id,shift'];
+            $hasNoticeDepartments = Schema::hasTable('notice_departments');
+            $with = ['noticeReceiversDetail.employee:id,name', 'branch:id,name', 'branches:id,name', 'officeTime:id,shift'];
+            if ($hasNoticeDepartments) $with[] = 'departments:id,dept_name';
             $notices = $this->noticeService->getAllCompanyNotices($filterParameters, $select, $with);
 
             $with = ['branches:id,name,company_id'];
             $select = ['id', 'name'];
             $companyDetail = $this->companyRepo->getCompanyDetail($select, $with);
-            return view($this->view . 'index', compact('notices', 'filterParameters','companyDetail'));
+            return view($this->view . 'index', compact('notices', 'filterParameters','companyDetail', 'hasNoticeDepartments'));
         } catch (Exception $exception) {
+            Log::error('Notice index failed to load.', [
+                'exception' => $exception,
+                'user_id' => auth('admin')->id() ?? auth()->id(),
+            ]);
             return redirect()->back()->with('danger', $exception->getMessage());
         }
     }
@@ -75,10 +83,11 @@ class NoticeController extends Controller
             $with = ['branches:id,name,company_id'];
             $select = ['id', 'name'];
             $companyDetail = $this->companyRepo->getCompanyDetail($select, $with);
-            $departments = Department::where('company_id', AppHelper::getAuthUserCompanyId())->where('is_active', 1)->orderBy('dept_name')->get(['id', 'dept_name', 'branch_id']);
+            $hasNoticeDepartments = Schema::hasTable('notice_departments');
+            $departments = Department::where('company_id', AppHelper::getAuthUserCompanyId())->where('is_active', 1)->orderBy('dept_name')->get(['id', 'dept_name', 'branch_id'])->unique('id')->values();
             $officeTimes = OfficeTime::where('company_id', AppHelper::getAuthUserCompanyId())->where('is_active', 1)->orderBy('opening_time')->get(['id', 'shift', 'opening_time', 'closing_time', 'branch_id']);
             return view($this->view . 'create',
-                compact('companyDetail', 'departments', 'officeTimes')
+                compact('companyDetail', 'departments', 'officeTimes', 'hasNoticeDepartments')
             );
         } catch (Exception $exception) {
             return redirect()->back()->with('danger', $exception->getMessage());
@@ -207,7 +216,9 @@ class NoticeController extends Controller
     {
         $this->authorize('edit_notice');
         try {
-            $with = ['noticeReceiversDetail', 'branches:id,name', 'departments:id,dept_name'];
+            $hasNoticeDepartments = Schema::hasTable('notice_departments');
+            $with = ['noticeReceiversDetail', 'branches:id,name'];
+            if ($hasNoticeDepartments) $with[] = 'departments:id,dept_name';
             $selectNotice = ['*'];
             $noticeDetail = $this->noticeService->findOrFailNoticeDetailById($id, $selectNotice, $with);
             $receiverUserIds = [];
@@ -219,10 +230,10 @@ class NoticeController extends Controller
             $with = ['branches:id,name,company_id'];
             $select = ['id', 'name'];
             $companyDetail = $this->companyRepo->getCompanyDetail($select, $with);
-            $departments = Department::where('company_id', AppHelper::getAuthUserCompanyId())->where('is_active', 1)->orderBy('dept_name')->get(['id', 'dept_name', 'branch_id']);
+            $departments = Department::where('company_id', AppHelper::getAuthUserCompanyId())->where('is_active', 1)->orderBy('dept_name')->get(['id', 'dept_name', 'branch_id'])->unique('id')->values();
             $officeTimes = OfficeTime::where('company_id', AppHelper::getAuthUserCompanyId())->where('is_active', 1)->orderBy('opening_time')->get(['id', 'shift', 'opening_time', 'closing_time', 'branch_id']);
 
-            return view($this->view . 'edit', compact('noticeDetail', 'receiverUserIds','companyDetail', 'departments', 'officeTimes'));
+            return view($this->view . 'edit', compact('noticeDetail', 'receiverUserIds','companyDetail', 'departments', 'officeTimes', 'hasNoticeDepartments'));
         } catch (Exception $exception) {
             return redirect()->back()->with('danger', $exception->getMessage());
         }

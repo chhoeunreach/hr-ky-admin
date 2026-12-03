@@ -255,7 +255,11 @@
                 if (!$select.length) return;
                 $select.find('option').each(function () {
                     if (!this.value) return;
-                    $(this).prop('disabled', !branchIds.includes(String($(this).data('branch-id'))));
+                    const visible = branchIds.includes(String($(this).data('branch-id')));
+                    $(this).prop('disabled', !visible).toggle(visible);
+                });
+                $select.find('optgroup[data-branch-id]').each(function () {
+                    $(this).toggle(branchIds.includes(String($(this).data('branch-id'))));
                 });
                 const validValues = $select.find('option:selected:not(:disabled)').map(function () { return this.value; }).get();
                 $select.val(selector === '#department_ids' ? validValues : (validValues[0] || '')).trigger('change.select2');
