@@ -1200,6 +1200,10 @@ require app_path('Modules/DailyRecords/web.php');
 /** Admin Delivery Management */
 Route::prefix('admin/deliveries')->name('admin.deliveries.')->middleware(['web', 'admin.auth', 'permission'])
     ->controller(\App\Http\Controllers\Web\DeliveryAdminController::class)->group(function () {
+        Route::get('commissions', 'commissions')->name('commissions');
+        Route::post('commission-rules', 'storeCommissionRule')->name('commission-rules.store');
+        Route::post('commission-rules/{rule}/toggle', 'toggleCommissionRule')->name('commission-rules.toggle');
+        Route::post('commissions/{commission}/status', 'updateCommissionStatus')->name('commissions.status');
         Route::get('/', 'index')->name('index');
         Route::post('/', 'store')->name('store');
         Route::get('live-locations', 'liveLocations')->name('live-locations');

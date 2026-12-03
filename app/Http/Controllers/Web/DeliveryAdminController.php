@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Web;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Delivery;
+use App\Models\DeliveryCommission;
+use App\Models\DeliveryCommissionRule;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -129,6 +131,58 @@ class DeliveryAdminController extends Controller
             'branches',
             'activeFleet'
         ));
+    }
+
+    /** Commission rule configuration and driver settlement report. */
+    public function commissions(Request $request)
+    {
+        $filters = $request->validate([
+            'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d|after_or_equal:from',
+            'driver_id' => 'nullable|integer|exists:users,id',
+        ]);
+        $rules = DeliveryCommissionRule::orderByDesc('active')->orderByDesc('effective_from')->get();
+        $drivers = User::where('is_active', true)->orderBy('name')->get(['id', 'name']);
+        $branches = Branch::orderBy('name')->get(['id', 'name']);
+        $query = DeliveryCommission::with(['user:id,name', 'delivery:id,tracking_code,completed_at'])
+            ->when($filters['from'] ?? null, fn ($q, $v) => $q->whereDate('created_at', '>=', $v))
+            ->when($filters['to'] ?? null, fn ($q, $v) => $q->whereDate('created_at', '<=', $v))
+            ->when($filters['driver_id'] ?? null, fn ($q, $v) => $q->where('user_id', $v));
+        $summary = (clone $query)->selectRaw("COUNT(*) as delivery_count, COALESCE(SUM(distance_km),0) as distance_total, COALESCE(SUM(amount + adjustment_amount),0) as commission_total, COALESCE(SUM(CASE WHEN status='paid' THEN amount + adjustment_amount ELSE 0 END),0) as paid_total")->first();
+        $entries = $query->latest()->paginate(25)->withQueryString();
+        return view('admin.deliveries.commissions', compact('rules', 'drivers', 'branches', 'entries', 'filters', 'summary'));
+    }
+
+    public function storeCommissionRule(Request $request)
+    {
+        $data = $request->validate([
+            'name' => 'required|string|max:150', 'calculation_method' => 'required|in:per_delivery,per_km,both',
+            'amount_per_delivery' => 'required|numeric|min:0', 'amount_per_km' => 'required|numeric|min:0',
+            'user_id' => 'nullable|exists:users,id', 'branch_id' => 'nullable|exists:branches,id',
+            'delivery_type' => 'nullable|in:customer,branch', 'effective_from' => 'required|date',
+            'effective_to' => 'nullable|date|after_or_equal:effective_from',
+        ]);
+        $data['active'] = $request->boolean('active');
+        DeliveryCommissionRule::create($data);
+        return back()->with('success', 'បានរក្សាទុកច្បាប់កម្រៃជើងសារ។');
+    }
+
+    public function updateCommissionStatus(Request $request, DeliveryCommission $commission)
+    {
+        $data = $request->validate(['action' => 'required|in:approve,pay,adjust', 'payment_reference' => 'nullable|string|max:100', 'adjustment_amount' => 'nullable|numeric', 'adjustment_reason' => 'required_if:action,adjust|nullable|string|max:1000']);
+        if ($data['action'] === 'approve' && $commission->status === 'pending') {
+            $commission->update(['status' => 'approved', 'approved_by' => auth()->id(), 'approved_at' => now()]);
+        } elseif ($data['action'] === 'pay' && $commission->status === 'approved') {
+            $commission->update(['status' => 'paid', 'paid_at' => now(), 'payment_reference' => $data['payment_reference'] ?? null]);
+        } elseif ($data['action'] === 'adjust' && $commission->status !== 'paid') {
+            $commission->update(['adjustment_amount' => $data['adjustment_amount'] ?? 0, 'adjustment_reason' => $data['adjustment_reason']]);
+        }
+        return back()->with('success', 'បានធ្វើបច្ចុប្បន្នភាពកម្រៃជើងសារ។');
+    }
+
+    public function toggleCommissionRule(DeliveryCommissionRule $rule)
+    {
+        $rule->update(['active' => !$rule->active]);
+        return back()->with('success', 'បានកែប្រែស្ថានភាពច្បាប់អត្រា។');
     }
 
     /**

@@ -78,6 +78,66 @@
 
         #modalDeliveryPhotoViewer { z-index: 1070 !important; }
         .modal-backdrop.viewer-backdrop { z-index: 1065 !important; }
+
+        /* ---------- Live Fleet Map: fullscreen & KPI overlay ---------- */
+        #fleetMapCard {
+            transition: border-radius 0.2s ease;
+        }
+        #fleetMapCard.is-fleet-fullscreen {
+            position: fixed !important;
+            inset: 0;
+            z-index: 1090;
+            border-radius: 0 !important;
+            margin: 0;
+            width: 100vw;
+            height: 100vh;
+        }
+        #fleetMapCard.is-fleet-fullscreen #fleetMap,
+        #fleetMapCard:fullscreen #fleetMap,
+        #fleetMapCard:-webkit-full-screen #fleetMap {
+            height: 100vh !important;
+            min-height: 100vh !important;
+        }
+        #fleetMapCard:fullscreen,
+        #fleetMapCard:-webkit-full-screen {
+            border-radius: 0 !important;
+        }
+        body.fleet-fullscreen-lock { overflow: hidden; }
+
+        .fleet-kpi-strip { max-width: 100%; }
+        .fleet-kpi-chip {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(255, 255, 255, 0.95);
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 6px 12px;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+            backdrop-filter: blur(4px);
+            min-width: 148px;
+        }
+        .fleet-kpi-chip i { font-size: 15px; }
+        .fleet-kpi-label {
+            font-size: 10px;
+            color: #64748b;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.02em;
+            white-space: nowrap;
+        }
+        .fleet-kpi-value {
+            font-size: 16px;
+            font-weight: 800;
+            color: #0f172a;
+            line-height: 1.15;
+            display: flex;
+            align-items: center;
+        }
+        @media (max-width: 575.98px) {
+            .fleet-kpi-chip { min-width: calc(50% - 6px); flex: 1 1 calc(50% - 6px); padding: 5px 9px; }
+            .fleet-kpi-label { white-space: normal; }
+        }
     </style>
 @endsection
 
@@ -93,6 +153,7 @@
             </ol>
         </nav>
         <div class="d-flex flex-wrap align-items-center gap-2">
+            <a class="dr-btn-outline" href="{{ route('admin.deliveries.commissions') }}"><i class="fa-solid fa-coins"></i><span>កម្រៃជើងសារ</span></a>
             <a class="dr-btn-outline" href="{{ route('admin.daily-records.branch-routes') }}">
                 <i class="fa-solid fa-route"></i>
                 <span>{{ __('daily_records.branch_route_management') }}</span>

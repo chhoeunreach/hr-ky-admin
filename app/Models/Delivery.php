@@ -10,6 +10,15 @@ class Delivery extends Model
 {
     use HasFactory;
 
+    protected static function booted(): void
+    {
+        static::saved(function (Delivery $delivery) {
+            if ($delivery->wasChanged('status') && $delivery->status === self::STATUS_DELIVERED) {
+                app(\App\Services\DeliveryCommissionRecorder::class)->record($delivery);
+            }
+        });
+    }
+
     const STATUS_PENDING = 'pending';
     const STATUS_IN_TRANSIT = 'in_transit';
     const STATUS_ARRIVED = 'arrived';
