@@ -29,41 +29,46 @@
         <div class="notice-form-section">
             <div class="notice-form-section-heading"><i data-feather="users"></i><h6>{{ __('notice.recipients_heading') }}</h6></div>
             <div class="row g-3 mb-3">
+                @if(!isset(auth()->user()->branch_id))
+                    @php($selectedBranchIds = array_map('strval', (array) old('branch_ids', isset($noticeDetail) ? ($noticeDetail->branches->isNotEmpty() ? $noticeDetail->branches->modelKeys() : [$noticeDetail->branch_id]) : [])))
+                    <div class="col-12 notice-branch-field">
+                        <label for="branch_id" class="form-label">Branch <span class="text-danger">*</span></label>
+                        <select class="form-select" id="branch_id" name="branch_ids[]" multiple required data-placeholder="{{ __('notice.branch_placeholder') }}">
+                            @foreach($companyDetail?->branches ?? [] as $branch)
+                                <option value="{{ $branch->id }}" @selected(in_array((string) $branch->id, $selectedBranchIds, true))>{{ $branch->name }}</option>
+                            @endforeach
+                        </select>
+                        <p class="notice-field-hint">Choose one or more branches first. Department and office time choices will follow the selected branches.</p>
+                        @error('branch_ids')<div class="notice-field-error" role="alert">{{ $message }}</div>@enderror
+                        @error('branch_ids.*')<div class="notice-field-error" role="alert">{{ $message }}</div>@enderror
+                    </div>
+                @else
+                    <input type="hidden" id="notice_default_branch_id" value="{{ auth()->user()->branch_id }}">
+                @endif
                 <div class="col-12">
-                    <label for="department_id" class="form-label">Department</label>
-                    <select class="form-select" id="department_id" name="department_id">
-                        <option value="">All departments</option>
+                    @php($selectedDepartmentIds = array_map('strval', (array) old('department_ids', isset($noticeDetail) ? ($noticeDetail->departments->isNotEmpty() ? $noticeDetail->departments->modelKeys() : array_filter([$noticeDetail->department_id])) : [])))
+                    <label for="department_ids" class="form-label">Department <span class="text-muted">(multi-select)</span></label>
+                    <select class="form-select" id="department_ids" name="department_ids[]" multiple data-placeholder="Select one or more departments">
                         @foreach($departments ?? [] as $department)
-                            <option value="{{ $department->id }}" @selected((string) old('department_id', $noticeDetail->department_id ?? '') === (string) $department->id)>{{ $department->dept_name }}</option>
+                            <option value="{{ $department->id }}" data-branch-id="{{ $department->branch_id }}" @selected(in_array((string) $department->id, $selectedDepartmentIds, true))>{{ $department->dept_name }}</option>
                         @endforeach
                     </select>
-                    @error('department_id')<div class="notice-field-error" role="alert">{{ $message }}</div>@enderror
+                    @error('department_ids')<div class="notice-field-error" role="alert">{{ $message }}</div>@enderror
+                    @error('department_ids.*')<div class="notice-field-error" role="alert">{{ $message }}</div>@enderror
                 </div>
                 <div class="col-12">
-                    <label for="office_time_id" class="form-label">Office time</label>
+                    <label for="office_time_id" class="form-label">Office time <span class="text-muted">(optional)</span></label>
                     <select class="form-select" id="office_time_id" name="office_time_id">
-                        <option value="">All office times</option>
+                        <option value="">Any office time</option>
                         @foreach($officeTimes ?? [] as $officeTime)
-                            <option value="{{ $officeTime->id }}" @selected((string) old('office_time_id', $noticeDetail->office_time_id ?? '') === (string) $officeTime->id)>{{ $officeTime->shift }} ({{ substr($officeTime->opening_time, 0, 5) }}–{{ substr($officeTime->closing_time, 0, 5) }})</option>
+                            <option value="{{ $officeTime->id }}" data-branch-id="{{ $officeTime->branch_id }}" @selected((string) old('office_time_id', $noticeDetail->office_time_id ?? '') === (string) $officeTime->id)>{{ $officeTime->shift }} ({{ substr($officeTime->opening_time, 0, 5) }}–{{ substr($officeTime->closing_time, 0, 5) }})</option>
                         @endforeach
                     </select>
                     @error('office_time_id')<div class="notice-field-error" role="alert">{{ $message }}</div>@enderror
                 </div>
             </div>
-            <p class="notice-form-help">Choose a department and office time to narrow the employee list below. You can still choose specific recipients.</p>
             @if(!isset(auth()->user()->branch_id))
-                <div class="notice-branch-field">
-                    <label for="branch_id" class="form-label">{{ __('index.branch') }} <span class="text-danger">*</span></label>
-                    @php($selectedBranchIds = array_map('strval', (array) old('branch_ids', isset($noticeDetail) ? ($noticeDetail->branches->isNotEmpty() ? $noticeDetail->branches->modelKeys() : [$noticeDetail->branch_id]) : [])))
-                    <select class="form-select" id="branch_id" name="branch_ids[]" multiple required aria-describedby="noticeBranchHelp" data-placeholder="{{ __('notice.branch_placeholder') }}">
-                        @foreach($companyDetail?->branches ?? [] as $branch)
-                            <option value="{{ $branch->id }}" @selected(in_array((string) $branch->id, $selectedBranchIds, true))>{{ $branch->name }}</option>
-                        @endforeach
-                    </select>
-                    <p id="noticeBranchHelp" class="notice-field-hint">{{ __('notice.branch_help') }}</p>
-                    @error('branch_ids')<div class="notice-field-error" role="alert">{{ $message }}</div>@enderror
-                    @error('branch_ids.*')<div class="notice-field-error" role="alert">{{ $message }}</div>@enderror
-                </div>
+                <p class="notice-form-help">Employee list follows the selected branches, departments, and office time.</p>
             @endif
             <p class="notice-form-help">{{ __('notice.recipients_help') }}</p>
             <label for="notice" class="form-label">{{ __('notice.select_recipients') }} <span class="text-danger">*</span></label>

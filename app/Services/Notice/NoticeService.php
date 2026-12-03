@@ -43,8 +43,10 @@ class NoticeService
             $validatedData['company_id'] = AppHelper::getAuthUserCompanyId();
             DB::beginTransaction();
             $validatedData['branch_id'] = $validatedData['branch_ids'][0];
+            $validatedData['department_id'] = $validatedData['department_ids'][0] ?? null;
             $notice = $this->noticeRepo->store($validatedData);
             $notice->branches()->sync($validatedData['branch_ids']);
+            $notice->departments()->sync($validatedData['department_ids'] ?? []);
             if ($notice) {
                 $this->createManyNoticeReceiver($notice, $validatedData);
             }
@@ -107,8 +109,10 @@ class NoticeService
         try {
             DB::beginTransaction();
             $validatedData['branch_id'] = $validatedData['branch_ids'][0];
+            $validatedData['department_id'] = $validatedData['department_ids'][0] ?? null;
             $notice = $this->noticeRepo->update($noticeDetail, $validatedData);
             $notice->branches()->sync($validatedData['branch_ids']);
+            $notice->departments()->sync($validatedData['department_ids'] ?? []);
             if ($notice) {
                 $deleteReceiverDetail = $this->noticeRepo->deleteNoticeReceiversDetail($notice);
                 if ($deleteReceiverDetail) {

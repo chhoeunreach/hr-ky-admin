@@ -26,7 +26,7 @@
                 @can('show_notice')<p class="notice-preview">{{ Str::limit($descriptionText, 110) }}</p>@endcan
             </td>
             <td><span class="notice-branch">{{ $value->branches->isNotEmpty() ? $value->branches->pluck('name')->join(', ') : ($value->branch?->name ?? '—') }}</span></td>
-            <td>{{ $value->department?->dept_name ?? 'All departments' }}</td>
+            <td>{{ $value->departments->isNotEmpty() ? $value->departments->pluck('dept_name')->join(', ') : ($value->department?->dept_name ?? 'All departments') }}</td>
             <td>{{ $value->officeTime?->shift ?? 'All office times' }}</td>
             <td class="notice-date">{{ $value->notice_publish_date ? convertDateTimeFormat($value->notice_publish_date) : __('index.not_published_yet') }}</td>
             <td class="notice-receivers" data-directory-value="{{ $receivers->implode(', ') }}">

@@ -104,6 +104,11 @@ class Notice extends Model
         return $this->belongsTo(Department::class, 'department_id');
     }
 
+    public function departments(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(Department::class, 'notice_departments');
+    }
+
     public function officeTime(): BelongsTo
     {
         return $this->belongsTo(OfficeTime::class, 'office_time_id');

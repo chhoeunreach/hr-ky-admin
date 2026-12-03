@@ -1279,8 +1279,9 @@ class UserController extends Controller
         $this->authorizeEmployeeLookup(['list_notice', 'create_notice', 'edit_notice']);
         try {
 
+            $departmentIds = array_filter((array) $request->input('department_ids', []), fn ($id) => is_numeric($id));
             $users = $this->userRepo->getAllBranchUsers($branchId, ['id','name','department_id','office_time_id'])
-                ->when($request->filled('department_id'), fn ($users) => $users->where('department_id', (int) $request->input('department_id')))
+                ->when(!empty($departmentIds), fn ($users) => $users->whereIn('department_id', $departmentIds))
                 ->when($request->filled('office_time_id'), fn ($users) => $users->where('office_time_id', (int) $request->input('office_time_id')))
                 ->values();
 

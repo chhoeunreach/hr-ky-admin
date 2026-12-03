@@ -19,10 +19,19 @@ return new class extends Migration
                 $table->unsignedBigInteger('office_time_id')->nullable();
             }
         });
+
+        if (!Schema::hasTable('notice_departments')) {
+            Schema::create('notice_departments', function (Blueprint $table) {
+                $table->foreignId('notice_id')->constrained('notices')->cascadeOnDelete();
+                $table->foreignId('department_id')->constrained('departments')->cascadeOnDelete();
+                $table->primary(['notice_id', 'department_id']);
+            });
+        }
     }
 
     public function down(): void
     {
+        Schema::dropIfExists('notice_departments');
         Schema::table('notices', function (Blueprint $table) {
             if (Schema::hasColumn('notices', 'department_id')) {
                 $table->dropForeign('notices_department_id_fk');

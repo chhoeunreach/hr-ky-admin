@@ -102,7 +102,7 @@
         });
 
         $('#branch_id').select2({placeholder: @json(__('notice.branch_placeholder')), closeOnSelect: !$('#notification').length, width: '100%'});
-        $('#department_id, #office_time_id').select2({width: '100%', allowClear: true});
+        $('#department_ids, #office_time_id').select2({width: '100%', allowClear: true});
 
 
         const updateRecipientSummary = () => {
@@ -243,6 +243,24 @@
         }
 
         let employeeLoadVersion = 0;
+        const currentBranches = () => {
+            if ($('#branch_id').length) return ($('#branch_id').val() || []).map(String);
+            const fallback = $('#notice_default_branch_id').val() || defaultBranchId;
+            return fallback ? [String(fallback)] : [];
+        };
+        const filterRecipientOptions = () => {
+            const branchIds = currentBranches();
+            ['#department_ids', '#office_time_id'].forEach(selector => {
+                const $select = $(selector);
+                if (!$select.length) return;
+                $select.find('option').each(function () {
+                    if (!this.value) return;
+                    $(this).prop('disabled', !branchIds.includes(String($(this).data('branch-id'))));
+                });
+                const validValues = $select.find('option:selected:not(:disabled)').map(function () { return this.value; }).get();
+                $select.val(selector === '#department_ids' ? validValues : (validValues[0] || '')).trigger('change.select2');
+            });
+        };
         const loadEmployees = async (selectedBranchId) => {
             const version = ++employeeLoadVersion;
             const branchIds = [].concat(selectedBranchId || []).filter(Boolean);
@@ -254,7 +272,7 @@
                 const responses = await Promise.all(branchIds.map(id => $.ajax({
                     type: 'GET',
                     url: `{{ url('admin/get-branch-employee-data') }}/${encodeURIComponent(id)}`,
-                    data: { department_id: $('#department_id').val() || '', office_time_id: $('#office_time_id').val() || '' },
+                    data: { department_ids: $('#department_ids').val() || [], office_time_id: $('#office_time_id').val() || '' },
                 })));
                 if (version !== employeeLoadVersion) return;
                 const users = new Map();
@@ -271,9 +289,9 @@
             }
         };
 
-        $('#department_id, #office_time_id').on('change', async function () {
+        $('#department_ids, #office_time_id').on('change', async function () {
             receiverUserIds = ($('#notice').val() || []).map(String);
-            const selectedBranches = $('#branch_id').length ? $('#branch_id').val() : defaultBranchId;
+            const selectedBranches = currentBranches();
             await loadEmployees(selectedBranches);
         });
 
@@ -282,22 +300,25 @@
 
             if (isAdmin) {
                 // For filter form and edit form, use provided branch ID or default
-                selectedBranchId = branchId || $('#branch_id').val() || defaultBranchId;
+                selectedBranchId = branchId || currentBranches();
 
                 $('#branch_id').on('change', async () => {
-                    const newBranchId = $('#branch_id').val();
+                    const newBranchId = currentBranches();
 
                     // Only reset receiverUserIds if not in filter mode
                     receiverUserIds = ($('#notice').val() || []).map(String);
 
+                    filterRecipientOptions();
                     await loadEmployees(newBranchId);
                 });
 
+                filterRecipientOptions();
                 if (selectedBranchId) {
                     await loadEmployees(selectedBranchId);
                 }
             } else {
                 selectedBranchId = defaultBranchId;
+                filterRecipientOptions();
                 if (selectedBranchId) {
                     await loadEmployees(selectedBranchId);
                 }
