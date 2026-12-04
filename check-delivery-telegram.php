@@ -13,6 +13,22 @@ use Illuminate\Support\Facades\Schema;
 $issues = [];
 $warns  = [];
 
+// CLI options: --send [--event=delivery_customer|delivery_branch] [--branch="Name"]
+$send     = in_array('--send', $argv, true);
+$optEvent = 'delivery_customer';
+$optBranch = null;
+foreach ($argv as $arg) {
+    if (str_starts_with($arg, '--event=')) {
+        $optEvent = substr($arg, 8);
+    } elseif (str_starts_with($arg, '--branch=')) {
+        $optBranch = substr($arg, 9);
+    }
+}
+if (!in_array($optEvent, ['delivery_customer', 'delivery_branch'], true)) {
+    fwrite(STDERR, "--event must be delivery_customer or delivery_branch\n");
+    exit(1);
+}
+
 function mask(?string $t): string
 {
     if ($t === null || $t === '') return '(empty)';
@@ -146,14 +162,54 @@ if (!hasTable('telegram_groups')) {
 }
 
 echo "\n=== 6. Queue: pending / failed SendTelegramEventNotification ===\n";
+$driver = config('queue.default');
+echo "driver: $driver\n";
+try {
+    $size = \Illuminate\Support\Facades\Queue::size();
+    echo "default queue size: $size\n";
+    if ($size > 0 && $driver !== 'sync') {
+        $warns[] = "$size job(s) waiting in the '$driver' queue -> queue worker may not be running (supervisorctl status hr-worker / php artisan queue:work).";
+    }
+} catch (\Throwable $e) {
+    echo 'queue size failed: ' . $e->getMessage() . "\n";
+}
+if ($driver === 'redis') {
+    try {
+        $redis = \Illuminate\Support\Facades\Redis::connection();
+        $qName = config('queue.connections.redis.queue', 'default');
+        $key = 'queues:' . $qName;
+        $len = (int) $redis->llen($key);
+        echo "redis $key length: $len\n";
+        foreach (array_slice($redis->lrange($key, 0, 9), 0, 10) as $raw) {
+            $p = json_decode($raw, true);
+            $name = $p['displayName'] ?? $p['job'] ?? '?';
+            echo '  queued: ' . $name
+                . ' created=' . date('Y-m-d H:i:s', (int) ($p['data']['created_at'] ?? $p['created_at'] ?? 0))
+                . "\n";
+            if (str_contains($name, 'SendTelegramEventNotification')) {
+                $warns[] = 'A SendTelegramEventNotification job is stuck in redis (created ' . date('Y-m-d H:i:s', (int) ($p['data']['created_at'] ?? 0)) . ') -> worker not consuming.';
+            }
+        }
+    } catch (\Throwable $e) {
+        echo 'redis inspect failed: ' . $e->getMessage() . "\n";
+    }
+    echo "-- worker processes --\n";
+    $ps = [];
+    @exec('pgrep -fa "[q]ueue:work|[q]ueue:listen|[h]orizon" 2>/dev/null', $ps);
+    if (!$ps) echo "(no queue worker process found via pgrep)\n";
+    foreach ($ps as $line) echo '  ' . mb_substr($line, 0, 200) . "\n";
+    $sup = [];
+    @exec('supervisorctl status hr-worker:* 2>/dev/null', $sup, $rc);
+    foreach ($sup as $line) echo '  supervisor: ' . $line . "\n";
+    if (!$ps && ($sup === [] || $rc !== 0)) {
+        $issues[] = 'QUEUE_CONNECTION=redis but no queue worker detected -> all queued Telegram notifications (including delivery) will never be sent.';
+    }
+}
 if (hasTable('jobs')) {
     $pending = DB::table('jobs')->where('payload', 'like', '%SendTelegramEventNotification%')
         ->orderBy('created_at', 'desc')->limit(10)->get(['id', 'queue', 'attempts', 'available_at', 'created_at']);
-    echo 'pending jobs: ' . $pending->count() . "\n";
+    echo 'database-driver pending jobs: ' . $pending->count() . "\n";
     foreach ($pending as $p) echo json_encode($p) . "\n";
-    if ($pending->count() > 0 && config('queue.default') !== 'sync') {
-        $warns[] = 'Queued SendTelegramEventNotification jobs waiting -> is a queue worker running? (php artisan queue:work)';
-    }
 }
 if (hasTable('failed_jobs')) {
     $failed = DB::table('failed_jobs')->where('payload', 'like', '%SendTelegramEventNotification%')
@@ -211,12 +267,63 @@ foreach ($logs as $lf) {
 }
 if (!$found) echo "(no laravel.log found)\n";
 
+echo "\n=== 8b. --send: end-to-end test through the real path ===\n";
+if ($send) {
+    try {
+        $eventKey = $optEvent; // delivery_customer | delivery_branch
+        $branchName = $optBranch;
+        if ($branchName === null && hasTable('deliveries')) {
+            $last = DB::table('deliveries')->orderByDesc('id')->first(['branch_id']);
+            if ($last?->branch_id && hasTable('branches')) {
+                $branchName = optional(DB::table('branches')->where('id', $last->branch_id)->first())->name;
+            }
+        }
+        $branchName = $branchName ?? '';
+
+        /** @var \App\Services\TelegramService $svc */
+        $svc = app(\App\Services\TelegramService::class);
+        $ref = new ReflectionMethod($svc, 'getActionRecipients');
+        $ref->setAccessible(true);
+        $recipients = $ref->invoke($svc, $eventKey, $branchName, '');
+
+        echo "event      : $eventKey\n";
+        echo "branch     : '" . $branchName . "'\n";
+        echo 'recipients : ' . ($recipients === [] ? '(NONE)' : count($recipients)) . "\n";
+        foreach ($recipients as $r) {
+            echo '  -> chat_id=' . $r['chat_id']
+                . ' topic=' . json_encode($r['topic_id'] ?? $r['group']?->topic_id ?? null)
+                . ' group=' . json_encode($r['group']?->name ?? null) . "\n";
+        }
+        if ($recipients === []) {
+            echo 'resolve error: ' . ($svc->lastError() ?? 'unknown') . "\n";
+            $issues[] = 'Recipient resolution returned empty for ' . $eventKey . ' -> nothing would be sent.';
+        } else {
+            $msg = '✅ <b>Delivery Telegram test</b> (' . date('d/m/Y H:i:s') . ")\n"
+                . "event: {$eventKey}\nbranch: " . ($branchName ?: '(none)')
+                . "\nIf you see this, the delivery notification path works.";
+            $ok = $svc->sendToAction($eventKey, $msg, 'HTML', $branchName);
+            if ($ok) {
+                echo "SEND RESULT: OK - message delivered to " . count($recipients) . " chat(s). Check the group now.\n";
+            } else {
+                echo 'SEND RESULT: FAILED - ' . ($svc->lastError() ?? 'unknown') . "\n";
+                $issues[] = 'Test send failed: ' . ($svc->lastError() ?? 'unknown');
+            }
+        }
+    } catch (\Throwable $e) {
+        echo 'EXCEPTION: ' . $e->getMessage() . "\n" . $e->getTraceAsString() . "\n";
+        $issues[] = 'Test send threw: ' . $e->getMessage();
+    }
+} else {
+    echo "(skipped - run with --send to send a test message)\n";
+}
+
 echo "\n=== SUMMARY ===\n";
 if (!$issues && !$warns) {
     echo "No obvious blockers found. If messages still don't arrive:\n";
+    echo " - note: last_triggered_at is never written by application code (only cast) -> null is not evidence of anything\n";
     echo " - check rule branch_scope matches the delivery's branch name exactly\n";
     echo " - check bot is a member of the destination group and can post (topic_id set correctly)\n";
-    echo " - send a test via admin UI (last_test_status columns above)\n";
+    echo " - run: php check-delivery-telegram.php --send   (end-to-end test through the real path)\n";
 }
 foreach ($issues as $i) echo "[BLOCKER] $i\n";
 foreach ($warns as $w) echo "[WARN] $w\n";
