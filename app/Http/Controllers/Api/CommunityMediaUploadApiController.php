@@ -57,10 +57,14 @@ class CommunityMediaUploadApiController extends Controller
             'total_chunks' => ['required', 'integer', 'min:1', 'max:256'],
             'chunk' => ['required', 'file', 'max:9216'],
         ]);
+        // Multipart form fields arrive as strings, even when Laravel validates
+        // them with the `integer` rule. Normalize them before strict comparisons.
+        $chunkIndex = (int) $data['chunk_index'];
+        $totalChunks = (int) $data['total_chunks'];
         $expectedChunks = (int) ceil($metadata['file_size'] / self::CHUNK_BYTES);
-        abort_unless($data['total_chunks'] === $expectedChunks && $data['chunk_index'] < $expectedChunks, 422, 'Invalid upload chunk index.');
-        $expectedSize = $data['chunk_index'] === $expectedChunks - 1
-            ? $metadata['file_size'] - ($data['chunk_index'] * self::CHUNK_BYTES)
+        abort_unless($totalChunks === $expectedChunks && $chunkIndex < $expectedChunks, 422, 'Invalid upload chunk index.');
+        $expectedSize = $chunkIndex === $expectedChunks - 1
+            ? $metadata['file_size'] - ($chunkIndex * self::CHUNK_BYTES)
             : self::CHUNK_BYTES;
         abort_unless((int) $request->file('chunk')->getSize() === $expectedSize, 422, 'Upload chunk size mismatch.');
 
