@@ -57,6 +57,10 @@ class SocialPostWebController extends Controller
             'post' => $socialPost,
             'items' => $items->values(),
             'canonicalUrl' => url('/p/'.$socialPost->id),
+            // Deep link the "Open in App" button uses: works as soon as the app
+            // is installed, without waiting for App Links / Universal Link
+            // verification of the https URL.
+            'customUrl' => 'kneayerng://p/'.$socialPost->id,
         ]);
     }
 

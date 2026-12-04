@@ -100,6 +100,13 @@
             margin-top: 10px; text-align: center;
             font-size: 12.5px; color: #64748b; line-height: 1.5;
         }
+        .cta .hint {
+            margin-top: 10px; padding: 10px 12px;
+            background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px;
+            font-size: 13px; color: #92400e; line-height: 1.5;
+        }
+        .cta .hint[hidden] { display: none; }
+        .cta .hint a { color: #b45309; font-weight: 700; }
         .footnote {
             margin-top: 16px; font-size: 12px; color: #94a3b8; text-align: center;
         }
@@ -157,13 +164,69 @@
         </div>
 
         <div class="cta">
-            {{-- Same URL the app claims through App Links / Universal Links, so
-                 tapping this opens the post in the app when it is installed. --}}
-            <a class="open-app" href="{{ $canonicalUrl }}">Open in App</a>
+            {{-- Opens the installed app through the kneayerng:// scheme, which
+                 needs no server-side link verification. The script keeps this
+                 page in place when the app is missing so the hint can show. --}}
+            <a class="open-app" id="open-app" href="{{ $customUrl }}">Open in App</a>
+            <p id="open-app-hint" class="hint" role="status" hidden>
+                Couldn't open the app — is KNEAYERNG HRMS installed on this device?
+                <a href="{{ url('/app') }}">Get the app</a>
+            </p>
             <p>Install the KNEAYERNG HRMS app to react, comment and watch this post in full quality.</p>
         </div>
     </div>
 
     <div class="footnote">Shared from the KNEAYERNG HRMS social feed</div>
+
+    <script>
+        (function () {
+            var button = document.getElementById('open-app');
+            var hint = document.getElementById('open-app-hint');
+            if (!button || !hint) return;
+            var busy = false;
+
+            button.addEventListener('click', function (event) {
+                event.preventDefault();
+                if (busy) return;
+                busy = true;
+
+                var opened = false;
+                var watch = function () {
+                    if (document.hidden) {
+                        opened = true;
+                        document.removeEventListener('visibilitychange', watch);
+                    }
+                };
+                document.addEventListener('visibilitychange', watch);
+
+                var target = button.getAttribute('href');
+                var isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) ||
+                    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+                if (isIOS) {
+                    // Safari only follows custom schemes from a user gesture.
+                    window.location.href = target;
+                } else {
+                    // A hidden frame reaches the installed app without leaving
+                    // an "unknown scheme" error page behind when it is missing.
+                    var frame = document.createElement('iframe');
+                    frame.setAttribute('aria-hidden', 'true');
+                    frame.style.cssText =
+                        'position:absolute;top:0;left:0;width:1px;height:1px;opacity:0;border:0;';
+                    frame.src = target;
+                    document.body.appendChild(frame);
+                    setTimeout(function () {
+                        if (frame.parentNode) frame.parentNode.removeChild(frame);
+                    }, 2000);
+                }
+
+                setTimeout(function () {
+                    document.removeEventListener('visibilitychange', watch);
+                    if (!opened && !document.hidden) hint.hidden = false;
+                    busy = false;
+                }, 1500);
+            });
+        })();
+    </script>
 </body>
 </html>

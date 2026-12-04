@@ -210,7 +210,7 @@
     <script>
         (function () {
             const printEmployeeJoin = function (event) {
-                const option = event.target.closest('#meetingEmployeeTable') ? null : event.target.closest('.directory-tools[data-directory-table="meetingEmployeeTable"] [data-directory-export="print"]');
+                const option = event.target.closest('#meetingEmployeeTable') ? null : event.target.closest('.directory-tools[data-directory-table="meetingEmployeeTable"] [data-directory-export="print"], .directory-tools[data-directory-table="meetingEmployeeTable"] [data-directory-export="pdf"]');
                 if (!option) return;
 
                 event.preventDefault();

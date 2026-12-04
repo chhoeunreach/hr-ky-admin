@@ -100,6 +100,10 @@ class SocialPostShareLinkTest extends TestCase
         $response->assertSee('Author');
         $response->assertSee('Open in App', false);
         $response->assertSee(url('/p/'.$post->id), false);
+        // The button must use the custom scheme so it reaches an installed app
+        // even before the https links have been verified by Android or iOS.
+        $response->assertSee('href="kneayerng://p/'.$post->id.'"', false);
+        $response->assertSee('open-app-hint', false);
     }
 
     public function test_share_link_404s_for_missing_posts(): void
