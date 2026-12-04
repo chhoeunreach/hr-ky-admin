@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\SendTelegramEventNotification;
+use App\Models\TelegramGroup;
 use App\Models\User;
 use App\Modules\DailyRecords\RecordAccess;
 use App\Modules\DailyRecords\RecordTime;
@@ -11,6 +13,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -370,6 +373,60 @@ final class DailyRecordsTest extends TestCase
             ->assertOk()->assertSee('Deliver payroll documents')->assertSee('Finance')
             ->assertSee('Documents delivered')->assertSee(__('daily_records.branch_routes_total'));
         $this->get(self::WEB.'/branch-routes?employee_id=3')->assertOk()->assertDontSee('Deliver payroll documents');
+    }
+
+    public function test_mobile_branch_route_notifications_include_the_selfie_and_gps_for_each_stage(): void
+    {
+        config(['services.telegram.bot_token' => 'route-test-token']);
+        Queue::fake([SendTelegramEventNotification::class]);
+        Storage::fake('local');
+        $routeId = '6da18bb8-bb27-4aa6-8ace-1a6f6dc64d33';
+        $payload = [
+            'kind' => 'activity', 'request_id' => $routeId, 'title' => 'Field route',
+            'activity_date' => '2026-11-21', 'body' => 'Visit Finance',
+            'fields' => [
+                'mission_type' => 'branch_route', 'route_id' => $routeId, 'purpose' => 'Visit Finance',
+                'origin_branch' => 'Phnom Penh', 'target_branches' => ['Siem Reap'],
+                'departure_time' => '08:00', 'status' => 'ongoing', 'total_minutes' => 0,
+                'start_latitude' => 11.56, 'start_longitude' => 104.92, 'checkpoints_count' => 0,
+            ],
+        ];
+
+        $response = $this->asMobile(2)->post(self::API.'/work-records', [
+            'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
+            'files' => [UploadedFile::fake()->image('start_selfie_route.jpg')],
+        ])->assertCreated();
+        $entryPath = self::API.'/work-records/'.$response->json('data.id');
+        $this->assertDatabaseHas('daily_entries', ['id' => $response->json('data.id'), 'revision' => 1]);
+
+        $payload['revision'] = 0;
+        $payload['fields'] = array_replace($payload['fields'], [
+            'status' => 'completed', 'arrival_time' => '10:00', 'total_minutes' => 120,
+            'end_latitude' => 13.36, 'end_longitude' => 103.86,
+        ]);
+        $this->post($entryPath, [
+            'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
+            'files' => [
+                UploadedFile::fake()->image('start_selfie_route.jpg'),
+                UploadedFile::fake()->image('end_selfie_route.jpg'),
+            ],
+        ])->assertOk();
+
+        foreach ([
+            [TelegramGroup::EVENT_BRANCH_ROUTE_SUBMITTED, 11.56, 104.92, 'start_selfie_route.jpg'],
+            [TelegramGroup::EVENT_BRANCH_ROUTE_COMPLETED, 13.36, 103.86, 'end_selfie_route.jpg'],
+        ] as [$event, $latitude, $longitude, $name]) {
+            $path = DB::table('daily_record_files')->where('name', $name)->sole()->path;
+            Storage::disk('local')->assertExists($path);
+            foreach (['Phnom Penh', 'Siem Reap'] as $branch) {
+                Queue::assertPushed(SendTelegramEventNotification::class, fn ($job) => $job->eventKey === $event
+                    && $job->branchName === $branch && $job->departmentName === 'Operations'
+                    && $job->latitude === $latitude && $job->longitude === $longitude
+                    && $job->photoPath === Storage::disk('local')->path($path));
+            }
+        }
+        $this->postJson($entryPath, $payload)->assertConflict();
+        Queue::assertPushed(SendTelegramEventNotification::class, 4);
     }
 
     public function test_branch_route_location_points_are_saved_and_visible_to_admin_live_map(): void

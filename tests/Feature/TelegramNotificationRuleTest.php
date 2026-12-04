@@ -266,6 +266,65 @@ class TelegramNotificationRuleTest extends TestCase
         $this->assertNotNull($found, 'Recipient configured in TelegramNotificationRule was resolved by TelegramService.');
     }
 
+    public function test_go_out_rule_controls_the_selfie_and_pin_independently_of_channel_settings(): void
+    {
+        config(['services.telegram.bot_token' => 'route-test-token']);
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://api.telegram.org/botroute-test-token/*' => Http::response(['ok' => true, 'result' => ['message_id' => 1]]),
+        ]);
+
+        foreach ([
+            '-100444331' => [true, true],
+            '-100444332' => [false, true],
+            '-100444333' => [true, false],
+            '-100444334' => [false, false],
+        ] as $chatId => [$sendSelfie, $sendLocation]) {
+            $channel = TelegramGroup::create([
+                'name' => 'Go Out',
+                'chat_id' => (string) $chatId,
+                'topic_id' => 42,
+                'send_selfie' => !$sendSelfie,
+                'send_location' => !$sendLocation,
+                'is_active' => true,
+            ]);
+            TelegramNotificationRule::create([
+                'name' => 'Go Out',
+                'event_key' => TelegramGroup::EVENT_BRANCH_ROUTE_COMPLETED,
+                'channel_ids' => [$channel->id],
+                'send_selfie' => $sendSelfie,
+                'send_location' => $sendLocation,
+                'is_active' => true,
+            ]);
+        }
+
+        $job = new SendTelegramEventNotification(
+            TelegramGroup::EVENT_BRANCH_ROUTE_COMPLETED,
+            '<b>Go Out completed</b>',
+            latitude: 11.56,
+            longitude: 104.92,
+            photoPath: public_path('assets/images/favicon.png')
+        );
+        $job->handle(app(TelegramService::class));
+
+        foreach (['-100444331', '-100444332'] as $chatId) {
+            Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendLocation')
+                && $request['chat_id'] === $chatId && $request['latitude'] === 11.56
+                && $request['longitude'] === 104.92 && $request['message_thread_id'] === 42);
+        }
+        foreach (['-100444331', '-100444333'] as $chatId) {
+            Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendPhoto')
+                && str_contains($request->body(), "\r\n{$chatId}\r\n")
+                && str_contains($request->body(), 'filename="favicon.png"')
+                && str_contains($request->body(), "\r\n42\r\n"));
+        }
+        foreach (['-100444332', '-100444334'] as $chatId) {
+            Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendMessage')
+                && $request['chat_id'] === $chatId && $request['text'] === '<b>Go Out completed</b>');
+        }
+        Http::assertSentCount(6);
+    }
+
     public function test_delivery_job_includes_photos_and_tracking_even_when_optional_media_settings_are_off(): void
     {
         config(['services.telegram.bot_token' => 'delivery-test-token']);

@@ -84,7 +84,7 @@ class TelegramService
                 : $this->sendMessage($chatId, $text, $parseMode, $topicId);
             $allOk = $allOk && $messageOk;
 
-            if ($latitude !== null && $longitude !== null && $this->groupSendsLocation($recipient['group'])) {
+            if ($latitude !== null && $longitude !== null && $recipient['send_location']) {
                 $locationOk = $this->sendLocation($chatId, $latitude, $longitude, $topicId);
                 $allOk = $allOk && $locationOk;
             }
@@ -157,16 +157,18 @@ class TelegramService
             return false;
         }
 
+        $photoCaption = mb_strwidth((string) $caption) <= 1024 ? $caption : null;
         $allOk = true;
         foreach ($recipients as $recipient) {
             $chatId = $recipient['chat_id'];
             $topicId = $recipient['topic_id'] ?? $recipient['group']?->topic_id;
-            $messageOk = $this->groupSendsSelfie($recipient['group'])
-                ? $this->sendPhoto($chatId, $photoPath, $caption, $parseMode, $topicId) !== null
-                : $this->sendMessage($chatId, (string) $caption, $parseMode, $topicId);
-            $allOk = $allOk && $messageOk;
+            $photoSent = $recipient['send_selfie']
+                && $this->sendPhoto($chatId, $photoPath, $photoCaption, $parseMode, $topicId) !== null;
+            $messageOk = ($photoSent && ($photoCaption !== null || $caption === null))
+                || $this->sendMessage($chatId, (string) $caption, $parseMode, $topicId);
+            $allOk = $allOk && $messageOk && (!$recipient['send_selfie'] || $photoSent);
 
-            if ($latitude !== null && $longitude !== null && $this->groupSendsLocation($recipient['group'])) {
+            if ($latitude !== null && $longitude !== null && $recipient['send_location']) {
                 $locationOk = $this->sendLocation($chatId, $latitude, $longitude, $topicId);
                 $allOk = $allOk && $locationOk;
             }
@@ -744,14 +746,20 @@ class TelegramService
                             continue;
                         }
 
-                        $ruleRecipients = array_merge($ruleRecipients, $this->groupRecipients($channel));
+                        foreach ($this->groupRecipients($channel, $rule) as $recipient) {
+                            $key = $recipient['chat_id'] . ':' . ($recipient['topic_id'] ?? '');
+                            if (isset($ruleRecipients[$key])) {
+                                $ruleRecipients[$key]['send_location'] = $ruleRecipients[$key]['send_location'] || $recipient['send_location'];
+                                $ruleRecipients[$key]['send_selfie'] = $ruleRecipients[$key]['send_selfie'] || $recipient['send_selfie'];
+                            } else {
+                                $ruleRecipients[$key] = $recipient;
+                            }
+                        }
                     }
                 }
 
                 // Return unique recipients from active rules. If none match branch or channels are inactive, return empty (silent).
-                return array_values(collect($ruleRecipients)->unique(function ($r) {
-                    return $r['chat_id'] . ':' . ($r['topic_id'] ?? $r['group']?->topic_id ?? '');
-                })->all());
+                return array_values($ruleRecipients);
             }
         } catch (\Throwable $exception) {
             Log::warning('Telegram notification rules lookup failed.', [
@@ -831,7 +839,7 @@ class TelegramService
 
         return $chatId === ''
             ? []
-            : [['chat_id' => $chatId, 'group' => null]];
+            : [['chat_id' => $chatId, 'group' => null, 'send_location' => true, 'send_selfie' => true]];
     }
 
     private function groupMatchesEvent(TelegramGroup $group, string $actionKey): bool
@@ -907,26 +915,18 @@ class TelegramService
         }, $chatIds)));
     }
 
-    private function groupRecipients(TelegramGroup $group): array
+    private function groupRecipients(TelegramGroup $group, ?TelegramNotificationRule $rule = null): array
     {
         return array_map(
             fn (string $chatId): array => [
                 'chat_id' => $chatId,
                 'topic_id' => $group->topic_id,
                 'group' => $group,
+                'send_location' => ($rule ? $rule->send_location : $group->send_location) !== false,
+                'send_selfie' => ($rule ? $rule->send_selfie : $group->send_selfie) !== false,
             ],
             $this->groupChatIds($group)
         );
-    }
-
-    private function groupSendsLocation(?TelegramGroup $group): bool
-    {
-        return $group === null || $group->send_location !== false;
-    }
-
-    private function groupSendsSelfie(?TelegramGroup $group): bool
-    {
-        return $group === null || $group->send_selfie !== false;
     }
 
     private function normalizedRouteNames(?string $names): array

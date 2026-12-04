@@ -18,6 +18,7 @@ use App\Repositories\LeaveRepository;
 use App\Repositories\RouterRepository;
 use App\Repositories\TimeLeaveRepository;
 use App\Repositories\UserRepository;
+use App\Services\Telegram\TelegramNotificationHub;
 use Carbon\Carbon;
 use DateTime;
 use Exception;
@@ -1032,7 +1033,9 @@ class AttendanceService
             $details = is_string($entry->details) ? json_decode($entry->details, true) : (array) $entry->details;
             $fields = $details['fields'] ?? [];
 
-            if (($fields['mission_type'] ?? null) !== 'branch_route') {
+            $activeStatuses = ['ongoing', 'in_progress', 'pending'];
+            if (($fields['mission_type'] ?? null) !== 'branch_route'
+                || !in_array($fields['status'] ?? null, $activeStatuses, true)) {
                 return null;
             }
 
@@ -1070,10 +1073,25 @@ class AttendanceService
 
             $details['fields'] = $fields;
 
-            DB::table('daily_entries')->where('id', $entry->id)->update([
-                'details' => json_encode($details),
-                'updated_at' => Carbon::now(),
-            ]);
+            $updated = DB::table('daily_entries')->where('id', $entry->id)
+                ->whereNull('archived_at')->whereIn('details->fields->status', $activeStatuses)->update([
+                    'details' => json_encode($details),
+                    'updated_at' => Carbon::now(),
+                ]);
+            if (!$updated) {
+                return null;
+            }
+
+            try {
+                $employee = User::withoutGlobalScope('branch')->find($userId);
+                if ($employee) {
+                    $selfie = $meta['checkout_selfie'] ?? null;
+                    TelegramNotificationHub::notifyBranchRoute($employee, $fields, photoPath: $selfie
+                        ? public_path(Attendance::SELFIE_UPLOAD_PATH . $selfie) : null);
+                }
+            } catch (\Throwable $e) {
+                Log::warning('Branch route Telegram notification failed', ['error' => $e->getMessage()]);
+            }
 
             return [
                 'entry_id' => $entry->id,

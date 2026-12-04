@@ -7,13 +7,16 @@ use App\Http\Middleware\MobileFunctionPermission;
 use App\Http\Middleware\SPAuthGateMW;
 use App\Http\Middleware\VerifyAppSecurityAccess;
 use App\Jobs\SendAttendanceTelegramNotification;
+use App\Jobs\SendTelegramEventNotification;
 use App\Models\KioskDevice;
+use App\Models\TelegramGroup;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -434,6 +437,8 @@ class AttendanceTimeVerificationTest extends TestCase
         $inResponse->assertJsonPath('data.matched_branch_name', 'Branch C');
 
         // 5. Check-out at Branch C at 17:00 with complete_branch_route = true completes the mission
+        config(['services.telegram.bot_token' => 'route-test-token']);
+        Queue::fake([SendTelegramEventNotification::class]);
         $this->freeze('2026-11-20 17:00:00');
         $outPayload = array_merge($branchCLocation, [
             'attendance_status_type' => 'checkOut',
@@ -443,6 +448,10 @@ class AttendanceTimeVerificationTest extends TestCase
         $outResponse->assertJsonPath('data.is_branch_route_attendance', true);
         $outResponse->assertJsonPath('data.branch_route_completed', true);
         $outResponse->assertJsonPath('data.completed_branch_route.status', 'completed');
+        Queue::assertPushed(SendTelegramEventNotification::class, fn ($job) => $job->eventKey === TelegramGroup::EVENT_BRANCH_ROUTE_COMPLETED
+            && $job->branchName === 'Branch C'
+            && $job->latitude === $branchCLocation['latitude']
+            && $job->longitude === $branchCLocation['longitude']);
 
         // 6. DB entry is now completed
         $updatedEntry = DB::table('daily_entries')->where('id', $entryId)->first();
@@ -466,6 +475,7 @@ class AttendanceTimeVerificationTest extends TestCase
         $this->freeze('2026-11-21 08:30:00');
         $homeLocation = ['latitude' => 11.55, 'longitude' => 104.92];
         $homeResponse = $this->postJson(self::ENDPOINT, $this->wifi($homeLocation))->assertOk();
+        Queue::assertPushed(SendTelegramEventNotification::class, 2);
         $homeResponse->assertJsonPath('data.is_branch_route_attendance', false);
         $homeResponse->assertJsonPath('data.matched_branch_id', 1);
     }

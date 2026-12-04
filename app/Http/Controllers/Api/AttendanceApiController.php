@@ -550,6 +550,7 @@ class AttendanceApiController extends Controller
                         'latitude' => $validatedData['latitude'] ?? null,
                         'longitude' => $validatedData['longitude'] ?? null,
                         'matched_branch_name' => $branchName,
+                        'checkout_selfie' => $this->attendanceForTelegram->check_out_selfie ?? null,
                     ]
                 );
 

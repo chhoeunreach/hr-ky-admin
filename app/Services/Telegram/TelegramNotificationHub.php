@@ -644,16 +644,17 @@ class TelegramNotificationHub
     /**
      * 14. Branch Route (ការងារចេញក្រៅ / បេសកកម្មចល័ត)
      */
-    public static function notifyBranchRoute(User $employee, array $fields, ?string $title = null): void
+    public static function notifyBranchRoute(User $employee, array $fields, ?string $title = null, ?string $photoPath = null): void
     {
         $status = strtolower(trim((string) ($fields['status'] ?? 'completed')));
-        $originBranch = self::escape((string) ($fields['origin_branch'] ?? $employee->branch?->name ?? 'N/A'));
+        $originBranch = trim((string) ($fields['origin_branch'] ?? $employee->branch?->name ?? ''));
+        $originBranchLabel = self::escape($originBranch !== '' ? $originBranch : 'N/A');
         $targetBranchesList = (array) ($fields['target_branches'] ?? []);
         $targetBranches = self::escape(implode(', ', $targetBranchesList));
         $empName = self::escape((string) $employee->name);
         $purpose = self::escape(strip_tags((string) ($fields['purpose'] ?? 'N/A')));
         $depTime = self::escape((string) ($fields['departure_time'] ?? '—'));
-        $arrTime = self::escape((string) ($fields['arrival_time'] ?? '—'));
+        $arrTime = self::escape((string) ($fields['actual_arrival_time'] ?? $fields['arrival_time'] ?? '—'));
         $duration = self::escape((string) ($fields['formatted_duration'] ?? (($fields['total_minutes'] ?? 0) . ' នាទី')));
         $stopsCount = (int) ($fields['checkpoints_count'] ?? count((array) ($fields['checkpoints_data'] ?? [])));
         $now = Carbon::now()->format('d/m/Y H:i');
@@ -675,7 +676,7 @@ class TelegramNotificationHub
         $message = "{$header}\n"
             . "━━━━━━━━━━━━━━━━━━━\n"
             . "👤 <b>បុគ្គលិក:</b> {$empName}\n"
-            . "🏢 <b>ចេញពីសាខា:</b> {$originBranch}\n"
+            . "🏢 <b>ចេញពីសាខា:</b> {$originBranchLabel}\n"
             . "📍 <b>ឆ្ពោះទៅកាន់សាខា:</b> {$targetBranches}\n"
             . "🎯 <b>គោលបំណង:</b> {$purpose}\n"
             . "⏱ <b>ម៉ោងចេញ-ដល់:</b> {$depTime} ➔ {$arrTime}\n"
@@ -686,23 +687,24 @@ class TelegramNotificationHub
             . "━━━━━━━━━━━━━━━━━━━\n"
             . "⚡ <i>សូមចូលទៅកាន់ Admin Dashboard ដើម្បីមើលលម្អិត</i>";
 
-        // Dispatch to Origin Branch (and all-branch groups)
-        self::dispatch(
-            $eventKey,
-            $message,
-            $originBranch
-        );
+        $coordinatePrefix = $eventKey === TelegramGroup::EVENT_BRANCH_ROUTE_SUBMITTED ? 'start' : 'end';
+        $latitude = $fields[$coordinatePrefix . '_latitude'] ?? null;
+        $longitude = $fields[$coordinatePrefix . '_longitude'] ?? null;
+        $departmentName = $employee->department()->withoutGlobalScope('branch')->value('dept_name');
 
-        // Also notify each Target Branch group so they know staff is arriving / visited
-        foreach ($targetBranchesList as $targetBranch) {
-            $targetBranchTrimmed = trim((string) $targetBranch);
-            if ($targetBranchTrimmed !== '' && strcasecmp($targetBranchTrimmed, $originBranch) !== 0) {
-                self::dispatch(
-                    $eventKey,
-                    $message,
-                    $targetBranchTrimmed
-                );
-            }
+        $branches = collect([$originBranch, ...$targetBranchesList])
+            ->map(fn ($branch) => trim((string) $branch))
+            ->unique(fn ($branch) => mb_strtolower($branch));
+        foreach ($branches as $branch) {
+            self::dispatch(
+                $eventKey,
+                $message,
+                $branch,
+                $departmentName,
+                $latitude,
+                $longitude,
+                $photoPath
+            );
         }
     }
 

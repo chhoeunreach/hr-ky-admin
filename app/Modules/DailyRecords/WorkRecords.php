@@ -4,9 +4,12 @@ namespace App\Modules\DailyRecords;
 
 use App\Models\Admin;
 use App\Models\User;
+use App\Services\Telegram\TelegramNotificationHub;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 final class WorkRecords
@@ -48,8 +51,11 @@ final class WorkRecords
             }
             $row = $id ? $this->entries->query($actor, false)->where('e.id', $id)->lockForUpdate()->first() : null;
             abort_if($id && !$row, 404);
-            abort_if($row && ($row->archived_at || (int) $row->revision !== (int) ($data['revision'] ?? -1)),
-                409, 'This record changed. Reload it before editing.');
+            if ($row) {
+                $revisionMatches = (int) $row->revision === (int) ($data['revision'] ?? -1)
+                    || $this->isFirstMobileRouteCompletion($row, $data);
+                abort_if($row->archived_at || !$revisionMatches, 409, 'This record changed. Reload it before editing.');
+            }
             $kind = $row?->kind ?? $data['kind'];
             abort_unless(in_array($kind, ['note', 'activity', 'incident'], true), 422);
             if ($row && $kind === 'incident') {
@@ -95,12 +101,21 @@ final class WorkRecords
                 ]);
                 $event = $this->events->add($actor, 'create_'.$kind, null, $id, status: $status);
             }
+            $isBranchRoute = $kind === 'activity' && ($data['fields']['mission_type'] ?? null) === 'branch_route';
+            if ($isBranchRoute) {
+                $files = $this->withoutRepeatedStartSelfie($files, $row);
+            }
             $this->files->attach($files, 'entry_id', $id);
-            if ($kind === 'activity' && ($data['fields']['mission_type'] ?? null) === 'branch_route') {
+            if ($isBranchRoute) {
                 try {
-                    \App\Services\Telegram\TelegramNotificationHub::notifyBranchRoute($actor, $data['fields'], $data['title'] ?? null);
+                    $fields = json_decode($changes['details'], true, flags: JSON_THROW_ON_ERROR)['fields'];
+                    $prefix = in_array($fields['status'], ['completed', 'cancelled'], true) ? 'end_selfie_' : 'start_selfie_';
+                    $selfie = collect($files)->first(fn ($file) => str_starts_with($file['name'], $prefix)
+                        && in_array(pathinfo($file['path'], PATHINFO_EXTENSION), ['jpg', 'jpeg', 'png', 'webp'], true));
+                    TelegramNotificationHub::notifyBranchRoute($actor, $fields, photoPath: $selfie
+                        ? Storage::disk('local')->path($selfie['path']) : null);
                 } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Log::warning('Branch route Telegram notification failed', ['error' => $e->getMessage()]);
+                    Log::warning('Branch route Telegram notification failed', ['error' => $e->getMessage()]);
                 }
             }
             if (!$row && $kind === 'incident') {
@@ -109,6 +124,35 @@ final class WorkRecords
             }
             return $id;
         });
+    }
+
+    private function withoutRepeatedStartSelfie(array $files, ?object $row): array
+    {
+        if (!$row || !$files) {
+            return $files;
+        }
+
+        // Mobile completion sync also sends the start selfie for older tracking entries.
+        return array_filter($files, fn ($file) => !str_starts_with($file['name'], 'start_selfie_')
+            || !DB::table('daily_record_files')->where('entry_id', $row->id)
+                ->where('name', $file['name'])->where('bytes', $file['bytes'])->exists());
+    }
+
+    private function isFirstMobileRouteCompletion(object $row, array $data): bool
+    {
+        // Released mobile clients send revision 0 when finalizing their tracking entry.
+        $fields = $data['fields'] ?? [];
+        if ($row->kind !== 'activity' || (int) $row->revision !== 1 || (int) ($data['revision'] ?? -1) !== 0
+            || ($fields['mission_type'] ?? null) !== 'branch_route'
+            || !in_array($fields['status'] ?? null, ['completed', 'cancelled'], true)
+            || !$row->request_id || $row->request_id !== ($data['request_id'] ?? null)) {
+            return false;
+        }
+
+        $stored = json_decode($row->details ?? '{}', true)['fields'] ?? [];
+        return ($stored['mission_type'] ?? null) === 'branch_route'
+            && ($stored['route_id'] ?? null) === ($fields['route_id'] ?? null)
+            && in_array($stored['status'] ?? null, ['ongoing', 'in_progress', 'pending'], true);
     }
 
     public function deleteBranchRoute(Admin|User $actor, int $id): void

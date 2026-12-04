@@ -258,6 +258,7 @@
         <label class="form-label"><b>{{ __('index.delivery_options') }}</b></label>
         <div class="border rounded p-3 bg-white">
             <div class="form-check form-switch mb-2">
+                <input type="hidden" name="send_location" value="0">
                 <input class="form-check-input"
                        type="checkbox"
                        id="send_location"
@@ -269,6 +270,7 @@
                 </label>
             </div>
             <div class="form-check form-switch mb-0">
+                <input type="hidden" name="send_selfie" value="0">
                 <input class="form-check-input"
                        type="checkbox"
                        id="send_selfie"
