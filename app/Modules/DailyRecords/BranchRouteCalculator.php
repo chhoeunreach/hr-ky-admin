@@ -134,6 +134,13 @@ final class BranchRouteCalculator
         $avgSpeed = ($totalHours > 0 && $totalDistanceKm > 0) ? round($totalDistanceKm / $totalHours, 1) : null;
 
         $route['stops'] = $stops;
+        $route['track_points'] = array_values(array_filter(
+            (array) ($route['track_points_data'] ?? []),
+            static fn ($point) => is_array($point)
+                && isset($point['latitude'], $point['longitude'])
+                && is_numeric($point['latitude'])
+                && is_numeric($point['longitude'])
+        ));
         $route['segments'] = $segments;
         $route['total_distance_km'] = round($totalDistanceKm, 2);
         $route['formatted_total_distance'] = round($totalDistanceKm, 1) . ' km';

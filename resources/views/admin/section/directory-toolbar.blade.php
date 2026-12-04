@@ -23,9 +23,17 @@
         </select><span>{{ __('index.entries') }}</span>
     </div>
     <div class="directory-export-actions">
-        @foreach(['copy' => ['copy','copy'], 'csv' => ['file-text','export_csv'], 'excel' => ['file','export_excel'], 'print' => ['printer','print']] as $format => [$icon,$label])
-            @if($format !== 'print' || ($directoryCanPrint ?? true))<button type="button" class="directory-tool-button" data-directory-export="{{ $format }}"><i data-feather="{{ $icon }}"></i>{{ __('index.'.$label) }}</button>@endif
+        @foreach(['copy' => ['copy','copy'], 'csv' => ['file-text','export_csv'], 'excel' => ['file','export_excel']] as $format => [$icon,$label])
+            <button type="button" class="directory-tool-button" data-directory-export="{{ $format }}"><i data-feather="{{ $icon }}"></i>{{ __('index.'.$label) }}</button>
         @endforeach
+        @if($directoryCanPrint ?? true)
+        <div class="dropdown">
+            <button type="button" class="directory-tool-button dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i data-feather="printer"></i>{{ __('index.print') }}</button>
+            <div class="dropdown-menu">
+                @foreach(['portrait','landscape'] as $orientation)<button type="button" class="dropdown-item" data-directory-export="print" data-directory-orientation="{{ $orientation }}">{{ __('index.'.$orientation) }}</button>@endforeach
+            </div>
+        </div>
+        @endif
         <div class="dropdown">
             <button type="button" class="directory-tool-button dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i data-feather="columns"></i>{{ __('index.column_visibility') }}</button>
             <div class="dropdown-menu directory-column-menu" data-bs-auto-close="outside">

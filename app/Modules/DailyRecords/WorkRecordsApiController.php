@@ -55,6 +55,59 @@ final class WorkRecordsApiController
         return $this->data($this->read->entry($actor, $entry, false));
     }
 
+    public function trackBranchRoutePoint(Request $request, string $routeId)
+    {
+        $point = $request->validate([
+            'point' => 'required|array',
+            'point.recorded_at' => 'required|date',
+            'point.latitude' => 'required|numeric|between:-90,90',
+            'point.longitude' => 'required|numeric|between:-180,180',
+            'point.accuracy_meters' => 'nullable|numeric|min:0|max:10000',
+        ])['point'];
+        $actor = $this->actor($request);
+        $row = $this->entries->query($actor, false)
+            ->where('e.kind', 'activity')
+            ->where('e.request_id', $routeId)
+            ->first();
+        abort_unless($row, 404);
+
+        $details = json_decode($row->details ?? '{}', true) ?: [];
+        $fields = $details['fields'] ?? [];
+        abort_unless(($fields['mission_type'] ?? null) === 'branch_route', 404);
+        abort_unless(in_array($fields['status'] ?? null, ['ongoing', 'in_progress'], true), 409, 'Branch Route is no longer active.');
+        $points = $fields['track_points_data'] ?? [];
+        if (!is_array($points)) $points = [];
+        $pointTime = \Carbon\CarbonImmutable::parse($point['recorded_at']);
+        $point['recorded_at'] = $pointTime->toIso8601String();
+        $point['latitude'] = (float) $point['latitude'];
+        $point['longitude'] = (float) $point['longitude'];
+        $point['accuracy_meters'] = isset($point['accuracy_meters']) ? (float) $point['accuracy_meters'] : 0.0;
+        $duplicate = false;
+        foreach ($points as $existingPoint) {
+            if (is_array($existingPoint) && !empty($existingPoint['recorded_at'])
+                && \Carbon\CarbonImmutable::parse($existingPoint['recorded_at'])->getTimestamp() === $pointTime->getTimestamp()) {
+                $duplicate = true;
+                break;
+            }
+        }
+        if (!$duplicate) {
+            $points[] = $point;
+        }
+        usort($points, static fn ($a, $b) =>
+            \Carbon\CarbonImmutable::parse($a['recorded_at'])->getTimestamp()
+            <=> \Carbon\CarbonImmutable::parse($b['recorded_at'])->getTimestamp());
+        if (count($points) > 500) $points = array_slice($points, -500);
+        $fields['track_points_data'] = $points;
+        $fields['track_points_count'] = count($points);
+        $details['fields'] = $fields;
+        DB::table('daily_entries')->where('id', $row->id)->update([
+            'details' => json_encode($details, JSON_THROW_ON_ERROR),
+            'updated_at' => now(),
+        ]);
+
+        return $this->data(['saved' => true, 'track_points_count' => count($points)]);
+    }
+
     public function noteAction(Request $request, int $entry)
     {
         $data = $request->validate(['action' => 'required|in:pin,unpin,archive,restore']);

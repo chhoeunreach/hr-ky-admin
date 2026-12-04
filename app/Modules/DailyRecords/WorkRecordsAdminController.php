@@ -147,6 +147,22 @@ final class WorkRecordsAdminController
         ])->header('Cache-Control', 'private, no-store');
     }
 
+    public function branchRouteTrack(int $entry)
+    {
+        $actor = $this->actor();
+        $row = $this->entries->query($actor, true)
+            ->where('e.kind', 'activity')
+            ->whereJsonContains('e.details->fields->mission_type', 'branch_route')
+            ->where('e.id', $entry)
+            ->first();
+        abort_unless($row, 404);
+        $fields = json_decode($row->details ?? '{}', true)['fields'] ?? [];
+        return response()->json([
+            'status' => $fields['status'] ?? 'completed',
+            'track_points' => $fields['track_points_data'] ?? [],
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
     public function submission(Request $request, int $entry)
     {
         $actor = $this->actor();

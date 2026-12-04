@@ -166,11 +166,14 @@
 
 @yield('scripts')
 <script type="text/javascript">
-    let url = "{{ route('admin.language.change') }}";
+    document.addEventListener('click', function (event) {
+        const languageLink = event.target.closest('.changeLang[data-lang]');
+        if (!languageLink) return;
 
-    $(".changeLang").click(function() {
-        let lang = $(this).data('lang');
-        window.location.href = url + "?lang=" + lang;
+        event.preventDefault();
+        const languageUrl = new URL(@json(route('admin.language.change')), window.location.href);
+        languageUrl.searchParams.set('lang', languageLink.dataset.lang);
+        window.location.assign(languageUrl.toString());
     });
 </script>
 <script src="{{ asset('assets/vendors/select2/select2.min.js') }}"></script>

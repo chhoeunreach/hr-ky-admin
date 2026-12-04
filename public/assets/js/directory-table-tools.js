@@ -219,7 +219,7 @@
             const style = doc.createElement('style'); style.textContent = '@page{size:A4 '+orientation+';margin:12mm}body{font:12px "Kantumruy Pro",Arial,sans-serif;color:#243044}h1{font-size:20px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #dfe4ec;padding:8px;text-align:left;vertical-align:top;white-space:pre-line;overflow-wrap:anywhere}th{background:#f2f5fa}thead{display:table-header-group}tr{break-inside:avoid}@media print{button{display:none}}';doc.head.append(style);
             document.querySelectorAll('link[href*="fonts.googleapis.com"]').forEach(link => doc.head.append(link.cloneNode()));
             const h1 = doc.createElement('h1');h1.textContent = tools.dataset.directoryTitle;doc.body.append(h1);
-            const printButton = doc.createElement('button');printButton.textContent = tools.querySelector('[data-directory-export=print]').textContent;printButton.addEventListener('click', () => popup.print());doc.body.append(printButton);
+            const printButton = doc.createElement('button');printButton.textContent = tools.querySelector('[data-directory-export="print"]').closest('.dropdown').querySelector('[data-bs-toggle="dropdown"]').textContent.trim();printButton.addEventListener('click', () => popup.print());doc.body.append(printButton);
             const output = doc.createElement('table'), head = output.createTHead().insertRow(), body = output.createTBody();
             data.headers.forEach(value => {const cell = doc.createElement('th');cell.textContent = value;head.append(cell);});
             data.rows.forEach(row => {const tr = body.insertRow();row.forEach(value => {tr.insertCell().textContent = value;});});doc.body.append(output);

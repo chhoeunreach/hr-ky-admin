@@ -10,6 +10,8 @@ Route::prefix('v1/daily-records')->middleware(['auth:api', 'app.security', 'perm
         Route::get('work-records', 'records');
         Route::post('work-records', 'create')->middleware('throttle:30,1');
         Route::post('work-records/{entry}', 'update')->whereNumber('entry')->middleware('throttle:30,1');
+        Route::post('work-records/branch-routes/{routeId}/track-points', 'trackBranchRoutePoint')
+            ->whereUuid('routeId')->middleware('throttle:120,1');
         Route::post('work-records/{entry}/note', 'noteAction')->whereNumber('entry');
         Route::get('assigned-incidents/{entry}', 'assignedIncident')->whereNumber('entry');
         Route::post('assigned-incidents/{entry}/actions', 'assignedResponse')->whereNumber('entry')->middleware('throttle:30,1');

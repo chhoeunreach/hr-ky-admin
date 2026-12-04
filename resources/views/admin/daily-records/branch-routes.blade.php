@@ -295,6 +295,8 @@
                                     'final_summary' => $route['final_summary'] ?? '',
                                     'supporting_links' => $route['supporting_links'] ?? [],
                                     'stops' => $route['stops'] ?? [],
+                                    'track_points' => $route['track_points'] ?? [],
+                                    'track_url' => route('admin.daily-records.branch-route-track', $row->id),
                                     'segments' => $route['segments'] ?? [],
                                     'attachments' => $row->attachments->map(function ($f) use ($row) {
                                         $name = $f->name;
@@ -529,10 +531,44 @@ document.addEventListener('DOMContentLoaded', function () {
     let routeMap = null;
     let routeMarkersGroup = null;
     let routePolyline = null;
+    let routeTrackPolyline = null;
+    let routeCurrentMarker = null;
+    let liveTrackTimer = null;
     let currentRouteData = null;
 
     const modalEl = document.getElementById('modalRouteDetails');
     const bsModal = new bootstrap.Modal(modalEl);
+
+    modalEl.addEventListener('shown.bs.modal', function () {
+        refreshLiveTrack();
+        if (liveTrackTimer) clearInterval(liveTrackTimer);
+        liveTrackTimer = setInterval(refreshLiveTrack, 15000);
+    });
+    modalEl.addEventListener('hidden.bs.modal', function () {
+        if (liveTrackTimer) clearInterval(liveTrackTimer);
+        liveTrackTimer = null;
+    });
+
+    async function refreshLiveTrack() {
+        if (!currentRouteData || !currentRouteData.track_url) return;
+        try {
+            const response = await fetch(currentRouteData.track_url, {
+                headers: { 'Accept': 'application/json' },
+                cache: 'no-store',
+            });
+            if (!response.ok) return;
+            const update = await response.json();
+            currentRouteData.track_points = update.track_points || [];
+            currentRouteData.status = update.status || currentRouteData.status;
+            if (modalEl.classList.contains('show')) initOrUpdateMap(currentRouteData);
+            if (!['ongoing', 'in_progress'].includes(currentRouteData.status) && liveTrackTimer) {
+                clearInterval(liveTrackTimer);
+                liveTrackTimer = null;
+            }
+        } catch (error) {
+            console.debug('Branch Route live location refresh failed', error);
+        }
+    }
 
     document.querySelectorAll('.btn-open-route-modal').forEach(function (button) {
         button.addEventListener('click', function () {
@@ -751,6 +787,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 routeMap.removeLayer(routePolyline);
                 routePolyline = null;
             }
+            if (routeTrackPolyline) {
+                routeMap.removeLayer(routeTrackPolyline);
+                routeTrackPolyline = null;
+            }
+            if (routeCurrentMarker) {
+                routeMap.removeLayer(routeCurrentMarker);
+                routeCurrentMarker = null;
+            }
         }
 
         // Floating Attachments Button on Map
@@ -764,8 +808,9 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         const validCoordsStops = (data.stops || []).filter(s => s.latitude && s.longitude);
+        const validTrackPoints = (data.track_points || []).filter(p => p.latitude && p.longitude);
 
-        if (validCoordsStops.length === 0) {
+        if (validCoordsStops.length === 0 && validTrackPoints.length === 0) {
             noGpsNotice.classList.remove('d-none');
             routeMap.setView([11.5564, 104.9282], 11);
             routeMap.invalidateSize();
@@ -868,21 +913,45 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         }
 
+        if (validTrackPoints.length > 0) {
+            const trackLatLngs = validTrackPoints.map(point => [point.latitude, point.longitude]);
+            routeTrackPolyline = L.polyline(trackLatLngs, {
+                color: '#f97316',
+                weight: 4,
+                opacity: 0.9,
+                dashArray: '7 6',
+            }).addTo(routeMap);
+            const latest = validTrackPoints[validTrackPoints.length - 1];
+            routeCurrentMarker = L.circleMarker([latest.latitude, latest.longitude], {
+                radius: 9,
+                color: '#fff',
+                weight: 3,
+                fillColor: '#16a34a',
+                fillOpacity: 1,
+            }).addTo(routeMap).bindPopup(`ទីតាំងចុងក្រោយ · ${escapeHtml(latest.recorded_at || '')}`);
+        }
+
         routeMap.invalidateSize();
 
         if (routeMarkersGroup.getLayers().length > 0) {
             const bounds = routeMarkersGroup.getBounds();
+            if (routeTrackPolyline) bounds.extend(routeTrackPolyline.getBounds());
             if (bounds.isValid()) {
                 routeMap.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
             }
+        } else if (routeTrackPolyline) {
+            routeMap.fitBounds(routeTrackPolyline.getBounds(), { padding: [50, 50], maxZoom: 15 });
         }
 
         document.getElementById('btnFitRouteMap').onclick = function () {
             if (routeMarkersGroup && routeMarkersGroup.getLayers().length > 0) {
                 const bounds = routeMarkersGroup.getBounds();
+                if (routeTrackPolyline) bounds.extend(routeTrackPolyline.getBounds());
                 if (bounds.isValid()) {
                     routeMap.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
                 }
+            } else if (routeTrackPolyline) {
+                routeMap.fitBounds(routeTrackPolyline.getBounds(), { padding: [50, 50], maxZoom: 15 });
             }
         };
     }

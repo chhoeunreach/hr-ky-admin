@@ -372,6 +372,50 @@ final class DailyRecordsTest extends TestCase
         $this->get(self::WEB.'/branch-routes?employee_id=3')->assertOk()->assertDontSee('Deliver payroll documents');
     }
 
+    public function test_branch_route_location_points_are_saved_and_visible_to_admin_live_map(): void
+    {
+        $routeId = 'a83a3414-8b45-4301-a54d-19a102013031';
+        $response = $this->asMobile(2)->postJson(self::API.'/work-records', [
+            'kind' => 'activity',
+            'request_id' => $routeId,
+            'title' => 'Field route: Operations to Finance',
+            'activity_date' => '2026-11-21',
+            'start_time' => '08:00',
+            'body' => 'Branch visit in progress',
+            'tags' => ['#branch-route', '#mission'],
+            'fields' => [
+                'mission_type' => 'branch_route',
+                'route_id' => $routeId,
+                'purpose' => 'Visit Finance branch',
+                'origin_branch' => 'Operations',
+                'target_branches' => ['Finance'],
+                'mission_mode' => 'round_trip',
+                'departure_time' => '08:00',
+                'status' => 'ongoing',
+                'total_minutes' => 0,
+                'checkpoints_count' => 0,
+                'checkpoints_data' => json_encode([], JSON_THROW_ON_ERROR),
+                'track_points_count' => 0,
+                'track_points_data' => json_encode([], JSON_THROW_ON_ERROR),
+            ],
+        ])->assertCreated();
+        $entryId = $response->json('data.id');
+
+        $this->asMobile(2)->postJson(self::API.'/work-records/branch-routes/'.$routeId.'/track-points', [
+            'point' => [
+                'recorded_at' => '2026-11-21T01:00:00Z',
+                'latitude' => 11.5564,
+                'longitude' => 104.9282,
+                'accuracy_meters' => 25,
+            ],
+        ])->assertOk()->assertJsonPath('data.track_points_count', 1);
+
+        $this->asManager(1)->get(self::WEB.'/branch-routes/'.$entryId.'/track')
+            ->assertOk()
+            ->assertJsonPath('status', 'ongoing')
+            ->assertJsonPath('track_points.0.latitude', 11.5564);
+    }
+
     public function test_daily_report_permission_and_current_day_submission_policy(): void
     {
         $this->asMobile(2)->getJson(self::API.'/capabilities')->assertOk()

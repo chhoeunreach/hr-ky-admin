@@ -137,6 +137,7 @@ return [
         'WorkRecordsApiController@records' => null,
         'WorkRecordsApiController@create' => null,
         'WorkRecordsApiController@update' => null,
+        'WorkRecordsApiController@trackBranchRoutePoint' => null,
         'WorkRecordsApiController@noteAction' => null,
         'WorkRecordsApiController@assignedIncident' => null,
         'WorkRecordsApiController@assignedResponse' => null,

@@ -30,6 +30,8 @@ final class BranchRouteInput
             'final_summary' => 'nullable|string|max:5000',
             'checkpoints_count' => 'required|integer|min:0|max:100',
             'checkpoints_data' => 'nullable|string|max:50000',
+            'track_points_count' => 'nullable|integer|min:0|max:500',
+            'track_points_data' => 'nullable|string|max:200000',
             'supporting_links' => 'nullable|array|max:20',
             'supporting_links.*' => 'required|url|max:2048',
         ])->validate();
@@ -65,6 +67,29 @@ final class BranchRouteInput
         }
 
         $data['checkpoints_data'] = $checkpoints;
+        $trackPoints = [];
+        if (!empty($data['track_points_data'])) {
+            $decodedTrack = json_decode($data['track_points_data'], true);
+            if (!is_array($decodedTrack) || !array_is_list($decodedTrack) || count($decodedTrack) > 500) {
+                throw ValidationException::withMessages(['fields.track_points_data' => 'Supply a valid GPS track.']);
+            }
+            foreach ($decodedTrack as $index => $trackPoint) {
+                $point = Validator::make(is_array($trackPoint) ? $trackPoint : [], [
+                    'recorded_at' => 'required|date',
+                    'latitude' => 'required|numeric|between:-90,90',
+                    'longitude' => 'required|numeric|between:-180,180',
+                    'accuracy_meters' => 'nullable|numeric|min:0|max:10000',
+                ])->validate();
+                $trackPoints[] = [
+                    'recorded_at' => $point['recorded_at'],
+                    'latitude' => (float) $point['latitude'],
+                    'longitude' => (float) $point['longitude'],
+                    'accuracy_meters' => isset($point['accuracy_meters']) ? (float) $point['accuracy_meters'] : 0.0,
+                ];
+            }
+        }
+        $data['track_points_data'] = $trackPoints;
+        $data['track_points_count'] = count($trackPoints);
         $data['supporting_links'] = array_values($data['supporting_links'] ?? []);
         foreach ($data['supporting_links'] as $link) {
             if (!in_array(strtolower((string) parse_url($link, PHP_URL_SCHEME)), ['http', 'https'], true)) {
