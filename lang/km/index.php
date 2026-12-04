@@ -3995,6 +3995,7 @@ return [
     'delivery_options' => 'ជម្រើសបន្ថែមនៃការផ្ញើ',
     'send_location_pin' => 'ផ្ញើផែនទី GPS (Location Pin)',
     'send_photo_selfie' => 'ផ្ញើរូបថត Selfie / Photo',
+    'delivery_notification_media_hint' => 'សារអំពីការដឹកជញ្ជូនមានរូបថតដែលបានបញ្ជូន និងតំណតាមដានដំណើរដឹកជញ្ជូន។',
     'silent_alert' => 'ស្ងាត់ (Silent Alert)',
     'notification_events_matrix' => 'ជ្រើសរើស Actions & Events សម្រាប់ផ្ញើសារ (Notification Events Matrix)',
     'notification_events_matrix_subtitle' => 'សូមជ្រើសរើសប្រភេទ Events ឬ Actions ជាក់លាក់ដែលអ្នកចង់ឱ្យវិធានការនេះចាប់យក និងផ្ញើសារជូនដំណឹងទៅកាន់ Telegram Channels គោលដៅ។',

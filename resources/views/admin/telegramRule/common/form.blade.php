@@ -279,6 +279,7 @@
                     📷 {{ __('index.send_photo_selfie') }}
                 </label>
             </div>
+            <div class="form-text mt-2">{{ __('index.delivery_notification_media_hint') }}</div>
         </div>
     </div>
 

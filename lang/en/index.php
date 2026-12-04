@@ -3929,6 +3929,7 @@ return [
     'delivery_options' => 'Delivery Options',
     'send_location_pin' => 'Send GPS Location Pin',
     'send_photo_selfie' => 'Send Selfie / Photo',
+    'delivery_notification_media_hint' => 'Delivery updates include submitted photos and a tracking link for the delivery trip.',
     'silent_alert' => 'Silent Alert',
     'notification_events_matrix' => 'Notification Events Matrix',
     'notification_events_matrix_subtitle' => 'Select specific actions and events to notify target Telegram channels.',

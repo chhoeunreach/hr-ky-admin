@@ -266,7 +266,7 @@ class TelegramNotificationRuleTest extends TestCase
         $this->assertNotNull($found, 'Recipient configured in TelegramNotificationRule was resolved by TelegramService.');
     }
 
-    public function test_delivery_job_sends_a_photo_album_with_tracking_to_the_configured_topic(): void
+    public function test_delivery_job_includes_photos_and_tracking_even_when_optional_media_settings_are_off(): void
     {
         config(['services.telegram.bot_token' => 'delivery-test-token']);
         Http::preventStrayRequests();
@@ -274,20 +274,23 @@ class TelegramNotificationRuleTest extends TestCase
             'https://api.telegram.org/botdelivery-test-token/sendMediaGroup' => Http::response(['ok' => true, 'result' => [
                 ['message_id' => 1], ['message_id' => 2],
             ]]),
-            'https://api.telegram.org/botdelivery-test-token/sendMessage' => Http::response(['ok' => true, 'result' => ['message_id' => 3]]),
         ]);
 
         $channel = TelegramGroup::create([
             'name' => 'Delivery Topic',
             'chat_id' => '-100444333',
             'topic_id' => 42,
+            'send_selfie' => false,
+            'send_location' => false,
             'is_active' => true,
         ]);
-        $rule = TelegramNotificationRule::create([
+        TelegramNotificationRule::create([
             'name' => 'Delivery Updates',
             'event_key' => TelegramGroup::EVENT_DELIVERY_CUSTOMER,
             'branch_scope' => 'all',
             'channel_ids' => [$channel->id],
+            'send_selfie' => false,
+            'send_location' => false,
             'is_active' => true,
         ]);
         $trackingUrl = 'https://delivery.example/track/live/test-token';
@@ -306,12 +309,7 @@ class TelegramNotificationRuleTest extends TestCase
             && str_contains($request->body(), 'name="message_thread_id"')
             && str_contains($request->body(), "\r\n42\r\n"));
 
-        $rule->update(['send_selfie' => false, 'send_location' => false]);
-        $job->handle(app(TelegramService::class));
-        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendMessage')
-            && $request['message_thread_id'] === 42
-            && $request['text'] === '<b>Delivery started</b>');
-        Http::assertSentCount(2);
+        Http::assertSentCount(1);
     }
 
     public function test_telegram_rule_test_action_sends_sample_messages(): void

@@ -74,12 +74,12 @@ class TelegramService
             $chatId = $recipient['chat_id'];
             $topicId = $recipient['topic_id'] ?? $recipient['group']?->topic_id;
             $text = $messageText;
-            if ($trackingUrl !== null && ($recipient['send_location'] ?? true) && $this->groupSendsLocation($recipient['group'])) {
+            if ($trackingUrl !== null) {
                 $url = $this->escapeHtml($trackingUrl);
                 $text .= "\n📍 <a href=\"{$url}\">តាមដានការដឹកជញ្ជូន (Live tracking)</a>";
             }
 
-            $messageOk = $photoPaths !== [] && ($recipient['send_selfie'] ?? true) && $this->groupSendsSelfie($recipient['group'])
+            $messageOk = $photoPaths !== []
                 ? $this->sendDeliveryPhotos($chatId, $text, $parseMode, $topicId, $photoPaths)
                 : $this->sendMessage($chatId, $text, $parseMode, $topicId);
             $allOk = $allOk && $messageOk;
@@ -744,12 +744,7 @@ class TelegramService
                             continue;
                         }
 
-                        foreach ($this->groupRecipients($channel) as $recipient) {
-                            $ruleRecipients[] = $recipient + [
-                                'send_location' => $rule->send_location !== false,
-                                'send_selfie' => $rule->send_selfie !== false,
-                            ];
-                        }
+                        $ruleRecipients = array_merge($ruleRecipients, $this->groupRecipients($channel));
                     }
                 }
 
