@@ -28,14 +28,14 @@
         @endforeach
         @if($directoryCanPrint ?? true)
         <div class="dropdown">
-            <button type="button" class="directory-tool-button dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i data-feather="printer"></i>{{ __('index.print') }}</button>
+            <button type="button" class="directory-tool-button dropdown-toggle" data-directory-dropdown-toggle aria-expanded="false"><i data-feather="printer"></i>{{ __('index.print') }}</button>
             <div class="dropdown-menu">
                 @foreach(['portrait','landscape'] as $orientation)<button type="button" class="dropdown-item" data-directory-export="print" data-directory-orientation="{{ $orientation }}">{{ __('index.'.$orientation) }}</button>@endforeach
             </div>
         </div>
         @endif
         <div class="dropdown">
-            <button type="button" class="directory-tool-button dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i data-feather="columns"></i>{{ __('index.column_visibility') }}</button>
+            <button type="button" class="directory-tool-button dropdown-toggle" data-directory-dropdown-toggle aria-expanded="false"><i data-feather="columns"></i>{{ __('index.column_visibility') }}</button>
             <div class="dropdown-menu directory-column-menu" data-bs-auto-close="outside">
                 <div data-directory-columns></div><div class="dropdown-divider"></div>
                 <button type="button" class="dropdown-item" data-directory-restore>{{ __('index.department_restore_columns') }}</button>
@@ -43,7 +43,7 @@
         </div>
         @if($directoryCanPrint ?? true)
         <div class="dropdown">
-            <button type="button" class="directory-tool-button dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i data-feather="file-text"></i>{{ __('index.export_pdf') }}</button>
+            <button type="button" class="directory-tool-button dropdown-toggle" data-directory-dropdown-toggle aria-expanded="false"><i data-feather="file-text"></i>{{ __('index.export_pdf') }}</button>
             <div class="dropdown-menu">
                 @foreach(['portrait','landscape'] as $orientation)<button type="button" class="dropdown-item" data-directory-export="pdf" data-directory-orientation="{{ $orientation }}">{{ __('index.'.$orientation) }}</button>@endforeach
             </div>

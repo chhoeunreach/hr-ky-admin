@@ -14,6 +14,26 @@
         let hidden = new Set();
         try {hidden = new Set(JSON.parse(localStorage.getItem(storageKey) || '[]').filter(index => columns.some(column => column.index === index)));} catch (_) {}
         if (hidden.size >= columns.length) hidden.clear();
+        const closeDropdowns = except => tools.querySelectorAll('[data-directory-dropdown-toggle]').forEach(toggle => {
+            if (toggle === except) return;
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.parentElement.querySelector('.dropdown-menu')?.classList.remove('show');
+        });
+        tools.querySelectorAll('[data-directory-dropdown-toggle]').forEach(toggle => {
+            toggle.addEventListener('click', event => {
+                event.preventDefault();
+                event.stopPropagation();
+                const dropdownMenu = toggle.parentElement.querySelector('.dropdown-menu');
+                if (!dropdownMenu) return;
+                const shouldOpen = !dropdownMenu.classList.contains('show');
+                closeDropdowns(toggle);
+                dropdownMenu.classList.toggle('show', shouldOpen);
+                toggle.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+            });
+        });
+        document.addEventListener('click', event => {
+            if (!tools.contains(event.target)) closeDropdowns(null);
+        });
         const menu = tools.querySelector('[data-directory-columns]');
         menu.closest('.dropdown-menu').addEventListener('click', event => event.stopPropagation());
         columns.forEach(column => {
@@ -226,11 +246,18 @@
             const style = doc.createElement('style'); style.textContent = '@page{size:A4 '+orientation+';margin:12mm}body{font:12px "Kantumruy Pro",Arial,sans-serif;color:#243044}h1{font-size:20px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #dfe4ec;padding:8px;text-align:left;vertical-align:top;white-space:pre-line;overflow-wrap:anywhere}th{background:#f2f5fa}thead{display:table-header-group}tr{break-inside:avoid}@media print{button{display:none}}';doc.head.append(style);
             document.querySelectorAll('link[href*="fonts.googleapis.com"]').forEach(link => doc.head.append(link.cloneNode()));
             const h1 = doc.createElement('h1');h1.textContent = tools.dataset.directoryTitle;doc.body.append(h1);
-            const printButton = doc.createElement('button');printButton.textContent = tools.querySelector('[data-directory-export="print"]').closest('.dropdown').querySelector('[data-bs-toggle="dropdown"]').textContent.trim();printButton.addEventListener('click', () => popup.print());doc.body.append(printButton);
+            const printButton = doc.createElement('button');printButton.textContent = tools.querySelector('[data-directory-export="print"]').closest('.dropdown').querySelector('[data-directory-dropdown-toggle], [data-bs-toggle="dropdown"]').textContent.trim();printButton.addEventListener('click', () => popup.print());doc.body.append(printButton);
             const output = doc.createElement('table'), head = output.createTHead().insertRow(), body = output.createTBody();
             data.headers.forEach(value => {const cell = doc.createElement('th');cell.textContent = value;head.append(cell);});
             data.rows.forEach(row => {const tr = body.insertRow();row.forEach(value => {tr.insertCell().textContent = value;});});doc.body.append(output);
-            Promise.resolve(doc.fonts?.ready).then(() => {if (!popup.closed) {popup.focus(); popup.print();}});
+            // Font loading must not block the browser print dialog. A popup can
+            // remain open indefinitely while a remote font request is pending.
+            requestAnimationFrame(() => setTimeout(() => {
+                if (!popup.closed) {
+                    popup.focus();
+                    popup.print();
+                }
+            }, 100));
         };
         tools.querySelectorAll('[data-directory-export]').forEach(button => button.addEventListener('click', async () => {
             const format = button.dataset.directoryExport;
@@ -250,6 +277,9 @@
                 if (['copy','csv','excel'].includes(format) && exportUrl) {
                     data = await customExportData();
                 } else if (format === 'print') {
+                    try { data = await allResults(); }
+                    catch (_) { data = currentResults(); }
+                } else if (format === 'pdf') {
                     try { data = await allResults(); }
                     catch (_) { data = currentResults(); }
                 } else {

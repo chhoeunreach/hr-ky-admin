@@ -209,60 +209,6 @@
     <script src="{{ asset('assets/js/post-selection-popup.js') }}?v={{ filemtime(public_path('assets/js/post-selection-popup.js')) }}"></script>
     <script>
         (function () {
-            const printEmployeeJoin = function (event) {
-                const option = event.target.closest('#meetingEmployeeTable') ? null : event.target.closest('.directory-tools[data-directory-table="meetingEmployeeTable"] [data-directory-export="print"], .directory-tools[data-directory-table="meetingEmployeeTable"] [data-directory-export="pdf"]');
-                if (!option) return;
-
-                event.preventDefault();
-                event.stopImmediatePropagation();
-
-                const orientation = option.dataset.directoryOrientation === 'portrait' ? 'portrait' : 'landscape';
-                const table = document.getElementById('meetingEmployeeTable');
-                const tools = option.closest('.directory-tools');
-                const hidden = new Set([...tools.querySelectorAll('[data-directory-column]:not(:checked)')].map(input => Number(input.dataset.directoryColumn)));
-                const headers = [...table.tHead.rows[0].cells];
-                const dataTable = window.employeeJoinDataTable;
-                const rows = dataTable
-                    ? dataTable.rows({ search: 'applied', order: 'applied' }).nodes().toArray()
-                    : [...table.tBodies[0].rows].filter(row => !row.querySelector('td[colspan]'));
-
-                const printableTable = document.createElement('table');
-                const head = printableTable.createTHead().insertRow();
-                headers.forEach((cell, index) => {
-                    if (!hidden.has(index)) head.insertCell().textContent = cell.textContent.trim();
-                });
-                const body = printableTable.createTBody();
-                rows.forEach(row => {
-                    const outputRow = body.insertRow();
-                    [...row.cells].forEach((cell, index) => {
-                        if (!hidden.has(index)) outputRow.insertCell().textContent = cell.textContent.trim();
-                    });
-                });
-
-                const frame = document.createElement('iframe');
-                frame.setAttribute('title', tools.dataset.directoryTitle);
-                frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:100vw;height:100vh;border:0';
-                document.body.append(frame);
-                const printDocument = frame.contentDocument;
-                printDocument.open();
-                printDocument.write('<!doctype html><html><head><meta charset="utf-8"><title></title></head><body></body></html>');
-                printDocument.close();
-                printDocument.title = tools.dataset.directoryTitle;
-                const style = printDocument.createElement('style');
-                style.textContent = '@page{size:A4 ' + orientation + ';margin:12mm}body{font:12px Arial,sans-serif;color:#243044}h1{font-size:20px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #dfe4ec;padding:8px;text-align:left;vertical-align:top;white-space:pre-line;overflow-wrap:anywhere}th{background:#f2f5fa}thead{display:table-header-group}tr{break-inside:avoid}';
-                printDocument.head.append(style);
-                const title = printDocument.createElement('h1');
-                title.textContent = tools.dataset.directoryTitle;
-                printDocument.body.append(title, printDocument.adoptNode(printableTable));
-                frame.contentWindow.focus();
-                window.setTimeout(() => {
-                    frame.contentWindow.print();
-                    window.setTimeout(() => frame.remove(), 1000);
-                }, 150);
-            };
-
-            document.addEventListener('click', printEmployeeJoin, true);
-
             const dateForm = document.getElementById('employeeJoinFilterForm');
             const dateFrom = document.getElementById('meeting_from') || document.getElementById('fromDate');
             const dateTo = document.getElementById('meeting_to') || document.getElementById('toDate');

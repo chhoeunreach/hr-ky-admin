@@ -9,6 +9,7 @@
         .route-kpi { border:1px solid #e8edf3; border-radius:12px; background:#fff; padding:16px; height:100%; }
         .route-kpi-label { color:#64748b; font-size:.82rem; font-weight:600; }
         .route-kpi-value { color:#172033; font-size:1.65rem; font-weight:750; line-height:1.15; margin-top:7px; }
+        .branch-route-toolbar-card { position:relative; z-index:2; overflow:visible; }
         
         /* Modal Timeline Stepper Styling */
         .route-modal-timeline { position:relative; padding-left:14px; }
@@ -194,7 +195,7 @@
             ->filter(fn ($value) => $value !== null && $value !== '')
             ->isNotEmpty();
     @endphp
-    <div class="directory-filter-panel">
+    <div class="directory-filter-panel mb-4">
         @include('admin.section.directory-filter-heading', ['directoryCollapse' => 'branchRouteFilterCollapse', 'directoryExpanded' => $hasRouteFilters])
         <div id="branchRouteFilterCollapse" class="collapse{{ $hasRouteFilters ? ' show' : '' }}">
             <form class="forms-sample directory-filter-form" action="{{ route('admin.daily-records.branch-routes') }}" id="branchRouteFilterForm" method="get">
@@ -245,8 +246,8 @@
         </div>
     </div>
 
-    <div class="dr-card">
-        @include('admin.section.directory-toolbar', ['directoryTable' => 'branchRouteTable', 'directoryForm' => 'branchRouteFilterForm', 'directorySearch' => 'branchRouteSearch', 'directoryRecords' => $rows, 'directoryTitle' => __('daily_records.branch_route_management'), 'directoryIcon' => 'navigation', 'directoryCanAdd' => false, 'directoryDefaultSize' => '25', 'directoryCurrentSize' => (string) request('per_page', '25'), 'directorySearchKey' => 'search', 'directorySearchInForm' => true, 'directoryLive' => false])
+    <div class="dr-card branch-route-toolbar-card">
+        @include('admin.section.directory-toolbar', ['directoryTable' => 'branchRouteTable', 'directoryForm' => 'branchRouteFilterForm', 'directorySearch' => 'branchRouteSearch', 'directoryRecords' => $rows, 'directoryTitle' => __('daily_records.branch_route_management'), 'directoryIcon' => 'navigation', 'directoryCanAdd' => false, 'directoryDefaultSize' => '25', 'directoryCurrentSize' => (string) request('per_page', '25'), 'directoryPageSizes' => [25, 50, 100, 200, 'all'], 'directorySearchKey' => 'search', 'directorySearchInForm' => true, 'directoryLive' => false])
         <div class="dr-card-body p-0"><div class="dr-table-responsive">
             <table id="branchRouteTable" class="dr-table">
                 <thead><tr><th>{{ __('daily_records.employee') }}</th><th>{{ __('daily_records.branch_route') }}</th><th>{{ __('daily_records.reporting_date_ict') }}</th><th>{{ __('daily_records.status') }}</th><th>{{ __('daily_records.branch_route_duration') }}</th><th data-directory-actions>{{ __('daily_records.actions') }}</th></tr></thead>
