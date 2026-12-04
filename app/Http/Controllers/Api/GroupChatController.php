@@ -480,12 +480,21 @@ class GroupChatController extends Controller
                 return AppHelper::sendErrorResponse('You are not a member of this group.', 403);
             }
 
-            $messages = GroupChatMessage::query()
+            $messageModels = GroupChatMessage::query()
                 ->with('sender:id,name,username,avatar')
                 ->where('group_chat_id', $id)
                 ->orderBy('created_at')
+                ->get();
+            $readersByMessage = DB::table('group_chat_message_reads')
+                ->join('users', 'users.id', '=', 'group_chat_message_reads.user_id')
+                ->join('group_chat_messages', 'group_chat_messages.id', '=', 'group_chat_message_reads.message_id')
+                ->where('group_chat_messages.group_chat_id', $id)
+                ->whereIn('group_chat_message_reads.message_id', $messageModels->pluck('id'))
+                ->select('group_chat_message_reads.message_id', 'users.id', 'users.name')
                 ->get()
-                ->map(fn (GroupChatMessage $msg) => $this->transformMessage($msg));
+                ->groupBy('message_id');
+            $messages = $messageModels->map(fn (GroupChatMessage $msg) =>
+                $this->transformMessage($msg, $readersByMessage->get($msg->id, collect())));
 
             return AppHelper::sendSuccessResponse('Messages loaded successfully.', [
                 'group_id' => $id,
@@ -494,6 +503,54 @@ class GroupChatController extends Controller
         } catch (Throwable $throwable) {
             report($throwable);
             return AppHelper::sendErrorResponse('Unable to load messages.', 500);
+        }
+    }
+
+    public function markMessagesRead(Request $request, int $id): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'message_ids' => ['required', 'array', 'max:500'],
+            'message_ids.*' => ['required', 'integer', 'min:1'],
+        ]);
+        if ($validator->fails()) {
+            return AppHelper::sendErrorResponse($validator->errors()->first(), 422, $validator->errors()->toArray());
+        }
+
+        try {
+            $userId = auth()->id();
+            $isMember = GroupChatMember::query()
+                ->where('group_chat_id', $id)
+                ->where('user_id', $userId)
+                ->exists();
+            if (!$isMember) {
+                return AppHelper::sendErrorResponse('You are not a member of this group.', 403);
+            }
+
+            $messageIds = array_values(array_unique(array_map('intval', $request->input('message_ids'))));
+            $incomingIds = GroupChatMessage::query()
+                ->where('group_chat_id', $id)
+                ->whereIn('id', $messageIds)
+                ->where('sender_id', '!=', $userId)
+                ->pluck('id');
+            $now = now();
+            $rows = $incomingIds->map(fn ($messageId) => [
+                'message_id' => $messageId,
+                'user_id' => $userId,
+                'read_at' => $now,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ])->all();
+            if ($rows !== []) {
+                DB::table('group_chat_message_reads')->insertOrIgnore($rows);
+            }
+
+            return AppHelper::sendSuccessResponse('Messages marked as seen.', [
+                'group_id' => $id,
+                'seen_message_ids' => $incomingIds->values(),
+            ]);
+        } catch (Throwable $throwable) {
+            report($throwable);
+            return AppHelper::sendErrorResponse('Unable to update read receipts.', 500);
         }
     }
 
@@ -759,9 +816,13 @@ class GroupChatController extends Controller
         ];
     }
 
-    private function transformMessage(GroupChatMessage $message): array
+    private function transformMessage(GroupChatMessage $message, $readers = null): array
     {
+        $readers = collect($readers ?? []);
+
         return [
+            'read_by' => $readers->pluck('id')->map(fn ($id) => (int) $id)->values(),
+            'read_by_names' => $readers->pluck('name')->filter()->values(),
             'id' => $message->id,
             'group_chat_id' => $message->group_chat_id,
             'sender_id' => $message->sender_id,

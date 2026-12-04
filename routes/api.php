@@ -355,6 +355,7 @@ Route::group([
     Route::match(['PUT', 'POST'], 'chat/groups/{id}/members/{userId}/role', [GroupChatController::class, 'updateMemberRole']);
     Route::post('chat/groups/{id}/leave', [GroupChatController::class, 'leaveGroup']);
     Route::get('chat/groups/{id}/messages', [GroupChatController::class, 'messages']);
+    Route::post('chat/groups/{id}/messages/read', [GroupChatController::class, 'markMessagesRead']);
     Route::post('chat/groups/{id}/messages', [GroupChatController::class, 'sendMessage']);
     Route::post('chat/groups/{id}/messages/{messageId}', [GroupChatController::class, 'updateMessage']);
     Route::delete('chat/groups/{id}/messages/{messageId}', [GroupChatController::class, 'deleteMessage']);
