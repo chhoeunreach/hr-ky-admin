@@ -165,17 +165,6 @@
 <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.3/dist/cdn.min.js"></script>
 
 @yield('scripts')
-<script type="text/javascript">
-    document.addEventListener('click', function (event) {
-        const languageLink = event.target.closest('.changeLang[data-lang]');
-        if (!languageLink) return;
-
-        event.preventDefault();
-        const languageUrl = new URL(@json(route('admin.language.change')), window.location.href);
-        languageUrl.searchParams.set('lang', languageLink.dataset.lang);
-        window.location.assign(languageUrl.toString());
-    });
-</script>
 <script src="{{ asset('assets/vendors/select2/select2.min.js') }}"></script>
 
 </body>

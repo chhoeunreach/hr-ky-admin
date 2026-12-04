@@ -195,6 +195,13 @@
             }
             return {headers:visible.map(column => column.label), rows: finalRows};
         };
+        const currentResults = () => {
+            const visible = columns.filter(column => !hidden.has(column.index));
+            const rows = [...table.tBodies[0].rows]
+                .filter(row => row.cells.length === headingCells.length && !row.querySelector('td[colspan]'))
+                .map(row => visible.map(column => textOf(row.cells[column.index])));
+            return {headers:visible.map(column => column.label), rows};
+        };
         const customExportData = async () => {
             syncSearch();
             const url = new URL(exportUrl, location.href);
@@ -228,12 +235,26 @@
         tools.querySelectorAll('[data-directory-export]').forEach(button => button.addEventListener('click', async () => {
             const format = button.dataset.directoryExport;
             const popup = ['print','pdf'].includes(format) ? window.open('', '_blank') : null;
-            if (popup) {popup.opener = null;popup.document.body.textContent = tools.dataset.directoryWorking;}
+            if (popup) {
+                popup.opener = null;
+                popup.document.open();
+                popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title></title></head><body></body></html>');
+                popup.document.close();
+                popup.document.body.textContent = tools.dataset.directoryWorking;
+            }
             const buttons = [...tools.querySelectorAll('[data-directory-export]')];buttons.forEach(button => {button.disabled = true;});
             status.hidden = false;status.textContent = tools.dataset.directoryWorking;
             try {
                 if (['print','pdf'].includes(format) && !popup) throw new Error('Popup blocked');
-                const data = ['copy','csv','excel'].includes(format) && exportUrl ? await customExportData() : await allResults();
+                let data;
+                if (['copy','csv','excel'].includes(format) && exportUrl) {
+                    data = await customExportData();
+                } else if (format === 'print') {
+                    try { data = await allResults(); }
+                    catch (_) { data = currentResults(); }
+                } else {
+                    data = await allResults();
+                }
                 if (format === 'copy') {
                     const text = [data.headers, ...data.rows].map(row => row.map(value => safeCell(value.replace(/\r?\n/g,'; ').replace(/\t/g,' '))).join('\t')).join('\n');
                     try {await navigator.clipboard.writeText(text);} catch (_) {
@@ -246,7 +267,13 @@
                     saveFile(new Blob(['\ufeff',text],{type:'text/csv;charset=utf-8'}),'csv');status.textContent = '';
                 } else if (format === 'excel') {saveFile(window.DirectoryWorkbook.create(data.headers,data.rows),'xlsx');status.textContent = '';}
                 else {makePrint(popup, data, button.dataset.directoryOrientation || 'landscape');status.textContent = '';}
-            } catch (_) {if (popup) popup.close();status.textContent = tools.dataset.directoryFailed;}
+            } catch (_) {
+                if (popup && !popup.closed) {
+                    popup.document.body.textContent = tools.dataset.directoryFailed;
+                    popup.focus();
+                }
+                status.textContent = tools.dataset.directoryFailed;
+            }
             finally {buttons.forEach(button => {button.disabled = false;});}
         }));
     });

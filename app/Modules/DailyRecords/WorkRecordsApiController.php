@@ -57,13 +57,13 @@ final class WorkRecordsApiController
 
     public function trackBranchRoutePoint(Request $request, string $routeId)
     {
-        $point = $request->validate([
-            'point' => 'required|array',
-            'point.recorded_at' => 'required|date',
-            'point.latitude' => 'required|numeric|between:-90,90',
-            'point.longitude' => 'required|numeric|between:-180,180',
-            'point.accuracy_meters' => 'nullable|numeric|min:0|max:10000',
-        ])['point'];
+        $incomingPoints = $request->validate([
+            'points' => 'required|array|min:1|max:500',
+            'points.*.recorded_at' => 'required|date',
+            'points.*.latitude' => 'required|numeric|between:-90,90',
+            'points.*.longitude' => 'required|numeric|between:-180,180',
+            'points.*.accuracy_meters' => 'nullable|numeric|min:0|max:10000',
+        ])['points'];
         $actor = $this->actor($request);
         $row = $this->entries->query($actor, false)
             ->where('e.kind', 'activity')
@@ -77,21 +77,21 @@ final class WorkRecordsApiController
         abort_unless(in_array($fields['status'] ?? null, ['ongoing', 'in_progress'], true), 409, 'Branch Route is no longer active.');
         $points = $fields['track_points_data'] ?? [];
         if (!is_array($points)) $points = [];
-        $pointTime = \Carbon\CarbonImmutable::parse($point['recorded_at']);
-        $point['recorded_at'] = $pointTime->toIso8601String();
-        $point['latitude'] = (float) $point['latitude'];
-        $point['longitude'] = (float) $point['longitude'];
-        $point['accuracy_meters'] = isset($point['accuracy_meters']) ? (float) $point['accuracy_meters'] : 0.0;
-        $duplicate = false;
-        foreach ($points as $existingPoint) {
-            if (is_array($existingPoint) && !empty($existingPoint['recorded_at'])
-                && \Carbon\CarbonImmutable::parse($existingPoint['recorded_at'])->getTimestamp() === $pointTime->getTimestamp()) {
-                $duplicate = true;
-                break;
+        foreach ($incomingPoints as $point) {
+            $pointTime = \Carbon\CarbonImmutable::parse($point['recorded_at']);
+            $point['recorded_at'] = $pointTime->toIso8601String();
+            $point['latitude'] = (float) $point['latitude'];
+            $point['longitude'] = (float) $point['longitude'];
+            $point['accuracy_meters'] = isset($point['accuracy_meters']) ? (float) $point['accuracy_meters'] : 0.0;
+            $duplicate = false;
+            foreach ($points as $existingPoint) {
+                if (is_array($existingPoint) && !empty($existingPoint['recorded_at'])
+                    && \Carbon\CarbonImmutable::parse($existingPoint['recorded_at'])->getTimestamp() === $pointTime->getTimestamp()) {
+                    $duplicate = true;
+                    break;
+                }
             }
-        }
-        if (!$duplicate) {
-            $points[] = $point;
+            if (!$duplicate) $points[] = $point;
         }
         usort($points, static fn ($a, $b) =>
             \Carbon\CarbonImmutable::parse($a['recorded_at'])->getTimestamp()

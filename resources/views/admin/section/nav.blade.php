@@ -249,7 +249,7 @@
                     <ul class="list-unstyled p-1">
                         @foreach($languages as $languageCode => $language)
                             <li>
-                                <a href="javascript:void(0);" class="dropdown-item changeLang @if($locale == $languageCode || ($languageCode == 'en' && $locale == '')) active text-white @endif" data-lang="{{ $languageCode }}">
+                                <a href="{{ route('admin.language.change', ['lang' => $languageCode]) }}" class="dropdown-item changeLang @if($locale == $languageCode || ($languageCode == 'en' && $locale == '')) active text-white @endif" data-lang="{{ $languageCode }}">
                                     <i class="flag-icon flag-icon-{{ $language['flag'] }}" title="{{ $languageCode }}" id="{{ $languageCode }}"></i>
                                     <span class="ms-1">{{ $language['name'] }}</span>
                                 </a>

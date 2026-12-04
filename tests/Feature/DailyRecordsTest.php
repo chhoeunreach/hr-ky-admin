@@ -402,18 +402,33 @@ final class DailyRecordsTest extends TestCase
         $entryId = $response->json('data.id');
 
         $this->asMobile(2)->postJson(self::API.'/work-records/branch-routes/'.$routeId.'/track-points', [
-            'point' => [
+            'points' => [[
                 'recorded_at' => '2026-11-21T01:00:00Z',
                 'latitude' => 11.5564,
                 'longitude' => 104.9282,
                 'accuracy_meters' => 25,
-            ],
-        ])->assertOk()->assertJsonPath('data.track_points_count', 1);
+            ], [
+                'recorded_at' => '2026-11-21T01:01:00Z',
+                'latitude' => 11.5570,
+                'longitude' => 104.9290,
+                'accuracy_meters' => 20,
+            ]],
+        ])->assertOk()->assertJsonPath('data.track_points_count', 2);
+
+        $this->asMobile(2)->postJson(self::API.'/work-records/branch-routes/'.$routeId.'/track-points', [
+            'points' => [[
+                'recorded_at' => '2026-11-21T01:01:00Z',
+                'latitude' => 11.5570,
+                'longitude' => 104.9290,
+                'accuracy_meters' => 20,
+            ]],
+        ])->assertOk()->assertJsonPath('data.track_points_count', 2);
 
         $this->asManager(1)->get(self::WEB.'/branch-routes/'.$entryId.'/track')
             ->assertOk()
             ->assertJsonPath('status', 'ongoing')
-            ->assertJsonPath('track_points.0.latitude', 11.5564);
+            ->assertJsonPath('track_points.0.latitude', 11.5564)
+            ->assertJsonPath('track_points.1.latitude', 11.557);
     }
 
     public function test_daily_report_permission_and_current_day_submission_policy(): void

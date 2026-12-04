@@ -1215,6 +1215,17 @@ Route::prefix('admin/deliveries')->name('admin.deliveries.')->middleware(['web',
 /** Public Live Delivery Tracking for Customers (Like Grab / Foodpanda) */
 Route::get('/track/live/{token}', [\App\Http\Controllers\Web\DeliveryTrackingWebController::class, 'show'])->name('delivery.track.live');
 
+/** Shareable social feed post links: opened in the mobile app when installed,
+ *  otherwise rendered as a public preview page. */
+Route::get('/p/{post}', [\App\Http\Controllers\Web\SocialPostWebController::class, 'show'])
+    ->whereNumber('post')->name('social.post.show');
+
+/** Verification files for Android App Links and iOS Universal Links. */
+Route::get('/.well-known/assetlinks.json', [\App\Http\Controllers\Web\AppLinksWellKnownController::class, 'assetLinks'])
+    ->name('app-links.assetlinks');
+Route::get('/.well-known/apple-app-site-association', [\App\Http\Controllers\Web\AppLinksWellKnownController::class, 'appleAppSiteAssociation'])
+    ->name('app-links.aasa');
+
 Route::fallback(function() {
     return view('errors.404');
 });

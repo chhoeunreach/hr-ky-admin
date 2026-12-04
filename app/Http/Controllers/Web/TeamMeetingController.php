@@ -69,8 +69,8 @@ class TeamMeetingController extends Controller
         try {
             $filterParameters = [
                 'company_id' => AppHelper::getAuthUserCompanyId(),
-                'meeting_from' => $request->meeting_from ?? null,
-                'meeting_to' => $request->meeting_to ?? null,
+                'meeting_from' => $request->filled('meeting_from') ? $request->input('meeting_from') : null,
+                'meeting_to' => $request->filled('meeting_to') ? $request->input('meeting_to') : null,
                 'branch_id' => $request->branch_id ?? null,
                 'attendance_status' => $request->attendance_status ?? null,
                 'department_id' => $request->department_id ?? [],
