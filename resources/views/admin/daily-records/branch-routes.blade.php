@@ -174,6 +174,10 @@
         </div>
     </div>
 
+    @if (session('success'))
+        <div class="alert alert-success" role="status">{{ session('success') }}</div>
+    @endif
+
     <div class="row g-3 mb-3" aria-label="{{ __('daily_records.branch_routes_overview') }}">
         @foreach ([
             ['label' => __('daily_records.branch_routes_total'), 'value' => $summary['total'], 'icon' => 'fa-route', 'color' => 'text-primary'],
@@ -316,12 +320,23 @@
                                     })->values()->all(),
                                 ];
                             @endphp
-                            <button type="button" 
-                                    class="dr-btn-outline btn-sm btn-open-route-modal d-inline-flex align-items-center gap-1"
-                                    data-route='@json($routePayload)'>
-                                <i class="fa-solid fa-map-location-dot text-primary"></i>
-                                <span>{{ __('daily_records.view_route_details') }}</span>
-                            </button>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <button type="button"
+                                        class="dr-btn-outline btn-sm btn-open-route-modal d-inline-flex align-items-center gap-1"
+                                        data-route='@json($routePayload)'>
+                                    <i class="fa-solid fa-map-location-dot text-primary"></i>
+                                    <span>{{ __('daily_records.view_route_details') }}</span>
+                                </button>
+                                <form method="POST" action="{{ route('admin.daily-records.branch-route-delete', $row->id) }}"
+                                      data-confirm-message="{{ __('daily_records.branch_route_delete_confirm') }}">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="btn btn-sm btn-outline-danger d-inline-flex align-items-center gap-1">
+                                        <i class="fa-solid fa-trash" aria-hidden="true"></i>
+                                        {{ __('index.delete') }}
+                                    </button>
+                                </form>
+                            </div>
                         </td>
                     </tr>
                 @empty

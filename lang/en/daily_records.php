@@ -225,6 +225,8 @@ return [
     // Submissions List
     'daily_summary_submissions' => 'Daily Summary Submissions',
     'branch_route_management' => 'Go Out Management',
+    'branch_route_delete_confirm' => 'Delete this Go Out record?',
+    'branch_route_deleted' => 'Go Out record deleted.',
     'branch_routes_subtitle' => 'Review employee offsite missions, branch stops, GPS locations, and supporting evidence.',
     'branch_routes_overview' => 'Branch route overview',
     'branch_routes_total' => 'Total routes',

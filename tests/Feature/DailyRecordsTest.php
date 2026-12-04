@@ -429,6 +429,36 @@ final class DailyRecordsTest extends TestCase
             ->assertJsonPath('status', 'ongoing')
             ->assertJsonPath('track_points.0.latitude', 11.5564)
             ->assertJsonPath('track_points.1.latitude', 11.557);
+
+        $deleteUrl = route('admin.daily-records.branch-route-delete', $entryId);
+        $this->get(self::WEB.'/branch-routes')->assertOk()->assertSee($deleteUrl)
+            ->assertSee(__('daily_records.branch_route_delete_confirm'));
+        $this->delete($deleteUrl)->assertRedirect(self::WEB.'/branch-routes')
+            ->assertSessionHas('success', __('daily_records.branch_route_deleted'));
+        $this->assertDatabaseHas('daily_entries', ['id' => $entryId, 'archived_at' => RecordTime::now()]);
+        $this->assertDatabaseHas('daily_record_events', ['entry_id' => $entryId, 'actor_id' => 1, 'action' => 'delete_branch_route']);
+        $this->get(self::WEB.'/branch-routes')->assertOk()->assertDontSee('Field route: Operations to Finance');
+        $this->get(self::WEB.'/branch-routes/'.$entryId.'/track')->assertNotFound();
+        $this->asMobile(2)->postJson(self::API.'/work-records/branch-routes/'.$routeId.'/track-points', [
+            'points' => [[
+                'recorded_at' => '2026-11-21T01:02:00Z', 'latitude' => 11.5580, 'longitude' => 104.9300,
+            ]],
+        ])->assertNotFound();
+    }
+
+    public function test_go_out_delete_rejects_other_activities_and_routes_outside_the_manager_scope(): void
+    {
+        $entry = ['company_id' => 1, 'department_id' => 1, 'kind' => 'activity', 'title' => 'Activity'];
+        $otherActivity = DB::table('daily_entries')->insertGetId($entry + ['employee_id' => 2, 'branch_id' => 1]);
+        $outsideRoute = DB::table('daily_entries')->insertGetId($entry + [
+            'employee_id' => 4, 'branch_id' => 2,
+            'details' => json_encode(['fields' => ['mission_type' => 'branch_route']], JSON_THROW_ON_ERROR),
+        ]);
+
+        $this->asManager(1)->delete(route('admin.daily-records.branch-route-delete', $otherActivity))->assertNotFound();
+        $this->delete(route('admin.daily-records.branch-route-delete', $outsideRoute))->assertNotFound();
+        $this->assertDatabaseHas('daily_entries', ['id' => $otherActivity, 'archived_at' => null]);
+        $this->assertDatabaseHas('daily_entries', ['id' => $outsideRoute, 'archived_at' => null]);
     }
 
     public function test_daily_report_permission_and_current_day_submission_policy(): void
