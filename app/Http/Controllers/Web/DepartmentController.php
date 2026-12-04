@@ -6,6 +6,7 @@ use App\Helpers\AppHelper;
 use App\Exports\DepartmentTableExport;
 use App\Http\Controllers\Controller;
 use App\Models\Department;
+use App\Models\DepartmentGroup;
 use App\Models\User;
 use App\Repositories\BranchRepository;
 use App\Repositories\CompanyRepository;
@@ -89,6 +90,9 @@ class DepartmentController extends Controller
     public function create()
     {
         $this->authorize('create_department');
+        if (!\Illuminate\Support\Facades\Schema::hasTable('department_groups') || !\Illuminate\Support\Facades\Schema::hasColumn('departments', 'department_group_id')) {
+            return redirect()->route('admin.departments.index')->with('danger', 'Shared Department setup is incomplete. Deploy the latest migrations and run php artisan migrate --force.');
+        }
         try {
             $select = ['name','id'];
             $branches = $this->branchRepo->getLoggedInUserCompanyBranches(AppHelper::getAuthUserCompanyId(),['id','name']);
@@ -144,30 +148,63 @@ class DepartmentController extends Controller
     public function store(DepartmentStoreRequest $request)
     {
         $this->authorize('create_department');
+        if (!\Illuminate\Support\Facades\Schema::hasTable('department_groups') || !\Illuminate\Support\Facades\Schema::hasColumn('departments', 'department_group_id')) {
+            return redirect()->route('admin.departments.index')->with('danger', 'Shared Department setup is incomplete. Deploy the latest migrations and run php artisan migrate --force.');
+        }
         try {
             $validatedData = $request->validated();
+            $validatedData['dept_name'] = trim($validatedData['dept_name']);
             $branchIds = collect($validatedData['branch_id'])->unique()->values();
-            foreach ($validatedData['dept_head_ids'] ?? [] as $headId) {
-                if ($headId) {
-                    $this->checkDepartmentHead($headId);
-                }
-            }
             DB::beginTransaction();
-            $branchIds->each(function ($branchId) use ($validatedData) {
-                Department::firstOrCreate(
-                    [
-                        'company_id' => AppHelper::getAuthUserCompanyId(),
-                        'branch_id' => $branchId,
-                        'dept_name' => $validatedData['dept_name'],
-                    ],
-                    [
-                        'slug' => Str::slug($validatedData['dept_name']),
-                        'address' => $validatedData['address'],
-                        'phone' => $validatedData['phone'],
-                        'dept_head_id' => $validatedData['dept_head_ids'][$branchId] ?? null,
-                        'is_active' => $validatedData['is_active'] ?? Department::IS_ACTIVE,
-                    ]
-                );
+            $companyId = AppHelper::getAuthUserCompanyId();
+            $group = DepartmentGroup::where('company_id', $companyId)
+                ->whereRaw('LOWER(TRIM(dept_name)) = ?', [mb_strtolower(trim($validatedData['dept_name']))])
+                ->lockForUpdate()->first();
+            if (!$group) {
+                $group = DepartmentGroup::create([
+                    'company_id' => $companyId,
+                    'dept_name' => $validatedData['dept_name'],
+                    'slug' => Str::slug($validatedData['dept_name']),
+                    'address' => $validatedData['address'],
+                    'phone' => $validatedData['phone'],
+                    'is_active' => $validatedData['is_active'] ?? Department::IS_ACTIVE,
+                ]);
+            }
+            $group->update([
+                'dept_name' => $validatedData['dept_name'],
+                'slug' => Str::slug($validatedData['dept_name']),
+                'address' => $validatedData['address'],
+                'phone' => $validatedData['phone'],
+                'is_active' => $validatedData['is_active'] ?? Department::IS_ACTIVE,
+            ]);
+            Department::withoutGlobalScope('branch')->where('company_id', $companyId)->where('department_group_id', $group->id)->update([
+                'dept_name' => $validatedData['dept_name'],
+                'slug' => Str::slug($validatedData['dept_name']),
+                'address' => $validatedData['address'],
+                'phone' => $validatedData['phone'],
+                'is_active' => $validatedData['is_active'] ?? Department::IS_ACTIVE,
+            ]);
+            $branchIds->each(function ($branchId) use ($validatedData, $companyId, $group) {
+                $department = Department::where('company_id', $companyId)
+                    ->where('branch_id', $branchId)
+                    ->where(function ($query) use ($group, $validatedData) {
+                        $query->where('department_group_id', $group->id)
+                            ->orWhere('dept_name', $validatedData['dept_name']);
+                    })->first() ?? new Department();
+                $headId = $validatedData['dept_head_ids'][$branchId] ?? null;
+                if ($headId === '') $headId = null;
+                if ($headId) $this->checkDepartmentHead($headId, $department->id ?? 0);
+                $department->fill([
+                    'company_id' => $companyId,
+                    'branch_id' => $branchId,
+                    'department_group_id' => $group->id,
+                    'dept_name' => $validatedData['dept_name'],
+                    'slug' => Str::slug($validatedData['dept_name']),
+                    'address' => $validatedData['address'],
+                    'phone' => $validatedData['phone'],
+                    'dept_head_id' => array_key_exists($branchId, $validatedData['dept_head_ids'] ?? []) ? $headId : $department->dept_head_id,
+                    'is_active' => $validatedData['is_active'] ?? Department::IS_ACTIVE,
+                ])->save();
             });
             DB::commit();
             return redirect()
@@ -185,6 +222,9 @@ class DepartmentController extends Controller
     public function edit($id)
     {
         $this->authorize('edit_department');
+        if (!\Illuminate\Support\Facades\Schema::hasTable('department_groups') || !\Illuminate\Support\Facades\Schema::hasColumn('departments', 'department_group_id')) {
+            return redirect()->route('admin.departments.index')->with('danger', 'Shared Department setup is incomplete. Deploy the latest migrations and run php artisan migrate --force.');
+        }
         try {
             $departmentsDetail = $this->departmentRepo->findDepartmentById($id);
 
@@ -193,7 +233,10 @@ class DepartmentController extends Controller
             $headEmployeesByBranch = $this->getHeadEmployeesByBranch($branches);
             $relatedDepartments = Department::query()
                 ->where('company_id', AppHelper::getAuthUserCompanyId())
-                ->where('dept_name', $departmentsDetail->dept_name)
+                ->where(function ($query) use ($departmentsDetail) {
+                    $query->where('department_group_id', $departmentsDetail->department_group_id)
+                        ->when(!$departmentsDetail->department_group_id, fn ($legacy) => $legacy->orWhere('dept_name', $departmentsDetail->dept_name));
+                })
                 ->get(['id', 'branch_id', 'dept_head_id']);
             $selectedBranchIds = $relatedDepartments->pluck('branch_id')->filter()->map(fn ($id) => (string) $id)->unique()->values()->all();
             $departmentHeadsByBranch = $relatedDepartments->pluck('dept_head_id', 'branch_id')->all();
@@ -209,8 +252,12 @@ class DepartmentController extends Controller
     public function update(DepartmentStoreRequest $request, $id)
     {
         $this->authorize('edit_department');
+        if (!\Illuminate\Support\Facades\Schema::hasTable('department_groups') || !\Illuminate\Support\Facades\Schema::hasColumn('departments', 'department_group_id')) {
+            return redirect()->route('admin.departments.index')->with('danger', 'Shared Department setup is incomplete. Deploy the latest migrations and run php artisan migrate --force.');
+        }
         try {
             $validatedData = $request->validated();
+            $validatedData['dept_name'] = trim($validatedData['dept_name']);
             $departmentDetail = $this->departmentRepo->findDepartmentById($id);
             if (!$departmentDetail) {
                 throw new Exception(__('message.update_department'), 404);
@@ -218,27 +265,64 @@ class DepartmentController extends Controller
             $branchIds = collect($validatedData['branch_id'])->unique()->values();
             DB::beginTransaction();
             $oldDepartmentName = $departmentDetail->dept_name;
-            $branchIds->each(function ($branchId) use ($validatedData, $oldDepartmentName, $departmentDetail) {
-                $department = $branchId == $departmentDetail->branch_id
-                    ? $departmentDetail
-                    : Department::query()
-                        ->where('company_id', AppHelper::getAuthUserCompanyId())
-                        ->where('branch_id', $branchId)
-                        ->whereIn('dept_name', [$oldDepartmentName, $validatedData['dept_name']])
-                        ->first();
-
-                if (!$department) {
-                    $department = new Department();
-                    $department->company_id = AppHelper::getAuthUserCompanyId();
-                    $department->branch_id = $branchId;
-                }
-
+            $companyId = AppHelper::getAuthUserCompanyId();
+            $group = DepartmentGroup::where('company_id', $companyId)
+                ->when($departmentDetail->department_group_id,
+                    fn ($query) => $query->whereKey($departmentDetail->department_group_id),
+                    fn ($query) => $query->whereRaw('LOWER(TRIM(dept_name)) = ?', [mb_strtolower(trim($oldDepartmentName))]))
+                ->lockForUpdate()->first();
+            if (!$group) {
+                $group = DepartmentGroup::create([
+                    'company_id' => $companyId,
+                    'dept_name' => $oldDepartmentName,
+                    'slug' => Str::slug($oldDepartmentName),
+                    'address' => $departmentDetail->address,
+                    'phone' => $departmentDetail->phone,
+                    'is_active' => $departmentDetail->is_active,
+                ]);
+                Department::withoutGlobalScope('branch')->where('company_id', $companyId)->where('dept_name', $oldDepartmentName)
+                    ->update(['department_group_id' => $group->id]);
+            }
+            $duplicateGroup = DepartmentGroup::where('company_id', $companyId)
+                ->whereRaw('LOWER(TRIM(dept_name)) = ?', [mb_strtolower(trim($validatedData['dept_name']))])
+                ->where('id', '!=', $group->id)->exists();
+            if ($duplicateGroup) {
+                throw ValidationException::withMessages(['dept_name' => 'A department with this name already exists in this company.']);
+            }
+            $group->update([
+                'dept_name' => $validatedData['dept_name'],
+                'slug' => Str::slug($validatedData['dept_name']),
+                'address' => $validatedData['address'],
+                'phone' => $validatedData['phone'],
+                'is_active' => $validatedData['is_active'] ?? Department::IS_ACTIVE,
+            ]);
+            Department::withoutGlobalScope('branch')->where('company_id', $companyId)->where('department_group_id', $group->id)->update([
+                'dept_name' => $validatedData['dept_name'],
+                'slug' => Str::slug($validatedData['dept_name']),
+                'address' => $validatedData['address'],
+                'phone' => $validatedData['phone'],
+                'is_active' => $validatedData['is_active'] ?? Department::IS_ACTIVE,
+            ]);
+            $branchIds->each(function ($branchId) use ($validatedData, $oldDepartmentName, $departmentDetail, $group, $companyId) {
+                $department = Department::query()
+                    ->where('company_id', $companyId)
+                    ->where('branch_id', $branchId)
+                    ->where(function ($query) use ($group, $oldDepartmentName, $validatedData) {
+                        $query->where('department_group_id', $group->id)
+                            ->orWhereIn('dept_name', [$oldDepartmentName, $validatedData['dept_name']]);
+                    })->first();
+                if (!$department && (int) $branchId === (int) $departmentDetail->branch_id) $department = $departmentDetail;
+                $department ??= new Department();
                 $headId = $validatedData['dept_head_ids'][$branchId] ?? null;
+                if ($headId === '') $headId = null;
                 if ($headId) {
                     $this->checkDepartmentHead($headId, $department->id ?? 0);
                 }
 
                 $department->fill([
+                    'company_id' => $companyId,
+                    'branch_id' => $branchId,
+                    'department_group_id' => $group->id,
                     'dept_name' => $validatedData['dept_name'],
                     'slug' => Str::slug($validatedData['dept_name']),
                     'address' => $validatedData['address'],
@@ -257,7 +341,7 @@ class DepartmentController extends Controller
 
             return redirect()
                 ->route('admin.departments.index')
-                ->with('success', __('message.'));
+                ->with('success', __('message.update_department'));
         } catch (Exception $exception) {
             DB::rollBack();
             return redirect()->back()->with('danger', $exception->getMessage())->withInput();
@@ -273,9 +357,11 @@ class DepartmentController extends Controller
             $dept = Department::find($id);
             if ($dept) {
                 $newStatus = ((int)$dept->is_active === 1) ? 0 : 1;
-                Department::where('company_id', $dept->company_id)
-                    ->where('dept_name', $dept->dept_name)
-                    ->update(['is_active' => $newStatus]);
+                DepartmentGroup::whereKey($dept->department_group_id)->update(['is_active' => $newStatus]);
+                $assignments = Department::where('company_id', $dept->company_id);
+                if ($dept->department_group_id) $assignments->where('department_group_id', $dept->department_group_id);
+                else $assignments->where('dept_name', $dept->dept_name);
+                $assignments->update(['is_active' => $newStatus]);
             } else {
                 $this->departmentRepo->toggleStatus($id);
             }
@@ -295,15 +381,16 @@ class DepartmentController extends Controller
             if ($request->boolean('remove_positions')) $this->authorize('delete_post');
         }
         try {
+            $branchOnly = $request->query('scope') === 'branch';
             if ($request->isMethod('get')) {
-                return response()->json($deletion->preview($deletion->departments($id)) + [
+                return response()->json($deletion->preview($deletion->departments($id, false, $branchOnly)) + [
                     'can_remove_positions' => auth('admin')->check() || Gate::allows('delete_post'),
                     'can_change_positions' => auth('admin')->check() || Gate::allows('edit_post'),
                     'can_change_employees' => auth('admin')->check() || Gate::allows('edit_employee'),
                     'employees_url' => route('admin.departments.employees', ['id' => $id, 'employee_status' => 'all', 'include_position_assignments' => 1]),
                 ]);
             }
-            $deletion->delete($id, $request->boolean('remove_positions'), $request->boolean('unlink_records'));
+            $deletion->delete($id, $request->boolean('remove_positions'), $request->boolean('unlink_records'), $branchOnly);
             return response()->json(['message' => __('message.delete_department')]);
         } catch (ValidationException $exception) {
             return response()->json(['message' => collect($exception->errors())->flatten()->first()], 422);

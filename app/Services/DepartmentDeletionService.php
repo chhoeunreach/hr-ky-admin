@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Helpers\AppHelper;
 use App\Models\Department;
+use App\Models\DepartmentGroup;
 use App\Models\Post;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -15,12 +16,17 @@ class DepartmentDeletionService
 {
     private ?array $references = null;
 
-    public function departments($id, bool $lock = false): Collection
+    public function departments($id, bool $lock = false, bool $branchOnly = false): Collection
     {
         $department = Department::where('company_id', AppHelper::getAuthUserCompanyId())->findOrFail($id);
 
         return Department::where('company_id', $department->company_id)
-            ->where('dept_name', $department->dept_name)->with('branch:id,name')
+            ->when($branchOnly, fn ($query) => $query->whereKey($department->id), function ($query) use ($department) {
+                $query->where(function ($groupQuery) use ($department) {
+                    if ($department->department_group_id) $groupQuery->where('department_group_id', $department->department_group_id);
+                    else $groupQuery->where('dept_name', $department->dept_name);
+                });
+            })->with('branch:id,name')
             ->when($lock, fn ($query) => $query->lockForUpdate())->get();
     }
 
@@ -67,6 +73,15 @@ class DepartmentDeletionService
             'name' => $departments->first()->dept_name,
             'departments_count' => $departments->count(),
             'branches' => $departments->pluck('branch.name')->filter()->unique()->values()->all(),
+            'assignments' => $departments->map(function ($department) {
+                $employeeCount = DB::table('users')->where('department_id', $department->id)->count();
+                return [
+                    'id' => $department->id,
+                    'branch' => $department->branch?->name ?? __('index.not_available'),
+                    'employee_count' => $employeeCount,
+                    'delete_url' => route('admin.departments.delete', ['id' => $department->id, 'scope' => 'branch']),
+                ];
+            })->values()->all(),
             'positions' => $posts->map(fn ($post) => [
                 'id' => $post->id,
                 'name' => $post->post_name,
@@ -80,10 +95,10 @@ class DepartmentDeletionService
         ];
     }
 
-    public function delete($id, bool $removePositions, bool $unlinkRecords = false): void
+    public function delete($id, bool $removePositions, bool $unlinkRecords = false, bool $branchOnly = false): void
     {
-        DB::transaction(function () use ($id, $removePositions, $unlinkRecords) {
-            $departments = $this->departments($id, true);
+        DB::transaction(function () use ($id, $removePositions, $unlinkRecords, $branchOnly) {
+            $departments = $this->departments($id, true, $branchOnly);
             $preview = $this->preview($departments);
             if (collect($preview['blockers'])->contains(fn ($blocker) => !$unlinkRecords || !$blocker['can_unlink'])) {
                 throw ValidationException::withMessages(['department' => __('index.department_delete_reassign')]);
@@ -104,6 +119,10 @@ class DepartmentDeletionService
                 Post::withoutGlobalScopes()->whereIn('dept_id', $departments->pluck('id'))->delete();
             }
             foreach ($departments as $department) $department->delete();
+            $groupIds = $departments->pluck('department_group_id')->filter()->unique();
+            if ($groupIds->isNotEmpty() && !DB::table('departments')->whereIn('department_group_id', $groupIds)->exists()) {
+                DepartmentGroup::whereIn('id', $groupIds)->delete();
+            }
         });
     }
 

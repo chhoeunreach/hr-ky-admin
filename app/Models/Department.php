@@ -16,6 +16,7 @@ class Department extends Model
 
     protected $fillable = [
         'dept_name',
+        'department_group_id',
         'slug',
         'address',
         'phone',
@@ -76,6 +77,11 @@ class Department extends Model
     public function departmentHead()
     {
         return $this->belongsTo(User::class, 'dept_head_id', 'id');
+    }
+
+    public function departmentGroup()
+    {
+        return $this->belongsTo(DepartmentGroup::class, 'department_group_id');
     }
 
     public function company()

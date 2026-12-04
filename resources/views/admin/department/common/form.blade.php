@@ -19,6 +19,7 @@
             @endforeach
 
         </select>
+        <small class="form-text text-muted">One shared department will be assigned to the selected branches. Department heads are set separately for each branch.</small>
     </div>
     @endif
     @if(!auth('admin')->check() && isset(auth()->user()->branch_id))

@@ -12,6 +12,12 @@
                     <h6 id="departmentDeleteName"></h6>
                     <p class="text-muted small" id="departmentDeleteScope"></p>
                     <div class="d-flex flex-wrap gap-1 mb-3" id="departmentDeleteBranches"></div>
+                    <p class="small text-muted" id="departmentDeleteBranchScopeHelp" hidden>{{ __('index.department_delete_branch_scope_help') }}</p>
+                    <div class="border border-danger-subtle rounded p-3 mb-3 bg-light">
+                        <label class="form-label fw-semibold mb-1" for="departmentDeleteConfirmName">{{ __('index.department_delete_type_name') }}</label>
+                        <input type="text" class="form-control" id="departmentDeleteConfirmName" autocomplete="off" spellcheck="false">
+                        <div class="form-text" id="departmentDeleteConfirmNameHelp"></div>
+                    </div>
                     <div class="border rounded p-3 mb-3 bg-light" id="departmentDeleteCorrections" hidden>
                         <h6>{{ __('index.department_delete_correct_title') }}</h6>
                         <p class="small text-muted mb-2">{{ __('index.department_delete_correct_help') }}</p>
@@ -63,6 +69,9 @@
         'employeesFirst' => __('index.department_position_employees_first'),
         'noDepartments' => __('index.department_position_no_destinations'),
         'canUnlink' => __('index.department_delete_can_unlink'),
+        'confirmNameHelp' => __('index.department_delete_type_name_help', ['name' => ':name']),
+        'removeBranch' => __('index.department_delete_remove_branch'),
+        'branchEmployees' => __('index.department_delete_branch_employees', ['count' => ':count']),
     ];
 @endphp
 <script type="application/json" id="departmentDeleteMessages">@json($departmentDeleteMessages)</script>

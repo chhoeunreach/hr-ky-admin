@@ -10,6 +10,7 @@
         const refresh = element('Refresh');
         const remove = element('RemovePositions');
         const unlink = element('UnlinkRecords');
+        const confirmName = element('ConfirmName');
         let url = '';
         let preview = null;
         let controller = null;
@@ -21,6 +22,7 @@
 
         const updateConfirm = () => {
             confirm.disabled = deleting || correcting || editingPositions > 0 || !preview
+                || confirmName.value.trim().toLocaleLowerCase() !== String(preview?.name || '').trim().toLocaleLowerCase()
                 || preview.blockers.some(blocker => !blocker.can_unlink || !unlink.checked)
                 || (preview.positions_count > 0 && (!preview.can_remove_positions || !remove.checked));
         };
@@ -74,12 +76,29 @@
         };
         const render = data => {
             element('Name').textContent = data.name;
+            confirmName.value = '';
+            element('ConfirmNameHelp').textContent = messages.confirmNameHelp.replace(':name', data.name);
             element('Scope').textContent = messages.scope.replace(':count', data.departments_count);
-            element('Branches').replaceChildren(...data.branches.map(name => {
-                const badge = document.createElement('span');
-                badge.className = 'badge bg-light text-primary border'; badge.textContent = name;
-                return badge;
-            }));
+            const assignmentCards = (data.assignments || []).map(assignment => {
+                const card = document.createElement('div');
+                card.className = 'border rounded px-3 py-2 d-flex align-items-center justify-content-between gap-3';
+                const info = document.createElement('div');
+                const branch = document.createElement('div'); branch.className = 'fw-semibold'; branch.textContent = assignment.branch;
+                const employees = document.createElement('small'); employees.className = 'text-muted';
+                employees.textContent = messages.branchEmployees.replace(':count', assignment.employee_count);
+                info.append(branch, employees); card.append(info);
+                if (data.assignments.length > 1) {
+                    const button = document.createElement('button'); button.type = 'button';
+                    button.className = 'btn btn-sm btn-outline-danger'; button.textContent = messages.removeBranch;
+                    button.disabled = Number(assignment.employee_count) > 0;
+                    if (button.disabled) button.title = messages.employeesFirst;
+                    button.addEventListener('click', () => {url = assignment.delete_url; load();});
+                    card.append(button);
+                }
+                return card;
+            });
+            element('Branches').replaceChildren(...assignmentCards);
+            element('BranchScopeHelp').hidden = (data.assignments || []).length < 2;
             element('PositionCount').textContent = data.positions_count;
             const rows = data.positions.map(position => {
                 const row = document.createElement('li'); row.className = 'list-group-item';
@@ -117,6 +136,7 @@
             unlink.checked = false;
             element('Details').hidden = false;
             updateConfirm();
+            confirmName.focus();
         };
         const load = async () => {
             const requestVersion = ++version;
@@ -170,6 +190,7 @@
         });
         remove.addEventListener('change', updateConfirm);
         unlink.addEventListener('change', updateConfirm);
+        confirmName.addEventListener('input', updateConfirm);
         confirm.addEventListener('click', async () => {
             if (confirm.disabled) return;
             deleting = true; updateConfirm(); refresh.disabled = true; element('Error').hidden = true;
