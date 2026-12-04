@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="robots" content="noindex, nofollow">
-    <title>{{ \Illuminate\Support\Str::limit(strip_tags($post->body ?: 'Social post'), 60) }} | Digital HR</title>
-    <meta name="description" content="{{ \Illuminate\Support\Str::limit(strip_tags($post->body ?: 'A post from the Digital HR social feed'), 160) }}">
+    <title>{{ \Illuminate\Support\Str::limit(strip_tags($post->body ?: 'Social post'), 60) }} | KNEAYERNG HRMS</title>
+    <meta name="description" content="{{ \Illuminate\Support\Str::limit(strip_tags($post->body ?: 'A post from the KNEAYERNG HRMS social feed'), 160) }}">
     <link rel="canonical" href="{{ $canonicalUrl }}">
 
     @php($ogImage = $items->first(fn ($item) => !empty($item['thumbnail'])) ?: $items->first(fn ($item) => $item['type'] === 'image' && !empty($item['url'])))
@@ -111,7 +111,7 @@
     </style>
 </head>
 <body>
-    <div class="brand"><span class="brand-dot">HR</span> Digital HR</div>
+    <div class="brand"><span class="brand-dot">K</span> KNEAYERNG HRMS</div>
 
     <div class="card">
         <div class="post">
@@ -160,10 +160,10 @@
             {{-- Same URL the app claims through App Links / Universal Links, so
                  tapping this opens the post in the app when it is installed. --}}
             <a class="open-app" href="{{ $canonicalUrl }}">Open in App</a>
-            <p>Install the Digital HR app to react, comment and watch this post in full quality.</p>
+            <p>Install the KNEAYERNG HRMS app to react, comment and watch this post in full quality.</p>
         </div>
     </div>
 
-    <div class="footnote">Shared from the Digital HR social feed</div>
+    <div class="footnote">Shared from the KNEAYERNG HRMS social feed</div>
 </body>
 </html>

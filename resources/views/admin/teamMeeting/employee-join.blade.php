@@ -33,7 +33,7 @@
             @include('admin.section.directory-filter-heading', ['directoryCollapse' => 'employeeJoinFilterCollapse', 'directoryExpanded' => false])
             <div id="employeeJoinFilterCollapse" class="collapse">
                 <form class="forms-sample directory-filter-form" action="{{route('admin.team-meetings.employee-join')}}" id="employeeJoinFilterForm" method="get">
-                    <input type="hidden" id="employeeJoinSearch" name="search" value="">
+                    <input type="hidden" id="employeeJoinSearch" name="search" value="{{ request('search', '') }}">
                     <div class="row g-3 align-items-end">
                         @if(!isset(auth()->user()->branch_id))
                             <div class="col-xl-3 col-md-6">
@@ -179,6 +179,7 @@
                     infoEmpty: @json(__('index.no_records_found')),
                 },
             });
+            window.employeeJoinDataTable = table;
 
             table.on('draw', function () {
                 const count = document.querySelector('[data-directory-count="meetingEmployeeTable"]');
@@ -189,6 +190,7 @@
             const searchInput = document.getElementById('meetingEmployeeListSearch');
             const hiddenSearch = document.getElementById('employeeJoinSearch');
             if (searchInput) {
+                if (searchInput.value) table.search(searchInput.value).draw();
                 searchInput.addEventListener('input', function () {
                     if (hiddenSearch) hiddenSearch.value = this.value;
                     table.search(this.value).draw();
@@ -219,10 +221,10 @@
                 const tools = option.closest('.directory-tools');
                 const hidden = new Set([...tools.querySelectorAll('[data-directory-column]:not(:checked)')].map(input => Number(input.dataset.directoryColumn)));
                 const headers = [...table.tHead.rows[0].cells];
-                let rows = [...table.tBodies[0].rows].filter(row => !row.querySelector('td[colspan]'));
-                if (window.DataTable && DataTable.isDataTable(table)) {
-                    rows = DataTable(table).rows({ search: 'applied', order: 'applied' }).nodes().toArray();
-                }
+                const dataTable = window.employeeJoinDataTable;
+                const rows = dataTable
+                    ? dataTable.rows({ search: 'applied', order: 'applied' }).nodes().toArray()
+                    : [...table.tBodies[0].rows].filter(row => !row.querySelector('td[colspan]'));
 
                 const printableTable = document.createElement('table');
                 const head = printableTable.createTHead().insertRow();
@@ -239,7 +241,7 @@
 
                 const frame = document.createElement('iframe');
                 frame.setAttribute('title', tools.dataset.directoryTitle);
-                frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+                frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:100vw;height:100vh;border:0';
                 document.body.append(frame);
                 const printDocument = frame.contentDocument;
                 printDocument.open();
@@ -270,9 +272,17 @@
                     const parseDate = value => {
                         if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return new Date(value + 'T00:00:00').getTime();
                         const [month, day, year] = value.split('/').map(Number);
-                        return new Date(year, month - 1, day).getTime();
+                        const date = new Date(year, month - 1, day);
+                        if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return NaN;
+                        return date.getTime();
                     };
-                    if (parseDate(dateFrom.value) > parseDate(dateTo.value)) {
+                    const from = parseDate(dateFrom.value);
+                    const to = parseDate(dateTo.value);
+                    if (!Number.isFinite(from) || !Number.isFinite(to)) {
+                        event.preventDefault();
+                        dateTo.setCustomValidity('Enter dates using MM/DD/YYYY.');
+                        dateTo.reportValidity();
+                    } else if (from > to) {
                         event.preventDefault();
                         dateTo.setCustomValidity(@json(__('index.to_date')) + ' must be on or after ' + @json(__('index.from_date')) + '.');
                         dateTo.reportValidity();
