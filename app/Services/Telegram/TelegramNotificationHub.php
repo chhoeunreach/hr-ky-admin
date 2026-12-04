@@ -610,12 +610,19 @@ class TelegramNotificationHub
                 default => $delivery->destinationBranch?->name ?? $originBranchName,
             };
 
-            $photos = match ($status) {
-                'started' => [$delivery->driver_selfie, ...(array) $delivery->product_photos],
-                'handed_over' => [$actionSelfie, $delivery->proof_photo_path],
-                'completed' => [$delivery->completion_selfie, $delivery->proof_photo_path],
-                default => [$actionSelfie],
+            $selfie = match ($status) {
+                'started' => $delivery->driver_selfie,
+                'handed_over' => $actionSelfie ?? $delivery->driver_selfie,
+                'completed' => $delivery->completion_selfie,
+                default => $actionSelfie,
             };
+            $productPhotos = (array) $delivery->product_photos;
+            $deliveryPhotos = match ($status) {
+                'started', 'arrived', 'departed' => $productPhotos,
+                'handed_over', 'completed' => [$delivery->proof_photo_path, ...$productPhotos],
+                default => [],
+            };
+            $photos = [$selfie, ...$deliveryPhotos];
             $photos = array_values(array_unique(array_filter($photos, fn ($path) => is_string($path) && $path !== '')));
 
             self::dispatch(
