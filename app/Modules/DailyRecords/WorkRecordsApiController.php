@@ -65,15 +65,14 @@ final class WorkRecordsApiController
             'points.*.accuracy_meters' => 'nullable|numeric|min:0|max:10000',
         ])['points'];
         $actor = $this->actor($request);
-        $row = $this->entries->query($actor, false)
-            ->where('e.kind', 'activity')
+        $row = $this->entries->branchRoutes($actor, false)
+            ->whereNull('e.archived_at')
             ->where('e.request_id', $routeId)
             ->first();
         abort_unless($row, 404);
 
         $details = json_decode($row->details ?? '{}', true) ?: [];
         $fields = $details['fields'] ?? [];
-        abort_unless(($fields['mission_type'] ?? null) === 'branch_route', 404);
         abort_unless(in_array($fields['status'] ?? null, ['ongoing', 'in_progress'], true), 409, 'Branch Route is no longer active.');
         $points = $fields['track_points_data'] ?? [];
         if (!is_array($points)) $points = [];
@@ -100,7 +99,7 @@ final class WorkRecordsApiController
         $fields['track_points_data'] = $points;
         $fields['track_points_count'] = count($points);
         $details['fields'] = $fields;
-        DB::table('daily_entries')->where('id', $row->id)->update([
+        DB::table('daily_entries')->where('id', $row->id)->whereNull('archived_at')->update([
             'details' => json_encode($details, JSON_THROW_ON_ERROR),
             'updated_at' => now(),
         ]);

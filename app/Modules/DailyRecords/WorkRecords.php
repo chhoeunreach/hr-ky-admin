@@ -111,6 +111,22 @@ final class WorkRecords
         });
     }
 
+    public function deleteBranchRoute(Admin|User $actor, int $id): void
+    {
+        DB::transaction(function () use ($actor, $id) {
+            $row = $this->entries->branchRoutes($actor, true)->where('e.id', $id)->lockForUpdate()->first();
+            abort_unless($row, 404);
+
+            $now = RecordTime::now();
+            DB::table('daily_entries')->where('id', $id)->update([
+                'archived_at' => $now,
+                'updated_at' => $now,
+                'revision' => $row->revision + 1,
+            ]);
+            $this->events->add($actor, 'delete_branch_route', $row->assignment_id, $id);
+        }, 3);
+    }
+
     public function noteAction(User $actor, int $id, string $action): void
     {
         DB::transaction(function () use ($actor, $id, $action) {

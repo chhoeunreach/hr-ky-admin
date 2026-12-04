@@ -109,9 +109,8 @@ final class WorkRecordsAdminController
             'search' => 'nullable|string|max:100',
             'per_page' => 'nullable|in:25,50,100,200,all',
         ]);
-        $query = $this->entries->query($actor, true)
+        $query = $this->entries->branchRoutes($actor, true)
             ->join('users as employee', 'employee.id', '=', 'e.employee_id')
-            ->where('e.kind', 'activity')->whereJsonContains('e.details->fields->mission_type', 'branch_route')
             ->when($filters['employee_id'] ?? null, fn ($q, $id) => $q->where('e.employee_id', $id))
             ->when($filters['department_id'] ?? null, fn ($q, $id) => $q->where('e.department_id', $id))
             ->when($filters['branch_id'] ?? null, fn ($q, $id) => $q->where('e.branch_id', $id))
@@ -149,18 +148,21 @@ final class WorkRecordsAdminController
 
     public function branchRouteTrack(int $entry)
     {
-        $actor = $this->actor();
-        $row = $this->entries->query($actor, true)
-            ->where('e.kind', 'activity')
-            ->whereJsonContains('e.details->fields->mission_type', 'branch_route')
-            ->where('e.id', $entry)
-            ->first();
+        $row = $this->entries->branchRoutes($this->actor(), true)->where('e.id', $entry)->first();
         abort_unless($row, 404);
         $fields = json_decode($row->details ?? '{}', true)['fields'] ?? [];
         return response()->json([
             'status' => $fields['status'] ?? 'completed',
             'track_points' => $fields['track_points_data'] ?? [],
         ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function deleteBranchRoute(int $entry)
+    {
+        $this->work->deleteBranchRoute($this->actor(), $entry);
+
+        return redirect()->route('admin.daily-records.branch-routes')
+            ->with('success', __('daily_records.branch_route_deleted'));
     }
 
     public function submission(Request $request, int $entry)

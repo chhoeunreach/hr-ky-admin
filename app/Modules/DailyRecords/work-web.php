@@ -10,6 +10,7 @@ Route::prefix('admin/daily-records')->name('admin.daily-records.')->middleware([
         Route::get('submissions', 'submissions')->name('submissions');
         Route::get('branch-routes', 'branchRoutes')->name('branch-routes');
         Route::get('branch-routes/{entry}/track', 'branchRouteTrack')->whereNumber('entry')->name('branch-route-track');
+        Route::delete('branch-routes/{entry}', 'deleteBranchRoute')->whereNumber('entry')->name('branch-route-delete');
         Route::get('submissions/{entry}', 'submission')->whereNumber('entry')->name('submission');
         Route::post('submissions/{entry}/review', 'review')->whereNumber('entry')->name('submission-review');
         Route::get('categories', 'categories')->name('categories');

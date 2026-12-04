@@ -26,6 +26,12 @@ final class Entries
         return $query;
     }
 
+    public function branchRoutes(Admin|User $actor, bool $manager): Builder
+    {
+        return $this->query($actor, $manager)->where('e.kind', 'activity')
+            ->whereJsonContains('e.details->fields->mission_type', 'branch_route');
+    }
+
     public function create(User $actor, array $data, array $uploads = []): int
     {
         return $this->files->transaction($uploads, function (array $files) use ($actor, $data) {
