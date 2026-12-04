@@ -483,8 +483,7 @@ class TelegramEventNotificationTest extends TestCase
             'absent' => 2,
         ], 'Main Branch');
 
-        // Assert jobs were dispatched (13 previous + 2 for branch route + 1 attendance summary)!
-        Queue::assertPushed(SendTelegramEventNotification::class, 16);
+        Queue::assertPushed(SendTelegramEventNotification::class, 15);
     }
 
     public function test_send_test_message_endpoint(): void

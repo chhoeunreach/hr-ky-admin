@@ -449,7 +449,7 @@ class AttendanceTimeVerificationTest extends TestCase
         $outResponse->assertJsonPath('data.branch_route_completed', true);
         $outResponse->assertJsonPath('data.completed_branch_route.status', 'completed');
         Queue::assertPushed(SendTelegramEventNotification::class, fn ($job) => $job->eventKey === TelegramGroup::EVENT_BRANCH_ROUTE_COMPLETED
-            && $job->branchName === 'Branch C'
+            && $job->branchName === 'Head Office' && $job->additionalBranchNames === ['Branch C']
             && $job->latitude === $branchCLocation['latitude']
             && $job->longitude === $branchCLocation['longitude']);
 
@@ -475,7 +475,7 @@ class AttendanceTimeVerificationTest extends TestCase
         $this->freeze('2026-11-21 08:30:00');
         $homeLocation = ['latitude' => 11.55, 'longitude' => 104.92];
         $homeResponse = $this->postJson(self::ENDPOINT, $this->wifi($homeLocation))->assertOk();
-        Queue::assertPushed(SendTelegramEventNotification::class, 2);
+        Queue::assertPushed(SendTelegramEventNotification::class, 1);
         $homeResponse->assertJsonPath('data.is_branch_route_attendance', false);
         $homeResponse->assertJsonPath('data.matched_branch_id', 1);
     }

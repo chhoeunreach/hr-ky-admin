@@ -43,7 +43,8 @@ class TelegramNotificationHub
         ?float $longitude = null,
         ?string $photoPath = null,
         array $photoPaths = [],
-        ?string $trackingUrl = null
+        ?string $trackingUrl = null,
+        array $additionalBranchNames = []
     ): void {
         try {
             $botToken = TelegramBotSettings::botToken();
@@ -62,7 +63,8 @@ class TelegramNotificationHub
                 $longitude,
                 $photoPath,
                 $photoPaths,
-                $trackingUrl
+                $trackingUrl,
+                $additionalBranchNames
             )->afterCommit();
         } catch (\Throwable $e) {
             Log::error('Failed to dispatch Telegram event notification', [
@@ -692,20 +694,21 @@ class TelegramNotificationHub
         $longitude = $fields[$coordinatePrefix . '_longitude'] ?? null;
         $departmentName = $employee->department()->withoutGlobalScope('branch')->value('dept_name');
 
-        $branches = collect([$originBranch, ...$targetBranchesList])
+        $additionalBranches = collect($targetBranchesList)
             ->map(fn ($branch) => trim((string) $branch))
-            ->unique(fn ($branch) => mb_strtolower($branch));
-        foreach ($branches as $branch) {
-            self::dispatch(
-                $eventKey,
-                $message,
-                $branch,
-                $departmentName,
-                $latitude,
-                $longitude,
-                $photoPath
-            );
-        }
+            ->filter(fn ($branch) => $branch !== '' && strcasecmp($branch, $originBranch) !== 0)
+            ->unique(fn ($branch) => mb_strtolower($branch))
+            ->values()->all();
+        self::dispatch(
+            $eventKey,
+            $message,
+            $originBranch,
+            $departmentName,
+            $latitude,
+            $longitude,
+            $photoPath,
+            additionalBranchNames: $additionalBranches
+        );
     }
 
     /**

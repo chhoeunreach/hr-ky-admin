@@ -418,15 +418,13 @@ final class DailyRecordsTest extends TestCase
         ] as [$event, $latitude, $longitude, $name]) {
             $path = DB::table('daily_record_files')->where('name', $name)->sole()->path;
             Storage::disk('local')->assertExists($path);
-            foreach (['Phnom Penh', 'Siem Reap'] as $branch) {
-                Queue::assertPushed(SendTelegramEventNotification::class, fn ($job) => $job->eventKey === $event
-                    && $job->branchName === $branch && $job->departmentName === 'Operations'
-                    && $job->latitude === $latitude && $job->longitude === $longitude
-                    && $job->photoPath === Storage::disk('local')->path($path));
-            }
+            Queue::assertPushed(SendTelegramEventNotification::class, fn ($job) => $job->eventKey === $event
+                && $job->branchName === 'Phnom Penh' && $job->additionalBranchNames === ['Siem Reap']
+                && $job->departmentName === 'Operations' && $job->latitude === $latitude && $job->longitude === $longitude
+                && $job->photoPath === Storage::disk('local')->path($path));
         }
         $this->postJson($entryPath, $payload)->assertConflict();
-        Queue::assertPushed(SendTelegramEventNotification::class, 4);
+        Queue::assertPushed(SendTelegramEventNotification::class, 2);
     }
 
     public function test_branch_route_location_points_are_saved_and_visible_to_admin_live_map(): void

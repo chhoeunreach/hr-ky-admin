@@ -52,12 +52,13 @@ class TelegramService
         ?float $latitude = null,
         ?float $longitude = null,
         array $photoPaths = [],
-        ?string $trackingUrl = null
+        ?string $trackingUrl = null,
+        array $additionalBranchNames = []
     ): bool {
         $branchName = trim((string) $branchName);
         $departmentName = trim((string) $departmentName);
 
-        $recipients = $this->getActionRecipients($actionKey, $branchName, $departmentName);
+        $recipients = $this->getActionRecipients($actionKey, $branchName, $departmentName, $additionalBranchNames);
 
         if ($recipients === []) {
             $this->lastError = 'No active Telegram chat IDs match this action, branch, and department.';
@@ -140,12 +141,13 @@ class TelegramService
         ?string $branchName = null,
         ?string $departmentName = null,
         ?float $latitude = null,
-        ?float $longitude = null
+        ?float $longitude = null,
+        array $additionalBranchNames = []
     ): bool {
         $branchName = trim((string) $branchName);
         $departmentName = trim((string) $departmentName);
 
-        $recipients = $this->getActionRecipients($actionKey, $branchName, $departmentName);
+        $recipients = $this->getActionRecipients($actionKey, $branchName, $departmentName, $additionalBranchNames);
 
         if ($recipients === []) {
             $this->lastError = 'No active Telegram chat IDs match this action, branch, and department.';
@@ -696,9 +698,33 @@ class TelegramService
         );
     }
 
-    private function getActionRecipients(string $actionKey, string $branchName, string $departmentName): array
+    private function getActionRecipients(string $actionKey, string $branchName, string $departmentName, array $additionalBranchNames = []): array
     {
-        return $this->resolveConfiguredRecipients($actionKey, $branchName, $departmentName);
+        $recipients = $this->resolveConfiguredRecipients($actionKey, $branchName, $departmentName);
+        if ($additionalBranchNames === []) {
+            return $recipients;
+        }
+
+        foreach ($additionalBranchNames as $branch) {
+            $recipients = array_merge($recipients, $this->resolveConfiguredRecipients($actionKey, $branch, $departmentName));
+        }
+
+        return $this->mergeRecipients($recipients);
+    }
+
+    private function mergeRecipients(array $recipients): array
+    {
+        $byDestination = [];
+        foreach ($recipients as $recipient) {
+            $key = $recipient['chat_id'] . ':' . ($recipient['topic_id'] ?? '');
+            if (isset($byDestination[$key])) {
+                $recipient['send_location'] = $recipient['send_location'] || $byDestination[$key]['send_location'];
+                $recipient['send_selfie'] = $recipient['send_selfie'] || $byDestination[$key]['send_selfie'];
+            }
+            $byDestination[$key] = $recipient;
+        }
+
+        return array_values($byDestination);
     }
 
     private function resolveConfiguredRecipients(string $actionKey, string $branchName, string $departmentName): array
@@ -746,20 +772,12 @@ class TelegramService
                             continue;
                         }
 
-                        foreach ($this->groupRecipients($channel, $rule) as $recipient) {
-                            $key = $recipient['chat_id'] . ':' . ($recipient['topic_id'] ?? '');
-                            if (isset($ruleRecipients[$key])) {
-                                $ruleRecipients[$key]['send_location'] = $ruleRecipients[$key]['send_location'] || $recipient['send_location'];
-                                $ruleRecipients[$key]['send_selfie'] = $ruleRecipients[$key]['send_selfie'] || $recipient['send_selfie'];
-                            } else {
-                                $ruleRecipients[$key] = $recipient;
-                            }
-                        }
+                        $ruleRecipients = array_merge($ruleRecipients, $this->groupRecipients($channel, $rule));
                     }
                 }
 
                 // Return unique recipients from active rules. If none match branch or channels are inactive, return empty (silent).
-                return array_values($ruleRecipients);
+                return $this->mergeRecipients($ruleRecipients);
             }
         } catch (\Throwable $exception) {
             Log::warning('Telegram notification rules lookup failed.', [

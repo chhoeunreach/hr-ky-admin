@@ -268,11 +268,19 @@ class TelegramNotificationRuleTest extends TestCase
 
     public function test_go_out_rule_controls_the_selfie_and_pin_independently_of_channel_settings(): void
     {
+        Gate::before(fn () => true);
+        $admin = Admin::firstOrCreate(
+            ['id' => 1],
+            ['name' => 'Super Admin', 'email' => 'admin@test.com', 'username' => 'superadmin', 'is_active' => true]
+        );
+        $this->actingAs($admin, 'admin');
+
         config(['services.telegram.bot_token' => 'route-test-token']);
         Http::preventStrayRequests();
         Http::fake([
             'https://api.telegram.org/botroute-test-token/*' => Http::response(['ok' => true, 'result' => ['message_id' => 1]]),
         ]);
+        $targetBranchId = DB::table('branches')->insertGetId(['name' => 'Target Branch']);
 
         foreach ([
             '-100444331' => [true, true],
@@ -288,22 +296,27 @@ class TelegramNotificationRuleTest extends TestCase
                 'send_location' => !$sendLocation,
                 'is_active' => true,
             ]);
-            TelegramNotificationRule::create([
+            $targetOnly = (string) $chatId === '-100444331';
+            $this->post(route('admin.telegram-rules.store'), [
                 'name' => 'Go Out',
                 'event_key' => TelegramGroup::EVENT_BRANCH_ROUTE_COMPLETED,
+                'branch_scope' => $targetOnly ? 'specific' : 'all',
+                'branch_ids' => $targetOnly ? [$targetBranchId] : [],
                 'channel_ids' => [$channel->id],
-                'send_selfie' => $sendSelfie,
-                'send_location' => $sendLocation,
-                'is_active' => true,
-            ]);
+                'send_selfie' => (string) (int) $sendSelfie,
+                'send_location' => (string) (int) $sendLocation,
+                'is_active' => '1',
+            ])->assertRedirect(route('admin.telegram-rules.index'));
         }
 
         $job = new SendTelegramEventNotification(
             TelegramGroup::EVENT_BRANCH_ROUTE_COMPLETED,
             '<b>Go Out completed</b>',
+            branchName: 'Origin Branch',
             latitude: 11.56,
             longitude: 104.92,
-            photoPath: public_path('assets/images/favicon.png')
+            photoPath: public_path('assets/images/favicon.png'),
+            additionalBranchNames: ['Target Branch']
         );
         $job->handle(app(TelegramService::class));
 
