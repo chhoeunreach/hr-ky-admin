@@ -50,7 +50,9 @@ class TelegramService
         ?string $branchName = null,
         ?string $departmentName = null,
         ?float $latitude = null,
-        ?float $longitude = null
+        ?float $longitude = null,
+        array $photoPaths = [],
+        ?string $trackingUrl = null
     ): bool {
         $branchName = trim((string) $branchName);
         $departmentName = trim((string) $departmentName);
@@ -71,7 +73,15 @@ class TelegramService
         foreach ($recipients as $recipient) {
             $chatId = $recipient['chat_id'];
             $topicId = $recipient['topic_id'] ?? $recipient['group']?->topic_id;
-            $messageOk = $this->sendMessage($chatId, $messageText, $parseMode, $topicId);
+            $text = $messageText;
+            if ($trackingUrl !== null && ($recipient['send_location'] ?? true) && $this->groupSendsLocation($recipient['group'])) {
+                $url = $this->escapeHtml($trackingUrl);
+                $text .= "\n📍 <a href=\"{$url}\">តាមដានការដឹកជញ្ជូន (Live tracking)</a>";
+            }
+
+            $messageOk = $photoPaths !== [] && ($recipient['send_selfie'] ?? true) && $this->groupSendsSelfie($recipient['group'])
+                ? $this->sendDeliveryPhotos($chatId, $text, $parseMode, $topicId, $photoPaths)
+                : $this->sendMessage($chatId, $text, $parseMode, $topicId);
             $allOk = $allOk && $messageOk;
 
             if ($latitude !== null && $longitude !== null && $this->groupSendsLocation($recipient['group'])) {
@@ -81,6 +91,45 @@ class TelegramService
         }
 
         return $allOk;
+    }
+
+    private function sendDeliveryPhotos(string $chatId, string $text, ?string $parseMode, ?int $topicId, array $paths): bool
+    {
+        $photos = [];
+        $documents = [];
+        foreach ($paths as $path) {
+            if (preg_match('~^https?://~i', $path)) {
+                $url = $this->escapeHtml($path);
+                $text .= "\n📷 <a href=\"{$url}\">មើលរូបភាព (View photo)</a>";
+                continue;
+            }
+
+            $file = public_path(ltrim($path, '/'));
+            if (!is_file($file)) {
+                continue;
+            }
+
+            if (filesize($file) > 10 * 1024 * 1024) {
+                $documents[] = $file;
+            } else {
+                $photos[] = $file;
+            }
+        }
+
+        // Long HTML messages are sent separately so Telegram never receives a truncated link.
+        $caption = mb_strwidth($text) <= 1024 ? $text : null;
+        $photosSent = match (count($photos)) {
+            0 => false,
+            1 => $this->sendPhoto($chatId, $photos[0], $caption, $parseMode, $topicId) !== null,
+            default => $this->sendMediaGroup($chatId, $photos, $caption, $parseMode, $topicId) !== null,
+        };
+
+        $messageSent = ($photosSent && $caption !== null) || $this->sendMessage($chatId, $text, $parseMode, $topicId);
+        foreach ($documents as $document) {
+            $messageSent = $this->sendDocument($chatId, $document, messageThreadId: $topicId) && $messageSent;
+        }
+
+        return $messageSent && ($photos === [] || $photosSent);
     }
 
     public function sendPhotoToAction(
@@ -540,7 +589,7 @@ class TelegramService
         }
     }
 
-    public function sendMediaGroup(string $chatId, array $photoPaths, ?string $caption = null, ?string $parseMode = null): ?array
+    public function sendMediaGroup(string $chatId, array $photoPaths, ?string $caption = null, ?string $parseMode = null, ?int $messageThreadId = null): ?array
     {
         $botToken = TelegramBotSettings::botToken();
 
@@ -585,10 +634,15 @@ class TelegramService
                 $media[] = $item;
             }
 
-            $response = $request->post($url, [
+            $payload = [
                 'chat_id' => $chatId,
                 'media' => json_encode($media),
-            ]);
+            ];
+            if ($messageThreadId !== null && $messageThreadId > 0) {
+                $payload['message_thread_id'] = $messageThreadId;
+            }
+
+            $response = $request->post($url, $payload);
 
             if (! $response->successful()) {
                 $this->lastError = $this->formatTelegramError('sendMediaGroup', $this->telegramErrorFromResponse($response), $chatId);
@@ -690,8 +744,12 @@ class TelegramService
                             continue;
                         }
 
-                        $channelRecipients = $this->groupRecipients($channel);
-                        $ruleRecipients = array_merge($ruleRecipients, $channelRecipients);
+                        foreach ($this->groupRecipients($channel) as $recipient) {
+                            $ruleRecipients[] = $recipient + [
+                                'send_location' => $rule->send_location !== false,
+                                'send_selfie' => $rule->send_selfie !== false,
+                            ];
+                        }
                     }
                 }
 

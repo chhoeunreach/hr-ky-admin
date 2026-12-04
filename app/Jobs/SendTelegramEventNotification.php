@@ -21,6 +21,9 @@ class SendTelegramEventNotification implements ShouldQueue
     public int $tries = 3;
     public int $timeout = 60;
 
+    public array $photoPaths = [];
+    public ?string $trackingUrl = null;
+
     public function __construct(
         public string $eventKey,
         public string $messageText,
@@ -29,8 +32,13 @@ class SendTelegramEventNotification implements ShouldQueue
         public ?string $departmentName = null,
         public ?float $latitude = null,
         public ?float $longitude = null,
-        public ?string $photoPath = null
-    ) {}
+        public ?string $photoPath = null,
+        array $photoPaths = [],
+        ?string $trackingUrl = null
+    ) {
+        $this->photoPaths = $photoPaths;
+        $this->trackingUrl = $trackingUrl;
+    }
 
     public function backoff(): array
     {
@@ -66,7 +74,9 @@ class SendTelegramEventNotification implements ShouldQueue
                 $this->branchName,
                 $this->departmentName,
                 $this->latitude,
-                $this->longitude
+                $this->longitude,
+                $this->photoPaths,
+                $this->trackingUrl
             );
         }
     }

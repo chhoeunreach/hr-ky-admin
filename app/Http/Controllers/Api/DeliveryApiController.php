@@ -569,9 +569,9 @@ class DeliveryApiController extends Controller
                 'updated_at' => $now->toIso8601String(),
             ], 86400);
 
-            TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'arrived');
+            TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'arrived', $selfiePath);
             if ($request->boolean('handover_goods')) {
-                TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'handed_over');
+                TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'handed_over', $selfiePath);
             }
             if ($completesDelivery) {
                 TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'completed');
@@ -751,7 +751,7 @@ class DeliveryApiController extends Controller
                 'updated_at' => $now->toIso8601String(),
             ], 86400);
 
-            TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'departed');
+            TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'departed', $selfiePath);
 
             $delivery->load(['user:id,name,phone,avatar', 'branch:id,name', 'destinationBranch:id,name']);
 
@@ -882,6 +882,8 @@ class DeliveryApiController extends Controller
         ]);
         Cache::forget("delivery_loc_{$delivery->id}");
 
+        TelegramNotificationHub::notifyDeliveryUpdate($delivery, 'route_complete', $selfiePath);
+
         return response()->json([
             'status' => true,
             'message' => 'ការតាមដានដំណើរត្រូវបានបញ្ចប់',
@@ -925,6 +927,8 @@ class DeliveryApiController extends Controller
             'notes' => ($delivery->notes ? $delivery->notes . "\n" : '')
                 . $actionText . ' Selfie: ' . $selfiePath,
         ]);
+
+        TelegramNotificationHub::notifyDeliveryUpdate($delivery, $validated['action'], $selfiePath, $targetBranch->name);
 
         return response()->json([
             'status' => true,

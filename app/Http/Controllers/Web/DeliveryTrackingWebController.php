@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Web;
 use App\Http\Controllers\Controller;
 use App\Models\Delivery;
 use App\Models\DeliveryLocationPoint;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 
 class DeliveryTrackingWebController extends Controller
@@ -29,7 +28,7 @@ class DeliveryTrackingWebController extends Controller
         }
 
         // Get latest cached position if available
-        $cached = Cache::get("delivery_loc_{$delivery->id}");
+        $cached = $delivery->is_active ? Cache::get("delivery_loc_{$delivery->id}") : null;
         if ($cached) {
             $delivery->current_latitude = $cached['lat'] ?? $delivery->current_latitude;
             $delivery->current_longitude = $cached['lng'] ?? $delivery->current_longitude;
@@ -38,6 +37,9 @@ class DeliveryTrackingWebController extends Controller
         }
 
         $locationHistory = DeliveryLocationPoint::where('delivery_id', $delivery->id)
+            ->when(!$delivery->is_active, fn ($query) => $delivery->completed_at
+                ? $query->where('recorded_at', '<', $delivery->completed_at)
+                : $query->whereNull('recorded_at'))
             ->orderByDesc('recorded_at')
             ->limit(5000)
             ->get(['latitude', 'longitude', 'recorded_at'])
@@ -49,6 +51,14 @@ class DeliveryTrackingWebController extends Controller
                 'recorded_at' => $point->recorded_at?->toIso8601String(),
             ])
             ->values();
+
+        if (!$delivery->is_active) {
+            // Current coordinates can belong to the driver's internal return trip.
+            $lastPoint = $locationHistory->last();
+            $delivered = $delivery->status === Delivery::STATUS_DELIVERED;
+            $delivery->current_latitude = $lastPoint['latitude'] ?? ($delivered ? $delivery->destination_latitude : null);
+            $delivery->current_longitude = $lastPoint['longitude'] ?? ($delivered ? $delivery->destination_longitude : null);
+        }
 
         return view('public.delivery-tracking', compact('delivery', 'locationHistory'));
     }

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\SendTelegramEventNotification;
 use App\Models\Admin;
 use App\Models\Branch;
 use App\Models\TelegramGroup;
@@ -11,6 +12,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -262,6 +264,54 @@ class TelegramNotificationRuleTest extends TestCase
         $this->assertNotEmpty($recipients);
         $found = collect($recipients)->first(fn ($r) => $r['chat_id'] === '-100888999' && (int) $r['topic_id'] === 99);
         $this->assertNotNull($found, 'Recipient configured in TelegramNotificationRule was resolved by TelegramService.');
+    }
+
+    public function test_delivery_job_sends_a_photo_album_with_tracking_to_the_configured_topic(): void
+    {
+        config(['services.telegram.bot_token' => 'delivery-test-token']);
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://api.telegram.org/botdelivery-test-token/sendMediaGroup' => Http::response(['ok' => true, 'result' => [
+                ['message_id' => 1], ['message_id' => 2],
+            ]]),
+            'https://api.telegram.org/botdelivery-test-token/sendMessage' => Http::response(['ok' => true, 'result' => ['message_id' => 3]]),
+        ]);
+
+        $channel = TelegramGroup::create([
+            'name' => 'Delivery Topic',
+            'chat_id' => '-100444333',
+            'topic_id' => 42,
+            'is_active' => true,
+        ]);
+        $rule = TelegramNotificationRule::create([
+            'name' => 'Delivery Updates',
+            'event_key' => TelegramGroup::EVENT_DELIVERY_CUSTOMER,
+            'branch_scope' => 'all',
+            'channel_ids' => [$channel->id],
+            'is_active' => true,
+        ]);
+        $trackingUrl = 'https://delivery.example/track/live/test-token';
+        $job = new SendTelegramEventNotification(
+            TelegramGroup::EVENT_DELIVERY_CUSTOMER,
+            '<b>Delivery started</b>',
+            photoPaths: ['assets/images/favicon.png', 'assets/images/favicon2.png'],
+            trackingUrl: $trackingUrl
+        );
+
+        $job->handle(app(TelegramService::class));
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendMediaGroup')
+            && str_contains($request->body(), 'favicon.png')
+            && str_contains($request->body(), 'favicon2.png')
+            && str_contains(str_replace('\\/', '/', $request->body()), $trackingUrl)
+            && str_contains($request->body(), 'name="message_thread_id"')
+            && str_contains($request->body(), "\r\n42\r\n"));
+
+        $rule->update(['send_selfie' => false, 'send_location' => false]);
+        $job->handle(app(TelegramService::class));
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendMessage')
+            && $request['message_thread_id'] === 42
+            && $request['text'] === '<b>Delivery started</b>');
+        Http::assertSentCount(2);
     }
 
     public function test_telegram_rule_test_action_sends_sample_messages(): void

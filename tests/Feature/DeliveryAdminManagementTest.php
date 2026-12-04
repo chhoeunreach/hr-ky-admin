@@ -2,14 +2,25 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\MobileFunctionPermission;
+use App\Http\Middleware\SPAuthGateMW;
+use App\Http\Middleware\VerifyAppSecurityAccess;
+use App\Jobs\SendTelegramEventNotification;
 use App\Models\Admin;
 use App\Models\Branch;
 use App\Models\Delivery;
+use App\Models\DeliveryLocationPoint;
+use App\Models\TelegramGroup;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
+use Laravel\Passport\Passport;
 use Tests\TestCase;
 
 class DeliveryAdminManagementTest extends TestCase
@@ -114,6 +125,9 @@ class DeliveryAdminManagementTest extends TestCase
             $t->id();
             $t->timestamps();
         });
+
+        (require database_path('migrations/2026_12_02_000001_create_delivery_location_points_table.php'))->up();
+        (require database_path('migrations/2026_12_03_000001_create_delivery_commission_tables.php'))->up();
 
         $this->admin = Admin::create([
             'name' => 'System Admin',
@@ -291,5 +305,104 @@ class DeliveryAdminManagementTest extends TestCase
         $response->assertOk();
         $response->assertSee('Public Customer Test');
         $response->assertSee('Driver Rathana');
+    }
+
+    public function test_completed_public_tracking_page_excludes_return_trip_coordinates(): void
+    {
+        $completedAt = now()->subMinutes(2);
+        $delivery = Delivery::create([
+            'user_id' => $this->driver->id,
+            'tracking_token' => 'finished-delivery-token',
+            'customer_name' => 'Delivery Customer',
+            'customer_phone' => '012555666',
+            'status' => Delivery::STATUS_DELIVERED,
+            'completed_at' => $completedAt,
+            'current_latitude' => 11.6667,
+            'current_longitude' => 104.6667,
+        ]);
+        foreach ([[$completedAt->copy()->subMinute(), 11.5556], [now(), 11.6667]] as [$recordedAt, $latitude]) {
+            DeliveryLocationPoint::create([
+                'delivery_id' => $delivery->id,
+                'latitude' => $latitude,
+                'longitude' => 104.5556,
+                'recorded_at' => $recordedAt,
+            ]);
+        }
+        $key = "delivery_loc_{$delivery->id}";
+        Cache::put($key, ['lat' => 11.7778, 'lng' => 104.7778], 60);
+
+        try {
+            $this->get($delivery->tracking_url)
+                ->assertOk()
+                ->assertSee('let driverLat = 11.5556', false)
+                ->assertDontSee('11.6667')
+                ->assertDontSee('11.7778');
+        } finally {
+            Cache::forget($key);
+        }
+    }
+
+    public function test_each_internal_delivery_selfie_submission_queues_its_own_telegram_update(): void
+    {
+        (require database_path('migrations/2026_11_30_200000_add_internal_tracking_to_deliveries_table.php'))->up();
+        (require database_path('migrations/2026_11_30_203000_add_post_delivery_route_state.php'))->up();
+
+        config(['services.telegram.bot_token' => 'test-delivery-action-token']);
+        Queue::fake([SendTelegramEventNotification::class]);
+        $this->withoutMiddleware([VerifyAppSecurityAccess::class, SPAuthGateMW::class, MobileFunctionPermission::class]);
+
+        $destination = Branch::create(['name' => 'Next Branch']);
+        $delivery = Delivery::create([
+            'user_id' => $this->driver->id,
+            'branch_id' => $this->branch->id,
+            'tracking_token' => 'internal-test-token',
+            'customer_name' => 'Delivery Customer',
+            'customer_phone' => '012555666',
+            'status' => Delivery::STATUS_DELIVERED,
+            'internal_tracking_active' => true,
+        ]);
+        Passport::actingAs($this->driver);
+
+        $publicPath = public_path();
+        $temp = sys_get_temp_dir() . '/delivery-action-selfies-' . uniqid();
+        app()->usePublicPath($temp);
+
+        try {
+            $url = '/api/v1/delivery/' . $delivery->id;
+            $headers = ['Accept' => 'application/json'];
+            $this->post($url . '/internal-route', ['action' => 'return_to_origin'], $headers)->assertUnprocessable();
+            Queue::assertNothingPushed();
+
+            $this->post($url . '/internal-route', [
+                'action' => 'depart_branch',
+                'destination_branch_id' => $destination->id,
+                'action_selfie' => UploadedFile::fake()->image('depart.jpg'),
+            ], $headers)->assertOk();
+            $this->post($url . '/internal-route', [
+                'action' => 'return_to_origin',
+                'action_selfie' => UploadedFile::fake()->image('return.jpg'),
+            ], $headers)->assertOk();
+            $this->post($url . '/internal-stop', [
+                'completion_selfie' => UploadedFile::fake()->image('stop.jpg'),
+            ], $headers)->assertOk();
+
+            Queue::assertPushed(SendTelegramEventNotification::class, 3);
+            foreach ([
+                'depart_branch' => $destination->name,
+                'return_to_origin' => $this->branch->name,
+                'route_complete' => $this->branch->name,
+            ] as $action => $branchName) {
+                Queue::assertPushed(SendTelegramEventNotification::class, fn ($job) =>
+                    $job->eventKey === TelegramGroup::EVENT_DELIVERY_CUSTOMER
+                    && $job->branchName === $branchName
+                    && $job->trackingUrl === null
+                    && count($job->photoPaths) === 1
+                    && str_ends_with($job->photoPaths[0], '_' . $action . '.jpg')
+                    && is_file(public_path($job->photoPaths[0])));
+            }
+        } finally {
+            app()->usePublicPath($publicPath);
+            File::deleteDirectory($temp);
+        }
     }
 }

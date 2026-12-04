@@ -311,6 +311,9 @@ class TelegramEventNotificationTest extends TestCase
             'id' => 101,
             'delivery_type' => Delivery::TYPE_BRANCH,
             'tracking_code' => 'DEL-BRANCH-101',
+            'tracking_token' => 'branch-tracking-token',
+            'driver_selfie' => 'uploads/deliveries/selfies/driver.jpg',
+            'product_photos' => ['uploads/deliveries/products/product.jpg'],
         ]);
         $branchDelivery->setRelation('user', $user);
         $branchDelivery->setRelation('branch', $origin);
@@ -321,6 +324,8 @@ class TelegramEventNotificationTest extends TestCase
             'delivery_type' => Delivery::TYPE_CUSTOMER,
             'tracking_code' => 'DEL-CUSTOMER-102',
             'customer_name' => 'Customer One',
+            'completion_selfie' => 'uploads/delivery-completion-selfies/completion.jpg',
+            'proof_photo_path' => 'uploads/delivery-proofs/proof.jpg',
         ]);
         $customerDelivery->setRelation('user', $user);
         $customerDelivery->setRelation('branch', $origin);
@@ -328,18 +333,24 @@ class TelegramEventNotificationTest extends TestCase
 
         TelegramNotificationHub::notifyDeliveryUpdate($branchDelivery, 'started');
         TelegramNotificationHub::notifyDeliveryUpdate($customerDelivery, 'completed');
+        TelegramNotificationHub::notifyDeliveryUpdate($branchDelivery, 'arrived', 'uploads/delivery-action-selfies/arrival.jpg');
 
-        Queue::assertPushed(SendTelegramEventNotification::class, 2);
-        Queue::assertPushed(SendTelegramEventNotification::class, function ($job) {
+        Queue::assertPushed(SendTelegramEventNotification::class, 3);
+        Queue::assertPushed(SendTelegramEventNotification::class, function ($job) use ($branchDelivery) {
             return $job->eventKey === TelegramGroup::EVENT_DELIVERY_BRANCH
                 && str_contains($job->messageText, 'ដឹកតាមសាខា')
-                && str_contains($job->messageText, 'DEL-BRANCH-101');
+                && str_contains($job->messageText, 'DEL-BRANCH-101')
+                && $job->trackingUrl === $branchDelivery->tracking_url
+                && $job->photoPaths === [$branchDelivery->driver_selfie, ...$branchDelivery->product_photos];
         });
-        Queue::assertPushed(SendTelegramEventNotification::class, function ($job) {
+        Queue::assertPushed(SendTelegramEventNotification::class, function ($job) use ($customerDelivery) {
             return $job->eventKey === TelegramGroup::EVENT_DELIVERY_CUSTOMER
                 && str_contains($job->messageText, 'ដឹកអតិថិជន')
-                && str_contains($job->messageText, 'DEL-CUSTOMER-102');
+                && str_contains($job->messageText, 'DEL-CUSTOMER-102')
+                && $job->photoPaths === [$customerDelivery->completion_selfie, $customerDelivery->proof_photo_path];
         });
+        Queue::assertPushed(SendTelegramEventNotification::class, fn ($job) => $job->branchName === 'Destination'
+            && $job->photoPaths === ['uploads/delivery-action-selfies/arrival.jpg']);
     }
 
     public function test_telegram_notification_hub_formatters_and_events(): void

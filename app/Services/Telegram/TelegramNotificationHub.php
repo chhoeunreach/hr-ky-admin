@@ -41,7 +41,9 @@ class TelegramNotificationHub
         ?string $departmentName = null,
         ?float $latitude = null,
         ?float $longitude = null,
-        ?string $photoPath = null
+        ?string $photoPath = null,
+        array $photoPaths = [],
+        ?string $trackingUrl = null
     ): void {
         try {
             $botToken = TelegramBotSettings::botToken();
@@ -58,7 +60,9 @@ class TelegramNotificationHub
                 $departmentName,
                 $latitude,
                 $longitude,
-                $photoPath
+                $photoPath,
+                $photoPaths,
+                $trackingUrl
             )->afterCommit();
         } catch (\Throwable $e) {
             Log::error('Failed to dispatch Telegram event notification', [
@@ -551,22 +555,26 @@ class TelegramNotificationHub
     }
 
     /** Queue a Telegram update for either branch or customer delivery. */
-    public static function notifyDeliveryUpdate(Delivery $delivery, string $status): void
-    {
+    public static function notifyDeliveryUpdate(
+        Delivery $delivery,
+        string $status,
+        ?string $actionSelfie = null,
+        ?string $internalDestination = null
+    ): void {
         try {
             $delivery->loadMissing(['user.branch', 'branch', 'destinationBranch']);
             $isBranchDelivery = $delivery->delivery_type === Delivery::TYPE_BRANCH;
+            $isInternalAction = in_array($status, ['depart_branch', 'return_to_origin', 'route_complete'], true);
             $eventKey = $isBranchDelivery
                 ? TelegramGroup::EVENT_DELIVERY_BRANCH
                 : TelegramGroup::EVENT_DELIVERY_CUSTOMER;
 
             $employee = self::escape($delivery->user?->name ?? 'N/A');
-            $origin = self::escape($delivery->branch?->name
-                ?? $delivery->origin_address
-                ?? 'N/A');
-            $destination = self::escape($isBranchDelivery
+            $originBranchName = $delivery->branch?->name ?? $delivery->origin_address;
+            $origin = self::escape($originBranchName ?? 'N/A');
+            $destination = self::escape($isInternalAction ? $internalDestination : ($isBranchDelivery
                 ? ($delivery->destinationBranch?->name ?? 'N/A')
-                : ($delivery->customer_name ?: 'អតិថិជនទូទៅ'));
+                : ($delivery->customer_name ?: 'អតិថិជនទូទៅ')));
             $statusLabel = match ($status) {
                 'started' => 'ចាប់ផ្តើមដឹក',
                 'arrived' => 'មកដល់គោលដៅ',
@@ -574,6 +582,9 @@ class TelegramNotificationHub
                 'departed' => 'ចាកចេញពីសាខា',
                 'completed' => 'បញ្ចប់ការដឹក',
                 'cancelled' => 'បោះបង់ការដឹក',
+                'depart_branch' => 'ចេញបន្តទៅសាខា',
+                'return_to_origin' => 'ចេញត្រឡប់ទៅសាខាដើម',
+                'route_complete' => 'បញ្ចប់ដំណើរត្រឡប់',
                 default => $status,
             };
             $statusText = self::escape($statusLabel);
@@ -586,20 +597,34 @@ class TelegramNotificationHub
                 . "📦 <b>ប្រភេទ:</b> {$typeLabel}\n"
                 . "👤 <b>អ្នកដឹក:</b> {$employee}\n"
                 . "🏢 <b>ចេញពី:</b> {$origin}\n"
-                . "📍 <b>គោលដៅ:</b> {$destination}\n"
+                . ($destination !== '' ? "📍 <b>គោលដៅ:</b> {$destination}\n" : '')
                 . "🔖 <b>លេខដឹក:</b> {$trackingCode}\n"
                 . "📊 <b>សកម្មភាព:</b> {$statusText}\n"
                 . "⏰ <b>ម៉ោង:</b> {$now}";
 
             // Starting and final updates go to the origin group; intermediate
             // updates go to the destination branch (or origin for customers).
-            $branchName = in_array($status, ['started', 'completed', 'cancelled'], true)
-                ? ($delivery->branch?->name ?? $delivery->origin_address)
-                : ($delivery->destinationBranch?->name
-                    ?? $delivery->branch?->name
-                    ?? $delivery->origin_address);
+            $branchName = match ($status) {
+                'started', 'completed', 'cancelled', 'route_complete' => $originBranchName,
+                'depart_branch', 'return_to_origin' => $internalDestination ?? $originBranchName,
+                default => $delivery->destinationBranch?->name ?? $originBranchName,
+            };
 
-            self::dispatch($eventKey, $message, $branchName);
+            $photos = match ($status) {
+                'started' => [$delivery->driver_selfie, ...(array) $delivery->product_photos],
+                'handed_over' => [$actionSelfie, $delivery->proof_photo_path],
+                'completed' => [$delivery->completion_selfie, $delivery->proof_photo_path],
+                default => [$actionSelfie],
+            };
+            $photos = array_values(array_unique(array_filter($photos, fn ($path) => is_string($path) && $path !== '')));
+
+            self::dispatch(
+                $eventKey,
+                $message,
+                $branchName,
+                photoPaths: $photos,
+                trackingUrl: !$isInternalAction && $delivery->tracking_token ? $delivery->tracking_url : null
+            );
         } catch (\Throwable $e) {
             Log::error('Failed to build delivery Telegram notification', [
                 'delivery_id' => $delivery->id,
