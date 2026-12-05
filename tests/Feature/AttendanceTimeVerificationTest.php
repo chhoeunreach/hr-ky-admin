@@ -451,7 +451,8 @@ class AttendanceTimeVerificationTest extends TestCase
         Queue::assertPushed(SendTelegramEventNotification::class, fn ($job) => $job->eventKey === TelegramGroup::EVENT_BRANCH_ROUTE_COMPLETED
             && $job->branchName === 'Head Office' && $job->additionalBranchNames === ['Branch C']
             && $job->latitude === $branchCLocation['latitude']
-            && $job->longitude === $branchCLocation['longitude']);
+            && $job->longitude === $branchCLocation['longitude']
+            && str_contains((string) $job->trackingUrl, '/track/go-out/'));
 
         // 6. DB entry is now completed
         $updatedEntry = DB::table('daily_entries')->where('id', $entryId)->first();

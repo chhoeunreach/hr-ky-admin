@@ -421,10 +421,22 @@ final class DailyRecordsTest extends TestCase
             Queue::assertPushed(SendTelegramEventNotification::class, fn ($job) => $job->eventKey === $event
                 && $job->branchName === 'Phnom Penh' && $job->additionalBranchNames === ['Siem Reap']
                 && $job->departmentName === 'Operations' && $job->latitude === $latitude && $job->longitude === $longitude
-                && $job->photoPath === Storage::disk('local')->path($path));
+                && $job->photoPath === Storage::disk('local')->path($path)
+                && $job->trackingUrl === \App\Modules\DailyRecords\GoOutTracking::url($routeId));
         }
+
         $this->postJson($entryPath, $payload)->assertConflict();
         Queue::assertPushed(SendTelegramEventNotification::class, 2);
+
+        // The Telegram live-tracking link opens a public map without login; a bad signature is rejected.
+        $trackingUrl = \App\Modules\DailyRecords\GoOutTracking::url($routeId);
+        auth()->forgetGuards();
+        $this->get($trackingUrl)->assertOk()->assertSee('Phnom Penh')->assertSee('Siem Reap')
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow');
+        $this->getJson($trackingUrl.'?format=json')->assertOk()
+            ->assertJsonPath('status', 'completed')->assertJsonPath('is_active', false)
+            ->assertJsonPath('stops.0.lat', 11.56);
+        $this->get(substr($trackingUrl, 0, -32).str_repeat('0', 32))->assertNotFound();
     }
 
     public function test_cancelled_branch_route_uses_checkpoint_photo_and_coordinates(): void

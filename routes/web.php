@@ -1215,6 +1215,12 @@ Route::prefix('admin/deliveries')->name('admin.deliveries.')->middleware(['web',
 /** Public Live Delivery Tracking for Customers (Like Grab / Foodpanda) */
 Route::get('/track/live/{token}', [\App\Http\Controllers\Web\DeliveryTrackingWebController::class, 'show'])->name('delivery.track.live');
 
+/** Public Go Out (branch route) live tracking shared in Telegram; protected by an HMAC signature. */
+Route::get('/track/go-out/{routeId}/{signature}', [\App\Modules\DailyRecords\GoOutTracking::class, 'show'])
+    ->where(['routeId' => '[0-9a-fA-F-]{36}', 'signature' => '[0-9a-f]{32}'])
+    ->middleware('throttle:60,1')
+    ->name('go-out.track.live');
+
 /** Shareable social feed post links: opened in the mobile app when installed,
  *  otherwise rendered as a public preview page. */
 Route::get('/p/{post}', [\App\Http\Controllers\Web\SocialPostWebController::class, 'show'])

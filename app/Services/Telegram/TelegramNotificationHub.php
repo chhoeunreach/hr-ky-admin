@@ -632,7 +632,7 @@ class TelegramNotificationHub
                 $message,
                 $branchName,
                 photoPaths: $photos,
-                trackingUrl: !$isInternalAction && $delivery->tracking_token ? $delivery->tracking_url : null
+                trackingUrl: $delivery->tracking_token ? $delivery->tracking_url : null
             );
         } catch (\Throwable $e) {
             Log::error('Failed to build delivery Telegram notification', [
@@ -706,6 +706,9 @@ class TelegramNotificationHub
             ->filter(fn ($branch) => $branch !== '' && strcasecmp($branch, $originBranch) !== 0)
             ->unique(fn ($branch) => mb_strtolower($branch))
             ->values()->all();
+        if ($trackingUrl === null && !empty($fields['route_id'])) {
+            $trackingUrl = \App\Modules\DailyRecords\GoOutTracking::url((string) $fields['route_id']);
+        }
         self::dispatch(
             $eventKey,
             $message,

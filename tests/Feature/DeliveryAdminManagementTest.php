@@ -404,7 +404,7 @@ class DeliveryAdminManagementTest extends TestCase
                 Queue::assertPushed(SendTelegramEventNotification::class, fn ($job) =>
                     $job->eventKey === TelegramGroup::EVENT_DELIVERY_CUSTOMER
                     && $job->branchName === $branchName
-                    && $job->trackingUrl === null
+                    && $job->trackingUrl === url('/track/live/internal-test-token')
                     && count($job->photoPaths) === 1
                     && str_ends_with($job->photoPaths[0], '_' . $action . '.jpg')
                     && is_file(public_path($job->photoPaths[0])));
