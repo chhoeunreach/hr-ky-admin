@@ -223,6 +223,9 @@
                                         <span class="badge {{ $rule->send_selfie ? 'bg-success' : 'bg-secondary' }}" title="{{ __('index.send_photo_selfie') }}">
                                             📷 {{ __('index.photo') }}
                                         </span>
+                                        <span class="badge {{ $rule->send_tracking_link !== false ? 'bg-success' : 'bg-secondary' }}" title="{{ __('index.send_live_tracking_link') }}">
+                                            🧭 {{ __('index.live_tracking') }}
+                                        </span>
                                         @if($rule->is_silent)
                                             <span class="badge bg-dark" title="{{ __('index.silent_alert') }}">🔕 {{ __('index.silent_alert') }}</span>
                                         @endif

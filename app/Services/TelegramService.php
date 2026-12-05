@@ -79,7 +79,7 @@ class TelegramService
             if ($recipient['send_location'] && $mapLink !== null) {
                 $text .= "\n" . $mapLink;
             }
-            $trackingLink = $this->trackingLink($actionKey, $trackingUrl, $recipient['send_location']);
+            $trackingLink = $this->trackingLink($actionKey, $trackingUrl, $recipient['send_tracking_link'] ?? true);
             if ($trackingLink !== null) {
                 $text .= "\n" . $trackingLink;
             }
@@ -209,7 +209,7 @@ class TelegramService
             $topicId = $recipient['topic_id'] ?? $recipient['group']?->topic_id;
             $links = array_filter([
                 $recipient['send_location'] ? $mapLink : null,
-                $this->trackingLink($actionKey, $trackingUrl, $recipient['send_location']),
+                $this->trackingLink($actionKey, $trackingUrl, $recipient['send_tracking_link'] ?? true),
             ]);
             $text = $links !== [] ? ltrim($caption . "\n" . implode("\n", $links)) : $caption;
             $messageOk = $this->sendPhotoWithMessage($chatId, $recipient['send_selfie'] ? $photoPath : null, $text, $parseMode, $topicId);
@@ -224,12 +224,16 @@ class TelegramService
         return $allOk;
     }
 
-    public function sendBranchRouteSample(string $chatId, string $message, ?int $topicId, bool $sendLocation, bool $sendPhoto): bool
+    public function sendBranchRouteSample(string $chatId, string $message, ?int $topicId, bool $sendLocation, bool $sendPhoto, bool $sendTracking = false): bool
     {
         $latitude = 11.5564;
         $longitude = 104.9282;
         if ($sendLocation) {
             $message .= "\n" . $this->branchRouteMapLink(TelegramGroup::ACTION_BRANCH_ROUTE, $latitude, $longitude, 'HTML');
+        }
+        $trackingLink = $this->trackingLink(TelegramGroup::ACTION_BRANCH_ROUTE, route('admin.daily-records.branch-routes'), $sendTracking);
+        if ($trackingLink !== null) {
+            $message .= "\n" . $trackingLink;
         }
 
         $photo = $sendPhoto ? public_path('assets/images/kneayerng-app-logo.png') : null;
@@ -254,20 +258,19 @@ class TelegramService
     }
 
     /**
-     * Delivery links are always sent; Go Out (branch route) links follow the rule's location toggle.
+     * Live tracking link for Go Out (branch route) and Delivery, controlled by the rule's "Live Tracking" toggle.
      */
-    private function trackingLink(string $actionKey, ?string $trackingUrl, bool $sendLocation): ?string
+    private function trackingLink(string $actionKey, ?string $trackingUrl, bool $sendTracking): ?string
     {
-        if ($trackingUrl === null || $trackingUrl === '') {
+        if (!$sendTracking || $trackingUrl === null || $trackingUrl === '') {
             return null;
         }
 
         $url = $this->escapeHtml($trackingUrl);
-        if (TelegramGroup::isBranchRouteEvent($actionKey)) {
-            return $sendLocation ? "🧭 <a href=\"{$url}\">តាមដានការងារចេញក្រៅ (Route tracking)</a>" : null;
-        }
 
-        return "📍 <a href=\"{$url}\">តាមដានការដឹកជញ្ជូន (Live tracking)</a>";
+        return TelegramGroup::isBranchRouteEvent($actionKey)
+            ? "🧭 <a href=\"{$url}\">តាមដានការងារចេញក្រៅ (Live tracking)</a>"
+            : "📍 <a href=\"{$url}\">តាមដានការដឹកជញ្ជូន (Live tracking)</a>";
     }
 
     private function branchRouteMapLink(string $actionKey, ?float $latitude, ?float $longitude, ?string $parseMode): ?string
@@ -824,6 +827,7 @@ class TelegramService
             if (isset($byDestination[$key])) {
                 $recipient['send_location'] = $recipient['send_location'] || $byDestination[$key]['send_location'];
                 $recipient['send_selfie'] = $recipient['send_selfie'] || $byDestination[$key]['send_selfie'];
+                $recipient['send_tracking_link'] = ($recipient['send_tracking_link'] ?? true) || ($byDestination[$key]['send_tracking_link'] ?? true);
             }
             $byDestination[$key] = $recipient;
         }
@@ -961,7 +965,7 @@ class TelegramService
 
         return $chatId === ''
             ? []
-            : [['chat_id' => $chatId, 'group' => null, 'send_location' => true, 'send_selfie' => true]];
+            : [['chat_id' => $chatId, 'group' => null, 'send_location' => true, 'send_selfie' => true, 'send_tracking_link' => true]];
     }
 
     private function groupMatchesEvent(TelegramGroup $group, string $actionKey): bool
@@ -1046,6 +1050,7 @@ class TelegramService
                 'group' => $group,
                 'send_location' => ($rule ? $rule->send_location : $group->send_location) !== false,
                 'send_selfie' => ($rule ? $rule->send_selfie : $group->send_selfie) !== false,
+                'send_tracking_link' => $rule?->send_tracking_link !== false,
             ],
             $this->groupChatIds($group)
         );

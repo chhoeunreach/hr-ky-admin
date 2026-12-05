@@ -132,6 +132,7 @@ class TelegramNotificationRuleController extends Controller
             'channel_ids.*' => ['integer'],
             'send_location' => ['nullable', 'boolean'],
             'send_selfie' => ['nullable', 'boolean'],
+            'send_tracking_link' => ['nullable', 'boolean'],
             'is_silent' => ['nullable', 'boolean'],
             'is_active' => ['nullable', 'boolean'],
             'description' => ['nullable', 'string', 'max:1000'],
@@ -147,6 +148,7 @@ class TelegramNotificationRuleController extends Controller
             : null;
         $validated['send_location'] = $request->boolean('send_location', true);
         $validated['send_selfie'] = $request->boolean('send_selfie', true);
+        $validated['send_tracking_link'] = $request->boolean('send_tracking_link', true);
         $validated['is_silent'] = $request->boolean('is_silent', false);
         $validated['is_active'] = $request->boolean('is_active', true);
 
@@ -226,6 +228,7 @@ class TelegramNotificationRuleController extends Controller
             'channel_ids.*' => ['integer'],
             'send_location' => ['nullable', 'boolean'],
             'send_selfie' => ['nullable', 'boolean'],
+            'send_tracking_link' => ['nullable', 'boolean'],
             'is_silent' => ['nullable', 'boolean'],
             'is_active' => ['nullable', 'boolean'],
             'description' => ['nullable', 'string', 'max:1000'],
@@ -241,6 +244,7 @@ class TelegramNotificationRuleController extends Controller
             : null;
         $validated['send_location'] = $request->boolean('send_location', true);
         $validated['send_selfie'] = $request->boolean('send_selfie', true);
+        $validated['send_tracking_link'] = $request->boolean('send_tracking_link', true);
         $validated['is_silent'] = $request->boolean('is_silent', false);
         $validated['is_active'] = $request->boolean('is_active', true);
 
@@ -379,7 +383,7 @@ class TelegramNotificationRuleController extends Controller
                 . "🏢 <b>វិសាលភាពសាខា:</b> " . ($rule->branch_scope === 'all' ? 'គ្រប់សាខា (All Branches)' : 'សាខាជាក់លាក់ (Specific Branches)') . "\n"
                 . "⏰ <b>ម៉ោងសាកល្បង:</b> " . now()->format('d/m/Y H:i:s') . "\n"
                 . "━━━━━━━━━━━━━━━━━━━\n";
-            if ($isBranchRouteRule && ($rule->send_location || $rule->send_selfie)) {
+            if ($isBranchRouteRule && ($rule->send_location || $rule->send_selfie || $rule->send_tracking_link)) {
                 $testMessage .= __('index.branch_route_test_sample');
             }
 
@@ -389,7 +393,7 @@ class TelegramNotificationRuleController extends Controller
 
                 foreach (array_filter($chatIds) as $chatId) {
                     $sent = $isBranchRouteRule
-                        ? $telegramService->sendBranchRouteSample($chatId, $testMessage, $topicId, (bool) $rule->send_location, (bool) $rule->send_selfie)
+                        ? $telegramService->sendBranchRouteSample($chatId, $testMessage, $topicId, (bool) $rule->send_location, (bool) $rule->send_selfie, $rule->send_tracking_link !== false)
                         : $telegramService->sendMessage($chatId, $testMessage, 'HTML', $topicId);
 
                     if (! $sent) {

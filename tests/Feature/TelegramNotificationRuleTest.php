@@ -82,6 +82,7 @@ class TelegramNotificationRuleTest extends TestCase
                 $table->json('channel_ids');
                 $table->boolean('send_location')->default(true);
                 $table->boolean('send_selfie')->default(true);
+                $table->boolean('send_tracking_link')->default(true);
                 $table->boolean('is_silent')->default(false);
                 $table->boolean('is_active')->default(true);
                 $table->text('description')->nullable();
@@ -305,6 +306,8 @@ class TelegramNotificationRuleTest extends TestCase
                 'channel_ids' => [$channel->id],
                 'send_selfie' => (string) (int) $sendSelfie,
                 'send_location' => (string) (int) $sendLocation,
+                // Live tracking is independent of the map toggle: enable it on the selfie chats only.
+                'send_tracking_link' => (string) (int) $sendSelfie,
                 'is_active' => '1',
             ])->assertRedirect(route('admin.telegram-rules.index'));
         }
@@ -333,7 +336,7 @@ class TelegramNotificationRuleTest extends TestCase
                 && str_contains($request->body(), "\r\n{$chatId}\r\n")
                 && str_contains($request->body(), 'filename="favicon.png"')
                 && str_contains($request->body(), 'href="' . $mapUrl . '"') === ($chatId === '-100444331')
-                && str_contains($request->body(), 'href="' . $trackUrl . '"') === ($chatId === '-100444331')
+                && str_contains($request->body(), 'href="' . $trackUrl . '"')
                 && str_contains($request->body(), "\r\n42\r\n"));
         }
         foreach (['-100444332', '-100444334'] as $chatId) {
@@ -341,7 +344,7 @@ class TelegramNotificationRuleTest extends TestCase
                 && $request['chat_id'] === $chatId
                 && str_contains($request['text'], '<b>Go Out completed</b>')
                 && str_contains($request['text'], 'href="' . $mapUrl . '"') === ($chatId === '-100444332')
-                && str_contains($request['text'], 'href="' . $trackUrl . '"') === ($chatId === '-100444332'));
+                && !str_contains($request['text'], 'href="' . $trackUrl . '"'));
         }
         Http::assertSentCount(6);
 
@@ -411,6 +414,12 @@ class TelegramNotificationRuleTest extends TestCase
             && str_contains($request->body(), "\r\n42\r\n"));
 
         Http::assertSentCount(1);
+
+        TelegramNotificationRule::query()->update(['send_tracking_link' => false]);
+        $job->handle(app(TelegramService::class));
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendMediaGroup')
+            && !str_contains(str_replace('\\/', '/', $request->body()), $trackingUrl));
     }
 
     public function test_delivery_selfie_is_attached_as_a_document_when_telegram_rejects_the_photo(): void

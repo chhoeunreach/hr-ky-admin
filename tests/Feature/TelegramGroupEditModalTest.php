@@ -398,6 +398,7 @@ class TelegramGroupEditModalTest extends TestCase
                 $table->json('channel_ids')->nullable();
                 $table->boolean('send_location')->default(true);
                 $table->boolean('send_selfie')->default(true);
+                $table->boolean('send_tracking_link')->default(true);
                 $table->boolean('is_silent')->default(false);
                 $table->boolean('is_active')->default(true);
                 $table->text('description')->nullable();

@@ -281,6 +281,18 @@
                     📷 {{ __('index.send_photo_selfie') }}
                 </label>
             </div>
+            <div class="form-check form-switch mt-2 mb-0">
+                <input type="hidden" name="send_tracking_link" value="0">
+                <input class="form-check-input"
+                       type="checkbox"
+                       id="send_tracking_link"
+                       name="send_tracking_link"
+                       value="1"
+                       {{ old('send_tracking_link', $rule->send_tracking_link ?? true) ? 'checked' : '' }}>
+                <label class="form-check-label cursor-pointer" for="send_tracking_link">
+                    🧭 {{ __('index.send_live_tracking_link') }}
+                </label>
+            </div>
             <div class="form-text mt-2">{{ __('index.branch_route_notification_media_hint') }}</div>
             <div class="form-text">{{ __('index.delivery_notification_media_hint') }}</div>
         </div>
