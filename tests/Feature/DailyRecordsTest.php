@@ -439,6 +439,20 @@ final class DailyRecordsTest extends TestCase
         $this->get(substr($trackingUrl, 0, -32).str_repeat('0', 32))->assertNotFound();
     }
 
+    public function test_live_tracking_links_use_public_app_url_not_the_request_host(): void
+    {
+        config(['app.url' => 'https://hr.example.com']);
+        \Illuminate\Support\Facades\URL::forceRootUrl('http://192.168.0.114:8000');
+        try {
+            $this->assertStringStartsWith('https://hr.example.com/track/go-out/6da18bb8-bb27-4aa6-8ace-1a6f6dc64d33/',
+                \App\Modules\DailyRecords\GoOutTracking::url('6da18bb8-bb27-4aa6-8ace-1a6f6dc64d33'));
+            $this->assertSame('https://hr.example.com/track/live/abc',
+                (new \App\Models\Delivery(['tracking_token' => 'abc']))->tracking_url);
+        } finally {
+            \Illuminate\Support\Facades\URL::forceRootUrl(null);
+        }
+    }
+
     public function test_cancelled_branch_route_uses_checkpoint_photo_and_coordinates(): void
     {
         config(['services.telegram.bot_token' => 'route-test-token']);

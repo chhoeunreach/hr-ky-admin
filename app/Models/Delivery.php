@@ -126,7 +126,7 @@ class Delivery extends Model
 
     public function getTrackingUrlAttribute(): string
     {
-        return url('/track/live/' . $this->tracking_token);
+        return \App\Support\PublicUrl::to('/track/live/' . $this->tracking_token);
     }
 
     public function getProofPhotoUrlAttribute(): ?string

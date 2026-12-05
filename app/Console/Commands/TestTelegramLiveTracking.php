@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Schema;
  *   php artisan telegram:test-live-tracking --send              # also send it to Telegram now
  *   php artisan telegram:test-live-tracking --route=<uuid> --send
  *   php artisan telegram:test-live-tracking --delivery=<id> --send
+ *   php artisan telegram:test-live-tracking --replay            # re-run the REAL notification (queue + photo)
  */
 class TestTelegramLiveTracking extends Command
 {
@@ -27,7 +28,8 @@ class TestTelegramLiveTracking extends Command
         {--route= : Go Out route_id (default: latest Go Out record)}
         {--delivery= : Delivery ID to test instead of Go Out}
         {--event= : Event key (default: branch_route_completed or delivery_customer/branch)}
-        {--send : Really send a test message to the matching Telegram chats (synchronously, no queue)}';
+        {--send : Really send a test message to the matching Telegram chats (synchronously, no queue)}
+        {--replay : Re-run the real Go Out / Delivery notification through the same code path and queue as the app}';
 
     protected $description = 'Check whether the Telegram Live Tracking link for Go Out / Delivery is generated and sent';
 
@@ -86,6 +88,10 @@ class TestTelegramLiveTracking extends Command
             ? $this->info('   → Live Tracking link WILL be included for at least one chat.')
             : $this->error('   → Live Tracking link will NOT be sent (see ✘ above).');
 
+        if ($this->option('replay')) {
+            return $this->replay();
+        }
+
         if (!$this->option('send')) {
             $this->newLine();
             $this->comment('Report only. Add --send to send a real test message to Telegram.');
@@ -110,6 +116,44 @@ class TestTelegramLiveTracking extends Command
         return $sent ? self::SUCCESS : self::FAILURE;
     }
 
+    private array $replayTarget = [];
+
+    /** Same call the mobile action makes: Hub → SendTelegramEventNotification job (afterCommit) → queue. */
+    private function replay(): int
+    {
+        $this->newLine();
+        $this->line('<options=bold>4. Replaying the real notification</>');
+        if (($this->replayTarget[0] ?? null) === 'go_out') {
+            $user = \App\Models\User::withoutGlobalScope('branch')->find($this->replayTarget[1]);
+            if (!$user) {
+                $this->error('   ✘ Employee of this Go Out no longer exists.');
+                return self::FAILURE;
+            }
+            \App\Services\Telegram\TelegramNotificationHub::notifyBranchRoute($user, $this->replayTarget[2]);
+        } else {
+            \App\Services\Telegram\TelegramNotificationHub::notifyDeliveryUpdate($this->replayTarget[1], 'started');
+        }
+
+        $connection = (string) config('queue.default');
+        if ($connection === 'sync') {
+            $this->info('   ✔ Sent through the real code path (queue=sync). Check Telegram for the Live tracking link.');
+            $this->comment('   If nothing arrived, check storage/logs/laravel-*.log for "Telegram".');
+            return self::SUCCESS;
+        }
+
+        $this->info("   ✔ Job pushed to queue '{$connection}'.");
+        $this->warn('   If the message does not arrive within ~1 minute, or arrives WITHOUT the link,');
+        $this->warn('   the queue worker is not running or still runs old code. Run:');
+        $this->line('      php artisan queue:restart   (and make sure Supervisor/worker is running)');
+        if (Schema::hasTable('failed_jobs')) {
+            $failed = DB::table('failed_jobs')->where('payload', 'like', '%SendTelegramEventNotification%')
+                ->where('failed_at', '>=', now()->subDay())->count();
+            $this->line("   Failed Telegram jobs in last 24h: {$failed}" . ($failed ? '  → php artisan queue:failed' : ''));
+        }
+
+        return self::SUCCESS;
+    }
+
     private function goOut(): ?array
     {
         $query = DB::table('daily_entries')->where('kind', 'activity')->whereNull('archived_at')
@@ -117,12 +161,14 @@ class TestTelegramLiveTracking extends Command
         if ($routeId = $this->option('route')) {
             $query->where('details->fields->route_id', $routeId);
         }
-        $details = $query->orderByDesc('id')->value('details');
+        $row = $query->orderByDesc('id')->first(['employee_id', 'details']);
+        $details = $row?->details;
         if ($details === null) {
             $this->error('No Go Out (branch route) record found' . ($this->option('route') ? ' for that route_id.' : '.'));
             return null;
         }
         $fields = json_decode($details, true)['fields'] ?? [];
+        $this->replayTarget = ['go_out', (int) $row->employee_id, $fields];
         $origin = (string) ($fields['origin_branch'] ?? '');
         $targets = array_values(array_filter((array) ($fields['target_branches'] ?? []), fn ($b) => strcasecmp((string) $b, $origin) !== 0));
 
@@ -142,6 +188,7 @@ class TestTelegramLiveTracking extends Command
             $this->error('Delivery not found or it has no tracking_token.');
             return null;
         }
+        $this->replayTarget = ['delivery', $delivery];
         $event = $delivery->delivery_type === Delivery::TYPE_BRANCH
             ? TelegramGroup::EVENT_DELIVERY_BRANCH : TelegramGroup::EVENT_DELIVERY_CUSTOMER;
 

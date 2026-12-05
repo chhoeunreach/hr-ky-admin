@@ -14,7 +14,7 @@ final class GoOutTracking
 {
     public static function url(string $routeId): string
     {
-        return route('go-out.track.live', ['routeId' => $routeId, 'signature' => self::signature($routeId)]);
+        return \App\Support\PublicUrl::to(route('go-out.track.live', ['routeId' => $routeId, 'signature' => self::signature($routeId)], false));
     }
 
     public static function signature(string $routeId): string
