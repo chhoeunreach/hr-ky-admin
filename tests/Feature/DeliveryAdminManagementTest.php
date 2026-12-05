@@ -344,6 +344,36 @@ class DeliveryAdminManagementTest extends TestCase
         }
     }
 
+    public function test_driver_gps_batches_use_phone_time_and_skip_jitter_while_the_marker_stays_live(): void
+    {
+        $this->withoutMiddleware([VerifyAppSecurityAccess::class, SPAuthGateMW::class, MobileFunctionPermission::class]);
+        $delivery = Delivery::create([
+            'user_id' => $this->driver->id, 'branch_id' => $this->branch->id, 'tracking_token' => 'gps-batch-token',
+            'customer_name' => 'GPS Customer', 'customer_phone' => '012000111', 'status' => Delivery::STATUS_IN_TRANSIT,
+        ]);
+        Passport::actingAs($this->driver);
+        $url = '/api/v1/delivery/' . $delivery->id . '/ping-location';
+        $t = now()->subMinutes(10);
+
+        $this->postJson($url, ['points' => [
+            ['recorded_at' => $t->toIso8601String(), 'latitude' => 11.5564, 'longitude' => 104.9282, 'accuracy' => 8],
+            ['recorded_at' => $t->copy()->addSeconds(10)->toIso8601String(), 'latitude' => 11.55641, 'longitude' => 104.9282, 'accuracy' => 8],
+            ['recorded_at' => $t->copy()->addSeconds(30)->toIso8601String(), 'latitude' => 11.5584, 'longitude' => 104.9282, 'accuracy' => 8],
+        ]])->assertOk()
+            ->assertJsonPath('data.received_points', 3)
+            ->assertJsonPath('data.stored_points', 2)
+            ->assertJsonPath('data.tracking_config.upload_interval_s', config('tracking.client.delivery.upload_interval_s'));
+
+        // Legacy single ping still works; standing still is not stored but moves nothing.
+        $this->postJson($url, ['latitude' => 11.55841, 'longitude' => 104.9282, 'recorded_at' => $t->copy()->addSeconds(40)->toIso8601String()])->assertOk()
+            ->assertJsonPath('data.stored_points', 0);
+
+        $stored = \App\Models\DeliveryLocationPoint::where('delivery_id', $delivery->id)->orderBy('recorded_at')->get();
+        $this->assertSame([11.5564, 11.5584], $stored->pluck('latitude')->all());
+        $this->assertSame($t->copy()->addSeconds(30)->format('Y-m-d H:i:s'), $stored->last()->recorded_at->format('Y-m-d H:i:s'));
+        $this->assertSame(11.55841, (float) $delivery->fresh()->current_latitude);
+    }
+
     public function test_each_internal_delivery_selfie_submission_queues_its_own_telegram_update(): void
     {
         (require database_path('migrations/2026_11_30_200000_add_internal_tracking_to_deliveries_table.php'))->up();

@@ -540,6 +540,15 @@ final class DailyRecordsTest extends TestCase
             ]],
         ])->assertOk()->assertJsonPath('data.track_points_count', 2);
 
+        // Standing-still jitter and a bad fix are not stored; the phone receives its GPS settings.
+        $this->asMobile(2)->postJson(self::API.'/work-records/branch-routes/'.$routeId.'/track-points', [
+            'points' => [
+                ['recorded_at' => '2026-11-21T01:01:10Z', 'latitude' => 11.55701, 'longitude' => 104.9290, 'accuracy_meters' => 15],
+                ['recorded_at' => '2026-11-21T01:01:20Z', 'latitude' => 11.5600, 'longitude' => 104.9300, 'accuracy_meters' => 900],
+            ],
+        ])->assertOk()->assertJsonPath('data.track_points_count', 2)
+            ->assertJsonPath('data.tracking_config.distance_filter_m', config('tracking.client.go_out.distance_filter_m'));
+
         $this->asManager(1)->get(self::WEB.'/branch-routes/'.$entryId.'/track')
             ->assertOk()
             ->assertJsonPath('status', 'ongoing')
@@ -560,6 +569,42 @@ final class DailyRecordsTest extends TestCase
                 'recorded_at' => '2026-11-21T01:02:00Z', 'latitude' => 11.5580, 'longitude' => 104.9300,
             ]],
         ])->assertNotFound();
+    }
+
+    public function test_completing_go_out_from_the_phone_keeps_the_live_track_recorded_by_the_server(): void
+    {
+        Queue::fake([SendTelegramEventNotification::class]);
+        $routeId = 'b83a3414-8b45-4301-a54d-19a102013032';
+        $payload = [
+            'kind' => 'activity', 'request_id' => $routeId, 'title' => 'Go Out', 'activity_date' => '2026-11-21', 'body' => 'Visit Finance',
+            'fields' => [
+                'mission_type' => 'branch_route', 'route_id' => $routeId, 'purpose' => 'Visit Finance',
+                'origin_branch' => 'Operations', 'target_branches' => ['Finance'], 'departure_time' => '08:00',
+                'status' => 'ongoing', 'total_minutes' => 0, 'checkpoints_count' => 0,
+            ],
+        ];
+        $created = $this->asMobile(2)->postJson(self::API.'/work-records', $payload);
+        $this->assertSame(201, $created->status(), $created->getContent());
+        $entryId = $created->json('data.id');
+        $this->postJson(self::API.'/work-records/branch-routes/'.$routeId.'/track-points', ['points' => [
+            ['recorded_at' => '2026-11-21T01:00:00Z', 'latitude' => 11.5564, 'longitude' => 104.9282],
+            ['recorded_at' => '2026-11-21T01:05:00Z', 'latitude' => 11.5664, 'longitude' => 104.9282],
+        ]])->assertOk();
+
+        // The phone finishes with only its own last point (older apps send none at all).
+        $payload['revision'] = 1;
+        $payload['fields'] = array_replace($payload['fields'], [
+            'status' => 'completed', 'arrival_time' => '09:00', 'total_minutes' => 60,
+            'track_points_data' => json_encode([
+                ['recorded_at' => '2026-11-21T01:10:00Z', 'latitude' => 11.5764, 'longitude' => 104.9282],
+            ], JSON_THROW_ON_ERROR),
+        ]);
+        $this->postJson(self::API.'/work-records/'.$entryId, $payload)->assertOk();
+
+        $fields = json_decode(DB::table('daily_entries')->where('id', $entryId)->value('details'), true)['fields'];
+        $this->assertSame('completed', $fields['status']);
+        $this->assertSame([11.5564, 11.5664, 11.5764], array_column($fields['track_points_data'], 'latitude'));
+        $this->assertSame(3, $fields['track_points_count']);
     }
 
     public function test_go_out_delete_rejects_other_activities_and_routes_outside_the_manager_scope(): void

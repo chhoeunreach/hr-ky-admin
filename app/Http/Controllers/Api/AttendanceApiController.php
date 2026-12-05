@@ -360,6 +360,8 @@ class AttendanceApiController extends Controller
             return AppHelper::sendSuccessResponse('Active branch route fetched successfully', [
                 'has_active_route' => $activeRoute !== null,
                 'active_route' => $activeRoute,
+                // GPS settings the app should use while recording this Go Out trip.
+                'tracking_config' => \App\Support\GpsTrack::clientConfig('go_out'),
             ]);
         } catch (\Throwable $e) {
             return AppHelper::sendErrorResponse($e->getMessage(), 500);

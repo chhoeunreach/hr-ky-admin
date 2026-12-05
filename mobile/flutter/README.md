@@ -55,3 +55,26 @@ dependencies:
   qr_flutter: ^4.1.0
   mobile_scanner: ^5.1.0
 ```
+
+---
+
+## 4. Live GPS Tracking for Go Out & Delivery (`lib/live_tracking_module.dart`)
+
+Records every movement of a Go Out trip or a delivery while balancing battery and mobile data. Requires `geolocator: ^13.0.0`.
+
+```dart
+// Go Out: start after the trip is created, stop before submitting completed/cancelled.
+final tracker = LiveTrackingRecorder.goOut(routeId, api.postJson);
+await tracker.start();
+...
+await tracker.stop(); // uploads the remaining points
+
+// Delivery
+final tracker = LiveTrackingRecorder.delivery(deliveryId, api.postJson);
+```
+
+- **Distance filter**: the OS only reports a new point after real movement (default 20 m Go Out, 15 m Delivery), so a parked phone uses almost no GPS.
+- **Batch upload**: points are buffered and sent together (Go Out every 60 s / 30 points, Delivery every 15 s / 10 points) instead of one request per point.
+- **Offline safe**: failed uploads stay in memory (up to 2,000 points) and are retried with the phone's own timestamps.
+- **Server-tuned**: `tracking_config` returned by the APIs (`GET /api/employees/active-branch-route`, `GET /api/v1/delivery/active`, and every upload) updates the settings live. Tune them in the server `.env` (`TRACKING_*`, see `config/tracking.php`) without releasing a new app.
+- **Server cleaning**: the server removes GPS jitter, fixes worse than 100 m and impossible jumps, and keeps the full trip (long trips are thinned, never cut).

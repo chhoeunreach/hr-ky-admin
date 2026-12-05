@@ -308,7 +308,7 @@ final class WorkRecords
     private function workFields(string $kind, User $actor, array $data, ?object $row): array
     {
         if ($kind === 'activity' && ($data['fields']['mission_type'] ?? null) === 'branch_route') {
-            return $this->branchRouteFields($data);
+            return $this->branchRouteFields($data, $row);
         }
         [$classification, $fields, $sensitive, $followUpDays] = $this->catalog->selection($kind, $row ? $row->department_id : $actor->department_id, $data, $row);
         $when = $kind === 'activity' ? $data['activity_date'].'T'.($data['start_time'] ?? '00:00') : $data['occurred_at'];
@@ -333,9 +333,15 @@ final class WorkRecords
         ];
     }
 
-    private function branchRouteFields(array $data): array
+    private function branchRouteFields(array $data, ?object $row = null): array
     {
         $fields = BranchRouteInput::validate($data['fields'] ?? []);
+        // Live points arrive through track-points while the trip runs; a later save from the
+        // phone (e.g. completion) must add to that track, never replace it.
+        $stored = $row ? (json_decode($row->details ?? '{}', true)['fields']['track_points_data'] ?? []) : [];
+        $fields['track_points_data'] = \App\Support\GpsTrack::merge(is_array($stored) ? $stored : [],
+            $fields['track_points_data'], (int) config('tracking.go_out_max_points', 2000));
+        $fields['track_points_count'] = count($fields['track_points_data']);
         $occurred = RecordTime::utc($data['activity_date'].'T'.$fields['departure_time']);
         $ended = !empty($fields['arrival_time'])
             ? RecordTime::utc($data['activity_date'].'T'.$fields['arrival_time']) : null;

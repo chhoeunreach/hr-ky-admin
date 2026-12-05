@@ -65,46 +65,37 @@ final class WorkRecordsApiController
             'points.*.accuracy_meters' => 'nullable|numeric|min:0|max:10000',
         ])['points'];
         $actor = $this->actor($request);
-        $row = $this->entries->branchRoutes($actor, false)
-            ->whereNull('e.archived_at')
-            ->where('e.request_id', $routeId)
-            ->first();
-        abort_unless($row, 404);
+        // Lock the entry: the phone may upload a new batch before the previous one finished.
+        $points = DB::transaction(function () use ($actor, $routeId, $incomingPoints) {
+            $row = $this->entries->branchRoutes($actor, false)
+                ->whereNull('e.archived_at')
+                ->where('e.request_id', $routeId)
+                ->lockForUpdate()
+                ->first();
+            abort_unless($row, 404);
 
-        $details = json_decode($row->details ?? '{}', true) ?: [];
-        $fields = $details['fields'] ?? [];
-        abort_unless(in_array($fields['status'] ?? null, ['ongoing', 'in_progress'], true), 409, 'Branch Route is no longer active.');
-        $points = $fields['track_points_data'] ?? [];
-        if (!is_array($points)) $points = [];
-        foreach ($incomingPoints as $point) {
-            $pointTime = \Carbon\CarbonImmutable::parse($point['recorded_at']);
-            $point['recorded_at'] = $pointTime->toIso8601String();
-            $point['latitude'] = (float) $point['latitude'];
-            $point['longitude'] = (float) $point['longitude'];
-            $point['accuracy_meters'] = isset($point['accuracy_meters']) ? (float) $point['accuracy_meters'] : 0.0;
-            $duplicate = false;
-            foreach ($points as $existingPoint) {
-                if (is_array($existingPoint) && !empty($existingPoint['recorded_at'])
-                    && \Carbon\CarbonImmutable::parse($existingPoint['recorded_at'])->getTimestamp() === $pointTime->getTimestamp()) {
-                    $duplicate = true;
-                    break;
-                }
-            }
-            if (!$duplicate) $points[] = $point;
-        }
-        usort($points, static fn ($a, $b) =>
-            \Carbon\CarbonImmutable::parse($a['recorded_at'])->getTimestamp()
-            <=> \Carbon\CarbonImmutable::parse($b['recorded_at'])->getTimestamp());
-        if (count($points) > 500) $points = array_slice($points, -500);
-        $fields['track_points_data'] = $points;
-        $fields['track_points_count'] = count($points);
-        $details['fields'] = $fields;
-        DB::table('daily_entries')->where('id', $row->id)->whereNull('archived_at')->update([
-            'details' => json_encode($details, JSON_THROW_ON_ERROR),
-            'updated_at' => now(),
+            $details = json_decode($row->details ?? '{}', true) ?: [];
+            $fields = $details['fields'] ?? [];
+            abort_unless(in_array($fields['status'] ?? null, ['ongoing', 'in_progress'], true), 409, 'Branch Route is no longer active.');
+            $stored = is_array($fields['track_points_data'] ?? null) ? $fields['track_points_data'] : [];
+            // Clean (jitter / bad accuracy / jumps / duplicates) and thin long trips instead of cutting them.
+            $points = \App\Support\GpsTrack::merge($stored, $incomingPoints, (int) config('tracking.go_out_max_points', 2000));
+            $fields['track_points_data'] = $points;
+            $fields['track_points_count'] = count($points);
+            $details['fields'] = $fields;
+            DB::table('daily_entries')->where('id', $row->id)->whereNull('archived_at')->update([
+                'details' => json_encode($details, JSON_THROW_ON_ERROR),
+                'updated_at' => now(),
+            ]);
+
+            return $points;
+        }, 3);
+
+        return $this->data([
+            'saved' => true,
+            'track_points_count' => count($points),
+            'tracking_config' => \App\Support\GpsTrack::clientConfig('go_out'),
         ]);
-
-        return $this->data(['saved' => true, 'track_points_count' => count($points)]);
     }
 
     public function noteAction(Request $request, int $entry)

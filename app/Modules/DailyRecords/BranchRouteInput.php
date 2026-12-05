@@ -30,8 +30,8 @@ final class BranchRouteInput
             'final_summary' => 'nullable|string|max:5000',
             'checkpoints_count' => 'required|integer|min:0|max:100',
             'checkpoints_data' => 'nullable|string|max:50000',
-            'track_points_count' => 'nullable|integer|min:0|max:500',
-            'track_points_data' => 'nullable|string|max:200000',
+            'track_points_count' => 'nullable|integer|min:0|max:5000',
+            'track_points_data' => 'nullable|string|max:800000',
             'supporting_links' => 'nullable|array|max:20',
             'supporting_links.*' => 'required|url|max:2048',
         ])->validate();
@@ -70,7 +70,7 @@ final class BranchRouteInput
         $trackPoints = [];
         if (!empty($data['track_points_data'])) {
             $decodedTrack = json_decode($data['track_points_data'], true);
-            if (!is_array($decodedTrack) || !array_is_list($decodedTrack) || count($decodedTrack) > 500) {
+            if (!is_array($decodedTrack) || !array_is_list($decodedTrack) || count($decodedTrack) > 5000) {
                 throw ValidationException::withMessages(['fields.track_points_data' => 'Supply a valid GPS track.']);
             }
             foreach ($decodedTrack as $index => $trackPoint) {

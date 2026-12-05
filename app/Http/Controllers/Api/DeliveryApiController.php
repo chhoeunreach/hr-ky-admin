@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Delivery;
 use App\Models\DeliveryLocationPoint;
+use App\Support\GpsTrack;
 use App\Services\Telegram\TelegramNotificationHub;
 use Carbon\Carbon;
 use Exception;
@@ -47,6 +48,8 @@ class DeliveryApiController extends Controller
                 'message' => $delivery ? 'Active delivery found' : 'No active delivery',
                 'status_code' => 200,
                 'data' => $delivery,
+                // GPS settings the app should use while tracking (top-level so `data` keeps its shape).
+                'tracking_config' => GpsTrack::clientConfig('delivery'),
             ]);
         } catch (Exception $e) {
             return AppHelper::sendErrorResponse($e->getMessage(), 500);
@@ -320,11 +323,21 @@ class DeliveryApiController extends Controller
         try {
             $deliveryId = $request->input('delivery_id') ?? $id ?? $request->route('id');
 
+            // Single point (legacy app) or a batch of points buffered on the phone.
             $validated = $request->validate([
-                'latitude' => ['required', 'numeric', 'between:-90,90'],
-                'longitude' => ['required', 'numeric', 'between:-180,180'],
+                'latitude' => ['required_without:points', 'numeric', 'between:-90,90'],
+                'longitude' => ['required_without:points', 'numeric', 'between:-180,180'],
                 'heading' => ['nullable', 'numeric'],
                 'speed' => ['nullable', 'numeric'],
+                'accuracy' => ['nullable', 'numeric', 'min:0'],
+                'recorded_at' => ['nullable', 'date'],
+                'points' => ['nullable', 'array', 'min:1', 'max:200'],
+                'points.*.latitude' => ['required', 'numeric', 'between:-90,90'],
+                'points.*.longitude' => ['required', 'numeric', 'between:-180,180'],
+                'points.*.recorded_at' => ['required', 'date'],
+                'points.*.accuracy' => ['nullable', 'numeric', 'min:0'],
+                'points.*.speed' => ['nullable', 'numeric'],
+                'points.*.heading' => ['nullable', 'numeric'],
             ]);
 
             if (!$deliveryId) {
@@ -348,44 +361,75 @@ class DeliveryApiController extends Controller
                 ], 400);
             }
 
-            $lat = (float) $validated['latitude'];
-            $lng = (float) $validated['longitude'];
-            $heading = isset($validated['heading']) ? (float) $validated['heading'] : null;
-            $speed = isset($validated['speed']) ? (float) $validated['speed'] : null;
             $now = Carbon::now();
+            $rawPoints = $validated['points'] ?? [array_filter([
+                'latitude' => $validated['latitude'],
+                'longitude' => $validated['longitude'],
+                'heading' => $validated['heading'] ?? null,
+                'speed' => $validated['speed'] ?? null,
+                'accuracy' => $validated['accuracy'] ?? null,
+                'recorded_at' => $validated['recorded_at'] ?? $now->toIso8601String(),
+            ], fn ($value) => $value !== null)];
+            // Trust the phone's timestamp (points may be uploaded late), but never in the future or > 24h old.
+            $rawPoints = collect($rawPoints)->map(function ($point) use ($now) {
+                $at = Carbon::parse($point['recorded_at']);
+                $point['recorded_at'] = ($at->gt($now) ? $now : $at)->toIso8601String();
+                return $point;
+            })->filter(fn ($point) => Carbon::parse($point['recorded_at'])->gte($now->copy()->subDay()))->values()->all();
 
-            // Update cache for instantaneous read without database lag
-            Cache::put("delivery_loc_{$delivery->id}", [
-                'lat' => $lat,
-                'lng' => $lng,
-                'heading' => $heading,
-                'speed' => $speed,
-                'status' => $delivery->status,
-                'updated_at' => $now->toIso8601String(),
-            ], 86400);
+            $lastStored = DeliveryLocationPoint::where('delivery_id', $delivery->id)
+                ->orderByDesc('recorded_at')->first(['latitude', 'longitude', 'recorded_at']);
+            $accepted = GpsTrack::accept($lastStored ? [
+                'latitude' => $lastStored->latitude,
+                'longitude' => $lastStored->longitude,
+                'recorded_at' => $lastStored->recorded_at?->toIso8601String(),
+            ] : null, $rawPoints);
 
-            // Periodically persist to DB
-            $delivery->update([
-                'current_latitude' => $lat,
-                'current_longitude' => $lng,
-                'heading' => $heading,
-                'speed' => $speed,
-                'last_ping_at' => $now,
-            ]);
+            if ($accepted !== []) {
+                DeliveryLocationPoint::insert(array_map(fn ($point) => [
+                    'delivery_id' => $delivery->id,
+                    'latitude' => $point['latitude'],
+                    'longitude' => $point['longitude'],
+                    'heading' => $point['heading'] ?? null,
+                    'speed' => $point['speed'] ?? null,
+                    'recorded_at' => Carbon::parse($point['recorded_at'])->setTimezone(config('app.timezone')),
+                ], $accepted));
+            }
 
-            DeliveryLocationPoint::create([
-                'delivery_id' => $delivery->id,
-                'latitude' => $lat,
-                'longitude' => $lng,
-                'heading' => $heading,
-                'speed' => $speed,
-                'recorded_at' => $now,
-            ]);
+            // The live marker follows the newest usable fix even when it was not stored (standing still).
+            $maxAccuracy = (float) config('tracking.filter.max_accuracy_m', 100);
+            $usable = array_values(array_filter(GpsTrack::normalize($rawPoints),
+                fn ($point) => $maxAccuracy <= 0 || $point['accuracy_meters'] <= $maxAccuracy));
+            usort($usable, fn ($a, $b) => Carbon::parse($a['recorded_at'])->getTimestamp() <=> Carbon::parse($b['recorded_at'])->getTimestamp());
+            $current = end($usable) ?: null;
+            $changes = ['last_ping_at' => $now];
+            if ($current) {
+                $changes += [
+                    'current_latitude' => $current['latitude'],
+                    'current_longitude' => $current['longitude'],
+                    'heading' => $current['heading'] ?? null,
+                    'speed' => $current['speed'] ?? null,
+                ];
+                Cache::put("delivery_loc_{$delivery->id}", [
+                    'lat' => $current['latitude'],
+                    'lng' => $current['longitude'],
+                    'heading' => $current['heading'] ?? null,
+                    'speed' => $current['speed'] ?? null,
+                    'status' => $delivery->status,
+                    'updated_at' => $now->toIso8601String(),
+                ], 86400);
+            }
+            $delivery->update($changes);
 
             return response()->json([
                 'status' => true,
                 'message' => 'GPS ping recorded',
                 'status_code' => 200,
+                'data' => [
+                    'received_points' => count($rawPoints),
+                    'stored_points' => count($accepted),
+                    'tracking_config' => GpsTrack::clientConfig('delivery'),
+                ],
             ]);
         } catch (Exception $e) {
             return AppHelper::sendErrorResponse($e->getMessage(), 500);
