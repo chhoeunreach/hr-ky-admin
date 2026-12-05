@@ -646,7 +646,7 @@ class TelegramNotificationHub
     /**
      * 14. Branch Route (ការងារចេញក្រៅ / បេសកកម្មចល័ត)
      */
-    public static function notifyBranchRoute(User $employee, array $fields, ?string $title = null, ?string $photoPath = null): void
+    public static function notifyBranchRoute(User $employee, array $fields, ?string $title = null, ?string $photoPath = null, ?string $trackingUrl = null): void
     {
         $status = strtolower(trim((string) ($fields['status'] ?? 'completed')));
         $originBranch = trim((string) ($fields['origin_branch'] ?? $employee->branch?->name ?? ''));
@@ -714,6 +714,7 @@ class TelegramNotificationHub
             $latitude,
             $longitude,
             $photoPath,
+            trackingUrl: $trackingUrl,
             additionalBranchNames: $additionalBranches
         );
     }

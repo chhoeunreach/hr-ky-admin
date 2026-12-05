@@ -109,7 +109,9 @@ final class WorkRecords
             if ($isBranchRoute) {
                 try {
                     $fields = json_decode($changes['details'], true, flags: JSON_THROW_ON_ERROR)['fields'];
-                    TelegramNotificationHub::notifyBranchRoute($actor, $fields, photoPath: $this->branchRoutePhoto($files, $fields['status']));
+                    TelegramNotificationHub::notifyBranchRoute($actor, $fields,
+                        photoPath: $this->branchRoutePhoto($files, $fields['status']),
+                        trackingUrl: route('admin.daily-records.branch-routes', ['search' => $fields['route_id']]));
                 } catch (\Throwable $e) {
                     Log::warning('Branch route Telegram notification failed', ['error' => $e->getMessage()]);
                 }

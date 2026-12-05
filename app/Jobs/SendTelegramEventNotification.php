@@ -68,7 +68,8 @@ class SendTelegramEventNotification implements ShouldQueue
                 $this->departmentName,
                 $this->latitude,
                 $this->longitude,
-                $this->additionalBranchNames
+                $this->additionalBranchNames,
+                $this->trackingUrl
             );
         } else {
             $telegramService->sendToAction(

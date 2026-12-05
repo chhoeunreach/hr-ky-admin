@@ -316,11 +316,13 @@ class TelegramNotificationRuleTest extends TestCase
             latitude: 11.56,
             longitude: 104.92,
             photoPath: public_path('assets/images/favicon.png'),
+            trackingUrl: 'https://hr.test/admin/daily-records/branch-routes?search=route-1',
             additionalBranchNames: ['Target Branch']
         );
         $job->handle(app(TelegramService::class));
 
         $mapUrl = 'https://www.google.com/maps?q=11.56,104.92';
+        $trackUrl = 'https://hr.test/admin/daily-records/branch-routes?search=route-1';
         foreach (['-100444331', '-100444332'] as $chatId) {
             Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendLocation')
                 && $request['chat_id'] === $chatId && $request['latitude'] === 11.56
@@ -331,13 +333,15 @@ class TelegramNotificationRuleTest extends TestCase
                 && str_contains($request->body(), "\r\n{$chatId}\r\n")
                 && str_contains($request->body(), 'filename="favicon.png"')
                 && str_contains($request->body(), 'href="' . $mapUrl . '"') === ($chatId === '-100444331')
+                && str_contains($request->body(), 'href="' . $trackUrl . '"') === ($chatId === '-100444331')
                 && str_contains($request->body(), "\r\n42\r\n"));
         }
         foreach (['-100444332', '-100444334'] as $chatId) {
             Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendMessage')
                 && $request['chat_id'] === $chatId
                 && str_contains($request['text'], '<b>Go Out completed</b>')
-                && str_contains($request['text'], 'href="' . $mapUrl . '"') === ($chatId === '-100444332'));
+                && str_contains($request['text'], 'href="' . $mapUrl . '"') === ($chatId === '-100444332')
+                && str_contains($request['text'], 'href="' . $trackUrl . '"') === ($chatId === '-100444332'));
         }
         Http::assertSentCount(6);
 
