@@ -239,12 +239,15 @@
                 multiple="multiple"
                 data-placeholder="{{ __('index.select_departments') }}">
             @foreach($departments as $dept)
-                <option value="{{ $dept->id }}" {{ in_array($dept->id, $selectedDepts) ? 'selected' : '' }}>
-                    {{ $dept->dept_name }}
+                <option value="{{ $dept->id }}"
+                        data-branch-id="{{ $dept->branch_id ?? '' }}"
+                        data-branch-name="{{ $dept->branch->name ?? '' }}"
+                        {{ in_array($dept->id, $selectedDepts) ? 'selected' : '' }}>
+                    {{ $dept->dept_name }}@if(isset($dept->branch) && $dept->branch->name) ({{ $dept->branch->name }})@endif
                 </option>
             @endforeach
         </select>
-        <div class="form-text text-muted small mt-1">
+        <div class="form-text text-muted small mt-1" id="departmentRuleHint">
             <i class="link-icon" data-feather="info" style="width: 12px; height: 12px;"></i>
             {{ __('index.department_rule_hint') }}
         </div>
@@ -323,6 +326,102 @@
 @section('scripts')
     <script>
         $(document).ready(function () {
+            // Collect master departments list from initial DOM
+            var masterDepartments = [];
+            $('#department_ids option').each(function () {
+                var $opt = $(this);
+                masterDepartments.push({
+                    id: String($opt.val()),
+                    text: $opt.text().trim(),
+                    branchId: ($opt.data('branch-id') !== undefined && $opt.data('branch-id') !== null) ? String($opt.data('branch-id')) : '',
+                    branchName: $opt.data('branch-name') || '',
+                    selected: $opt.is(':selected')
+                });
+            });
+
+            function syncDepartmentDropdown(isInitialLoad) {
+                var $deptSelect = $("#department_ids");
+                if (!$deptSelect.length) return;
+
+                var scope = $('input[name="branch_scope"]:checked').val() || 'all';
+                var selectedBranchIds = ($('#branch_ids').val() || []).map(String);
+
+                // Determine active selected department IDs
+                var currentSelected = [];
+                if (isInitialLoad) {
+                    currentSelected = masterDepartments
+                        .filter(function (d) { return d.selected; })
+                        .map(function (d) { return d.id; });
+                } else {
+                    currentSelected = ($deptSelect.val() || []).map(String);
+                }
+
+                var validDepts = [];
+                var hintHtml = '<i class="link-icon" data-feather="info" style="width: 12px; height: 12px;"></i> {{ __('index.department_rule_hint') }}';
+                var placeholderText = '{{ __('index.select_departments') }}';
+                var shouldDisable = false;
+
+                if (scope === 'all') {
+                    validDepts = masterDepartments;
+                } else {
+                    // scope === 'specific'
+                    if (selectedBranchIds.length === 0) {
+                        validDepts = [];
+                        placeholderText = '{{ __('index.select_branch_first') }}';
+                        hintHtml = '<span class="text-warning fw-semibold"><i class="link-icon" data-feather="alert-circle" style="width: 12px; height: 12px;"></i> {{ __('index.select_branch_first') }}</span>';
+                        shouldDisable = true;
+                    } else {
+                        validDepts = masterDepartments.filter(function (dept) {
+                            return dept.branchId !== '' && selectedBranchIds.includes(dept.branchId);
+                        });
+                        if (validDepts.length === 0) {
+                            hintHtml = '<span class="text-warning fw-semibold"><i class="link-icon" data-feather="alert-circle" style="width: 12px; height: 12px;"></i> {{ __('index.no_departments_for_branch') }}</span>';
+                        }
+                    }
+                }
+
+                // Filter out any selected IDs that do not belong to the valid departments
+                var validIdMap = {};
+                validDepts.forEach(function (d) {
+                    validIdMap[d.id] = true;
+                });
+
+                var newSelected = currentSelected.filter(function (id) {
+                    return validIdMap[id];
+                });
+
+                // Clear and rebuild options in DOM
+                $deptSelect.empty();
+                validDepts.forEach(function (dept) {
+                    var isSel = newSelected.includes(dept.id);
+                    var option = new Option(dept.text, dept.id, isSel, isSel);
+                    $(option).attr('data-branch-id', dept.branchId);
+                    $deptSelect.append(option);
+                });
+
+                // Update disabled state
+                $deptSelect.prop('disabled', shouldDisable);
+
+                // Refresh Select2
+                $deptSelect.select2({
+                    width: '100%',
+                    placeholder: placeholderText,
+                    allowClear: true,
+                    closeOnSelect: false
+                });
+
+                $deptSelect.val(newSelected).trigger('change');
+
+                // Update hint element
+                var $hint = $('#departmentRuleHint');
+                if ($hint.length) {
+                    $hint.html(hintHtml);
+                    if (typeof feather !== 'undefined' && feather.replace) {
+                        feather.replace();
+                    }
+                }
+            }
+
             // Channel & Branch Select2 Init
             if ($("#channel_ids").length) {
                 $("#channel_ids").select2({
@@ -333,7 +432,12 @@
                 });
             }
             if ($("#branch_ids").length) {
-                $("#branch_ids").select2({ width: '100%', placeholder: '{{ __('index.select_branches') }}...' });
+                $("#branch_ids").select2({
+                    width: '100%',
+                    placeholder: '{{ __('index.select_branches') }}...',
+                    allowClear: true,
+                    closeOnSelect: false
+                });
             }
             if ($("#department_ids").length) {
                 $("#department_ids").select2({
@@ -344,10 +448,17 @@
                 });
             }
 
+            // Initial dynamic filtering
+            syncDepartmentDropdown(true);
+
             // Select All / Deselect All Departments
             $('#btnSelectAllDepts').on('click', function () {
-                $('#department_ids > option').prop('selected', true);
-                $('#department_ids').trigger('change');
+                var $deptSelect = $('#department_ids');
+                if ($deptSelect.prop('disabled')) return;
+                var allValues = $deptSelect.find('option').map(function () {
+                    return $(this).val();
+                }).get();
+                $deptSelect.val(allValues).trigger('change');
             });
             $('#btnDeselectAllDepts').on('click', function () {
                 $('#department_ids').val(null).trigger('change');
@@ -360,6 +471,12 @@
                 } else {
                     $('#specificBranchesContainer').slideUp(200);
                 }
+                syncDepartmentDropdown(false);
+            });
+
+            // Branch selection change -> re-filter departments
+            $('#branch_ids').on('change', function () {
+                syncDepartmentDropdown(false);
             });
 
             // Select All / Deselect All Channels

@@ -61,7 +61,7 @@ class TelegramNotificationRuleController extends Controller
         $channelsById = $channels->keyBy('id');
         $eventOptions = TelegramGroup::eventOptions();
         $categorizedEvents = TelegramGroup::categorizedEventOptions();
-        $departments = Schema::hasTable('departments') ? Department::orderBy('dept_name')->get() : collect();
+        $departments = Schema::hasTable('departments') ? Department::with('branch')->orderBy('dept_name')->get() : collect();
         $departmentsById = $departments->keyBy('id');
 
         $totalRules = TelegramNotificationRule::count();
@@ -89,7 +89,7 @@ class TelegramNotificationRuleController extends Controller
 
         $channels = TelegramGroup::where('is_active', true)->orderBy('name')->get();
         $branches = Schema::hasTable('branches') ? Branch::orderBy('name')->get() : collect();
-        $departments = Schema::hasTable('departments') ? Department::orderBy('dept_name')->get() : collect();
+        $departments = Schema::hasTable('departments') ? Department::with('branch')->orderBy('dept_name')->get() : collect();
         $categorizedEvents = TelegramGroup::categorizedEventOptions();
         $eventOptions = TelegramGroup::eventOptions();
 
@@ -146,6 +146,17 @@ class TelegramNotificationRuleController extends Controller
         $validated['department_ids'] = !empty($request->input('department_ids'))
             ? array_values(array_map('intval', array_filter($request->input('department_ids'))))
             : null;
+        if ($validated['branch_ids'] !== null && !empty($validated['department_ids'])) {
+            $validated['department_ids'] = Department::whereIn('branch_id', $validated['branch_ids'])
+                ->whereIn('id', $validated['department_ids'])
+                ->pluck('id')
+                ->map(fn($id) => (int) $id)
+                ->values()
+                ->toArray();
+            if (empty($validated['department_ids'])) {
+                $validated['department_ids'] = null;
+            }
+        }
         $validated['send_location'] = $request->boolean('send_location', true);
         $validated['send_selfie'] = $request->boolean('send_selfie', true);
         $validated['send_tracking_link'] = $request->boolean('send_tracking_link', true);
@@ -182,7 +193,7 @@ class TelegramNotificationRuleController extends Controller
         $rule = TelegramNotificationRule::findOrFail($id);
         $channels = TelegramGroup::orderBy('name')->get();
         $branches = Schema::hasTable('branches') ? Branch::orderBy('name')->get() : collect();
-        $departments = Schema::hasTable('departments') ? Department::orderBy('dept_name')->get() : collect();
+        $departments = Schema::hasTable('departments') ? Department::with('branch')->orderBy('dept_name')->get() : collect();
         $categorizedEvents = TelegramGroup::categorizedEventOptions();
         $eventOptions = TelegramGroup::eventOptions();
 
@@ -242,6 +253,17 @@ class TelegramNotificationRuleController extends Controller
         $validated['department_ids'] = !empty($request->input('department_ids'))
             ? array_values(array_map('intval', array_filter($request->input('department_ids'))))
             : null;
+        if ($validated['branch_ids'] !== null && !empty($validated['department_ids'])) {
+            $validated['department_ids'] = Department::whereIn('branch_id', $validated['branch_ids'])
+                ->whereIn('id', $validated['department_ids'])
+                ->pluck('id')
+                ->map(fn($id) => (int) $id)
+                ->values()
+                ->toArray();
+            if (empty($validated['department_ids'])) {
+                $validated['department_ids'] = null;
+            }
+        }
         $validated['send_location'] = $request->boolean('send_location', true);
         $validated['send_selfie'] = $request->boolean('send_selfie', true);
         $validated['send_tracking_link'] = $request->boolean('send_tracking_link', true);
