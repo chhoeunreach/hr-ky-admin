@@ -15,6 +15,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
+use Intervention\Image\Exception\NotReadableException;
+use Intervention\Image\Exception\NotSupportedException;
+use Intervention\Image\Facades\Image;
 
 class DeliveryApiController extends Controller
 {
@@ -867,7 +870,7 @@ class DeliveryApiController extends Controller
             ->where('user_id', $request->user()->id)
             ->where('internal_tracking_active', true)
             ->firstOrFail();
-        $validated = $request->validate([
+        $request->validate([
             'completion_selfie' => ['required', 'image', 'max:10240', 'mimes:jpg,jpeg,png,webp'],
         ]);
         $selfiePath = $this->storeInternalTrackingSelfie($request, $delivery, 'route_complete');
@@ -957,13 +960,25 @@ class DeliveryApiController extends Controller
     {
         $field = $action === 'route_complete' ? 'completion_selfie' : 'action_selfie';
         $file = $request->file($field);
-        $extension = strtolower($file->getClientOriginalExtension() ?: 'jpg');
         $directory = public_path(self::ACTION_SELFIE_UPLOAD_PATH);
         if (!File::isDirectory($directory)) {
             File::makeDirectory($directory, 0755, true, true);
         }
-        $filename = Str::uuid() . '_' . $delivery->id . '_' . $action . '.' . $extension;
-        $file->move($directory, $filename);
+        $name = Str::uuid() . '_' . $delivery->id . '_' . $action;
+        $filename = $name . '.jpg';
+        try {
+            Image::make($file->getPathname())
+                ->orientate()
+                ->resize(1600, 1600, function ($constraint) {
+                    $constraint->aspectRatio();
+                    $constraint->upsize();
+                })
+                ->save($directory . $filename, 85, 'jpg');
+        } catch (NotReadableException|NotSupportedException) {
+            $filename = $name . '.' . $file->extension();
+            $file->move($directory, $filename);
+        }
+
         return self::ACTION_SELFIE_UPLOAD_PATH . $filename;
     }
 

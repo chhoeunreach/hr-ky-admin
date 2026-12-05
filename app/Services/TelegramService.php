@@ -102,6 +102,8 @@ class TelegramService
     {
         $photos = [];
         $documents = [];
+        $selfieUrls = [];
+        $remoteSelfies = [];
         foreach ($paths as $path) {
             if (preg_match('~^https?://~i', $path)) {
                 $url = $this->escapeHtml($path);
@@ -109,8 +111,16 @@ class TelegramService
                 continue;
             }
 
-            $file = public_path(ltrim($path, '/'));
-            if (!is_file($file)) {
+            $relativePath = ltrim($path, '/');
+            $file = public_path($relativePath);
+            $selfieUrl = preg_match('~^uploads/delivery-action-selfies/[a-f0-9-]+_[0-9]+_(?:depart_branch|return_to_origin|route_complete)\.(?:jpe?g|png|webp)$~i', $relativePath)
+                ? asset($relativePath) : null;
+            if (!is_file($file) || !is_readable($file)) {
+                if ($selfieUrl !== null) {
+                    $remoteSelfies[] = $selfieUrl;
+                } else {
+                    Log::warning('Telegram delivery photo file is unavailable.', ['chatId' => $chatId, 'file' => basename($file)]);
+                }
                 continue;
             }
 
@@ -118,6 +128,9 @@ class TelegramService
                 $documents[] = $file;
             } else {
                 $photos[] = $file;
+                if ($selfieUrl !== null) {
+                    $selfieUrls[] = $selfieUrl;
+                }
             }
         }
 
@@ -125,16 +138,41 @@ class TelegramService
         $caption = mb_strwidth($text) <= 1024 ? $text : null;
         $photosSent = match (count($photos)) {
             0 => false,
-            1 => $this->sendPhoto($chatId, $photos[0], $caption, $parseMode, $topicId) !== null,
+            1 => $this->sendPhoto($chatId, $photos[0], $caption, $parseMode, $topicId) !== null
+                || $this->sendDocument($chatId, $photos[0], caption: $caption, parseMode: $parseMode, messageThreadId: $topicId),
             default => $this->sendMediaGroup($chatId, $photos, $caption, $parseMode, $topicId) !== null,
         };
 
-        $messageSent = ($photosSent && $caption !== null) || $this->sendMessage($chatId, $text, $parseMode, $topicId);
+        $remotePhotosSent = true;
+        $captionSent = $photosSent && $caption !== null;
+        if (!$photosSent) {
+            foreach ($selfieUrls as $url) {
+                $text .= "\n📷 <a href=\"" . $this->escapeHtml($url) . "\">មើលរូបភាព (View photo)</a>";
+            }
+        }
+        foreach ($remoteSelfies as $url) {
+            $remoteCaption = $captionSent ? null : $caption;
+            $payload = array_filter([
+                'chat_id' => $chatId,
+                'photo' => $url,
+                'caption' => $remoteCaption,
+                'parse_mode' => $remoteCaption !== null ? $parseMode : null,
+                'message_thread_id' => $topicId ?: null,
+            ], fn ($value) => $value !== null);
+            $sent = $this->post('sendPhoto', $payload)?->json('result.message_id') !== null;
+            if (!$sent) {
+                $text .= "\n📷 <a href=\"" . $this->escapeHtml($url) . "\">មើលរូបភាព (View photo)</a>";
+            }
+            $remotePhotosSent = $remotePhotosSent && $sent;
+            $captionSent = $captionSent || ($sent && $remoteCaption !== null);
+        }
+
+        $messageSent = ($captionSent && $remotePhotosSent) || $this->sendMessage($chatId, $text, $parseMode, $topicId);
         foreach ($documents as $document) {
             $messageSent = $this->sendDocument($chatId, $document, messageThreadId: $topicId) && $messageSent;
         }
 
-        return $messageSent && ($photos === [] || $photosSent);
+        return $messageSent && $remotePhotosSent && ($photos === [] || $photosSent);
     }
 
     public function sendPhotoToAction(

@@ -409,6 +409,54 @@ class TelegramNotificationRuleTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_delivery_selfie_is_attached_as_a_document_when_telegram_rejects_the_photo(): void
+    {
+        config(['services.telegram.bot_token' => 'delivery-fallback-token', 'services.telegram.chat_id' => '-100456']);
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://api.telegram.org/botdelivery-fallback-token/sendPhoto' => Http::response(['ok' => false, 'description' => 'PHOTO_INVALID_DIMENSIONS'], 400),
+            'https://api.telegram.org/botdelivery-fallback-token/sendDocument' => Http::response(['ok' => true, 'result' => ['message_id' => 10]]),
+        ]);
+
+        $sent = app(TelegramService::class)->sendToAction(
+            TelegramGroup::EVENT_DELIVERY_CUSTOMER,
+            '<b>Return completed</b>',
+            'HTML',
+            photoPaths: ['assets/images/favicon.png']
+        );
+
+        $this->assertTrue($sent);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendDocument')
+            && str_contains($request->body(), 'filename="favicon.png"')
+            && str_contains($request->body(), '<b>Return completed</b>'));
+        Http::assertSentCount(2);
+    }
+
+    public function test_delivery_worker_can_send_the_return_selfie_from_its_url_when_the_file_is_unavailable(): void
+    {
+        config(['services.telegram.bot_token' => 'delivery-fallback-token', 'services.telegram.chat_id' => '-100456']);
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://api.telegram.org/botdelivery-fallback-token/sendPhoto' => Http::sequence()
+                ->push(['ok' => true, 'result' => ['message_id' => 10]])
+                ->push(['ok' => false, 'description' => 'Failed to get HTTP URL content'], 400),
+            'https://api.telegram.org/botdelivery-fallback-token/sendMessage' => Http::response(['ok' => true, 'result' => ['message_id' => 11]]),
+        ]);
+        $path = 'uploads/delivery-action-selfies/fe8d86e3-4ac2-4b7b-a35f-dd07f345f652_19_route_complete.jpg';
+        $this->assertFileDoesNotExist(public_path($path));
+        $telegram = app(TelegramService::class);
+
+        $this->assertTrue($telegram->sendToAction(TelegramGroup::EVENT_DELIVERY_CUSTOMER, 'Return completed', 'HTML', photoPaths: [$path]));
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendPhoto')
+            && $request['photo'] === asset($path) && $request['caption'] === 'Return completed');
+        Http::assertSentCount(1);
+
+        $this->assertFalse($telegram->sendToAction(TelegramGroup::EVENT_DELIVERY_CUSTOMER, 'Return completed', 'HTML', photoPaths: [$path]));
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendMessage')
+            && str_contains($request['text'], 'href="' . asset($path) . '"'));
+        Http::assertSentCount(3);
+    }
+
     public function test_telegram_rule_test_action_sends_sample_messages(): void
     {
         Gate::before(fn () => true);

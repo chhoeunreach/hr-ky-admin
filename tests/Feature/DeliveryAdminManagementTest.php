@@ -12,12 +12,14 @@ use App\Models\Delivery;
 use App\Models\DeliveryLocationPoint;
 use App\Models\TelegramGroup;
 use App\Models\User;
+use App\Services\TelegramService;
 use Carbon\Carbon;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Passport\Passport;
@@ -347,7 +349,14 @@ class DeliveryAdminManagementTest extends TestCase
         (require database_path('migrations/2026_11_30_200000_add_internal_tracking_to_deliveries_table.php'))->up();
         (require database_path('migrations/2026_11_30_203000_add_post_delivery_route_state.php'))->up();
 
-        config(['services.telegram.bot_token' => 'test-delivery-action-token']);
+        config([
+            'services.telegram.bot_token' => 'test-delivery-action-token',
+            'services.telegram.chat_id' => '-100456',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://api.telegram.org/bottest-delivery-action-token/sendPhoto' => Http::response(['ok' => true, 'result' => ['message_id' => 10]]),
+        ]);
         Queue::fake([SendTelegramEventNotification::class]);
         $this->withoutMiddleware([VerifyAppSecurityAccess::class, SPAuthGateMW::class, MobileFunctionPermission::class]);
 
@@ -383,7 +392,7 @@ class DeliveryAdminManagementTest extends TestCase
                 'action_selfie' => UploadedFile::fake()->image('return.jpg'),
             ], $headers)->assertOk();
             $this->post($url . '/internal-stop', [
-                'completion_selfie' => UploadedFile::fake()->image('stop.jpg'),
+                'completion_selfie' => UploadedFile::fake()->image('stop.png', 1800, 1200),
             ], $headers)->assertOk();
 
             Queue::assertPushed(SendTelegramEventNotification::class, 3);
@@ -400,6 +409,19 @@ class DeliveryAdminManagementTest extends TestCase
                     && str_ends_with($job->photoPaths[0], '_' . $action . '.jpg')
                     && is_file(public_path($job->photoPaths[0])));
             }
+
+            $job = Queue::pushed(SendTelegramEventNotification::class)
+                ->sole(fn ($job) => str_ends_with($job->photoPaths[0], '_route_complete.jpg'));
+            $image = getimagesize(public_path($job->photoPaths[0]));
+            $this->assertSame('image/jpeg', $image['mime']);
+            $this->assertSame(1600, $image[0]);
+
+            $job->handle(app(TelegramService::class));
+            Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendPhoto')
+                && str_contains($request->body(), '_route_complete.jpg')
+                && str_contains($request->body(), 'បញ្ចប់ដំណើរត្រឡប់')
+                && str_contains($request->body(), "\r\n-100456\r\n"));
+            Http::assertSentCount(1);
         } finally {
             app()->usePublicPath($publicPath);
             File::deleteDirectory($temp);
