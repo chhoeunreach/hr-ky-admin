@@ -253,9 +253,9 @@
         @enderror
     </div>
 
-    {{-- Delivery Options --}}
+    {{-- Media Options --}}
     <div class="col-lg-6 col-md-6 mb-3">
-        <label class="form-label"><b>{{ __('index.delivery_options') }}</b></label>
+        <label class="form-label"><b>{{ __('index.notification_media_options') }}</b></label>
         <div class="border rounded p-3 bg-white">
             <div class="form-check form-switch mb-2">
                 <input type="hidden" name="send_location" value="0">
@@ -281,7 +281,8 @@
                     📷 {{ __('index.send_photo_selfie') }}
                 </label>
             </div>
-            <div class="form-text mt-2">{{ __('index.delivery_notification_media_hint') }}</div>
+            <div class="form-text mt-2">{{ __('index.branch_route_notification_media_hint') }}</div>
+            <div class="form-text">{{ __('index.delivery_notification_media_hint') }}</div>
         </div>
     </div>
 

@@ -107,7 +107,7 @@
                                 <th>{{ __('index.event') }}</th>
                                 <th>{{ __('index.branch_scope') }}</th>
                                 <th>{{ __('index.target_channels') }}</th>
-                                <th class="text-center">{{ __('index.delivery_options') }}</th>
+                                <th class="text-center">{{ __('index.notification_media_options') }}</th>
                                 <th class="text-center">{{ __('index.status') }}</th>
                                 @canany(['edit_telegram_group','delete_telegram_group','test_telegram_group'])
                                     <th class="text-center" data-directory-actions>{{ __('index.action') }}</th>

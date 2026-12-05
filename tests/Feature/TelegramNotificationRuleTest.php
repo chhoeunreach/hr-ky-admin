@@ -450,6 +450,54 @@ class TelegramNotificationRuleTest extends TestCase
         $this->assertNotNull($rule->last_test_at);
     }
 
+    public function test_branch_route_rule_test_sends_sample_photo_and_map_only_when_enabled(): void
+    {
+        Gate::before(fn () => true);
+        $admin = Admin::firstOrCreate(
+            ['id' => 1],
+            ['name' => 'Super Admin', 'email' => 'admin@test.com', 'username' => 'superadmin', 'is_active' => true]
+        );
+        $this->actingAs($admin, 'admin');
+        config(['services.telegram.bot_token' => 'branch-route-sample-token']);
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://api.telegram.org/botbranch-route-sample-token/*' => Http::response(['ok' => true, 'result' => ['message_id' => 1]]),
+        ]);
+        $channel = TelegramGroup::create([
+            'name' => 'Branch Route Test Topic', 'chat_id' => '-100777666', 'topic_id' => 55, 'is_active' => true,
+        ]);
+        $rule = TelegramNotificationRule::create([
+            'name' => 'Go Out & Field Tasks',
+            'event_key' => TelegramGroup::EVENT_RESIGNATION_REQUEST,
+            'event_keys' => [TelegramGroup::EVENT_RESIGNATION_REQUEST, TelegramGroup::EVENT_BRANCH_ROUTE_CANCELLED],
+            'branch_scope' => 'all',
+            'channel_ids' => [$channel->id],
+            'send_location' => true,
+            'send_selfie' => true,
+            'is_active' => true,
+        ]);
+
+        $testUrl = route('admin.telegram-rules.test', $rule->id);
+        $this->getJson($testUrl)->assertOk()->assertJsonPath('status', true);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendPhoto')
+            && str_contains($request->body(), 'filename="kneayerng-app-logo.png"')
+            && str_contains($request->body(), 'Go Out &amp; Field Tasks')
+            && str_contains($request->body(), __('index.branch_route_test_sample'))
+            && str_contains($request->body(), 'href="https://www.google.com/maps?q=11.5564,104.9282"')
+            && str_contains($request->body(), "\r\n55\r\n"));
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendLocation')
+            && $request['chat_id'] === '-100777666' && $request['message_thread_id'] === 55
+            && $request['latitude'] === 11.5564 && $request['longitude'] === 104.9282);
+        Http::assertSentCount(2);
+
+        $rule->update(['send_location' => false, 'send_selfie' => false]);
+        $this->getJson($testUrl)->assertOk()->assertJsonPath('status', true);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendMessage')
+            && str_contains($request['text'], 'Go Out &amp; Field Tasks')
+            && !str_contains($request['text'], 'google.com/maps'));
+        Http::assertSentCount(3);
+    }
+
     public function test_sync_default_rules_from_existing_telegram_groups(): void
     {
         Gate::before(fn () => true);

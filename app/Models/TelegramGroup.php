@@ -128,6 +128,12 @@ class TelegramGroup extends Model
         'last_tested_at' => 'datetime',
     ];
 
+    public static function isBranchRouteEvent(string $eventKey): bool
+    {
+        return $eventKey === self::ACTION_BRANCH_ROUTE
+            || self::parentActionForEvent($eventKey) === self::ACTION_BRANCH_ROUTE;
+    }
+
     public static function actionOptions(): array
     {
         return [

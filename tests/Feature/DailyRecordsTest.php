@@ -427,6 +427,41 @@ final class DailyRecordsTest extends TestCase
         Queue::assertPushed(SendTelegramEventNotification::class, 2);
     }
 
+    public function test_cancelled_branch_route_uses_checkpoint_photo_and_coordinates(): void
+    {
+        config(['services.telegram.bot_token' => 'route-test-token']);
+        Queue::fake([SendTelegramEventNotification::class]);
+        Storage::fake('local');
+        $routeId = '6da18bb8-bb27-4aa6-8ace-1a6f6dc64d33';
+        $payload = [
+            'kind' => 'activity', 'request_id' => $routeId, 'title' => 'Cancelled route',
+            'activity_date' => '2026-11-21', 'body' => 'Visit Finance',
+            'fields' => [
+                'mission_type' => 'branch_route', 'route_id' => $routeId, 'purpose' => 'Visit Finance',
+                'origin_branch' => 'Phnom Penh', 'target_branches' => ['Siem Reap'],
+                'departure_time' => '08:00', 'status' => 'cancelled', 'total_minutes' => 30,
+                'end_latitude' => 12.01, 'checkpoints_count' => 1,
+                'checkpoints_data' => json_encode([[
+                    'branch_name' => 'Siem Reap', 'action_type' => 'arrival', 'arrived_at' => '2026-11-21 08:10:00',
+                    'latitude' => 13.36, 'longitude' => 103.86, 'photo_paths' => ['checkpoint.jpg'],
+                ]], JSON_THROW_ON_ERROR),
+            ],
+        ];
+
+        $this->asMobile(2)->post(self::API.'/work-records', [
+            'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
+            'files' => [
+                UploadedFile::fake()->image('support_photo_0_document.jpg'),
+                UploadedFile::fake()->image('cp_0_photo_0_checkpoint.jpg'),
+            ],
+        ])->assertCreated();
+
+        $path = DB::table('daily_record_files')->where('name', 'cp_0_photo_0_checkpoint.jpg')->sole()->path;
+        Queue::assertPushed(SendTelegramEventNotification::class, fn ($job) => $job->eventKey === TelegramGroup::EVENT_BRANCH_ROUTE_CANCELLED
+            && $job->latitude === 13.36 && $job->longitude === 103.86
+            && $job->photoPath === Storage::disk('local')->path($path));
+    }
+
     public function test_branch_route_location_points_are_saved_and_visible_to_admin_live_map(): void
     {
         $routeId = 'a83a3414-8b45-4301-a54d-19a102013031';

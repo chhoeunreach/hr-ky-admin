@@ -171,12 +171,8 @@ class TelegramService
             $text = $recipient['send_location'] && $mapLink !== null
                 ? ltrim($caption . "\n" . $mapLink)
                 : $caption;
-            $photoCaption = mb_strwidth((string) $text) <= 1024 ? $text : null;
-            $photoSent = $recipient['send_selfie']
-                && $this->sendPhoto($chatId, $photoPath, $photoCaption, $parseMode, $topicId) !== null;
-            $messageOk = ($photoSent && ($photoCaption !== null || $text === null))
-                || $this->sendMessage($chatId, (string) $text, $parseMode, $topicId);
-            $allOk = $allOk && $messageOk && (!$recipient['send_selfie'] || $photoSent);
+            $messageOk = $this->sendPhotoWithMessage($chatId, $recipient['send_selfie'] ? $photoPath : null, $text, $parseMode, $topicId);
+            $allOk = $allOk && $messageOk;
 
             if ($latitude !== null && $longitude !== null && $recipient['send_location']) {
                 $locationOk = $this->sendLocation($chatId, $latitude, $longitude, $topicId);
@@ -187,12 +183,38 @@ class TelegramService
         return $allOk;
     }
 
+    public function sendBranchRouteSample(string $chatId, string $message, ?int $topicId, bool $sendLocation, bool $sendPhoto): bool
+    {
+        $latitude = 11.5564;
+        $longitude = 104.9282;
+        if ($sendLocation) {
+            $message .= "\n" . $this->branchRouteMapLink(TelegramGroup::ACTION_BRANCH_ROUTE, $latitude, $longitude, 'HTML');
+        }
+
+        $photo = $sendPhoto ? public_path('assets/images/kneayerng-app-logo.png') : null;
+        $messageOk = $this->sendPhotoWithMessage($chatId, $photo, $message, 'HTML', $topicId);
+        $locationOk = !$sendLocation || $this->sendLocation($chatId, $latitude, $longitude, $topicId);
+
+        return $messageOk && $locationOk;
+    }
+
+    private function sendPhotoWithMessage(string $chatId, ?string $photoPath, ?string $text, ?string $parseMode, ?int $topicId): bool
+    {
+        if ($photoPath === null) {
+            return $this->sendMessage($chatId, (string) $text, $parseMode, $topicId);
+        }
+
+        $caption = mb_strwidth((string) $text) <= 1024 ? $text : null;
+        $photoSent = $this->sendPhoto($chatId, $photoPath, $caption, $parseMode, $topicId) !== null;
+        $messageSent = ($photoSent && ($caption !== null || $text === null))
+            || $this->sendMessage($chatId, (string) $text, $parseMode, $topicId);
+
+        return $photoSent && $messageSent;
+    }
+
     private function branchRouteMapLink(string $actionKey, ?float $latitude, ?float $longitude, ?string $parseMode): ?string
     {
-        if ($latitude === null || $longitude === null || (
-            $actionKey !== TelegramGroup::ACTION_BRANCH_ROUTE
-            && TelegramGroup::parentActionForEvent($actionKey) !== TelegramGroup::ACTION_BRANCH_ROUTE
-        )) {
+        if ($latitude === null || $longitude === null || !TelegramGroup::isBranchRouteEvent($actionKey)) {
             return null;
         }
 

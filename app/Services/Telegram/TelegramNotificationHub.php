@@ -692,6 +692,13 @@ class TelegramNotificationHub
         $coordinatePrefix = $eventKey === TelegramGroup::EVENT_BRANCH_ROUTE_SUBMITTED ? 'start' : 'end';
         $latitude = $fields[$coordinatePrefix . '_latitude'] ?? null;
         $longitude = $fields[$coordinatePrefix . '_longitude'] ?? null;
+        if ($coordinatePrefix === 'end' && ($latitude === null || $longitude === null)) {
+            $hasCoordinates = fn ($point) => is_array($point) && isset($point['latitude'], $point['longitude']);
+            $point = collect($fields['checkpoints_data'] ?? [])->last($hasCoordinates)
+                ?? collect($fields['track_points_data'] ?? [])->last($hasCoordinates);
+            $latitude = $point['latitude'] ?? null;
+            $longitude = $point['longitude'] ?? null;
+        }
         $departmentName = $employee->department()->withoutGlobalScope('branch')->value('dept_name');
 
         $additionalBranches = collect($targetBranchesList)

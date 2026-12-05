@@ -370,27 +370,27 @@ class TelegramNotificationRuleController extends Controller
             $ok = true;
             $errors = [];
             $testedChannels = [];
+            $isBranchRouteRule = array_filter($rule->event_keys_list, [TelegramGroup::class, 'isBranchRouteEvent']) !== [];
 
             $testMessage = "🔔 <b>សារតេស្តវិធានការ (Notification Rule Test)</b>\n"
                 . "━━━━━━━━━━━━━━━━━━━\n"
-                . "📋 <b>ឈ្មោះវិធានការ:</b> {$rule->name}\n"
-                . "⚡ <b>ព្រឹត្តិការណ៍:</b> {$rule->event_label} (<code>{$rule->event_key}</code>)\n"
+                . "📋 <b>ឈ្មោះវិធានការ:</b> " . e($rule->name) . "\n"
+                . "⚡ <b>ព្រឹត្តិការណ៍:</b> " . e($rule->event_label) . " (<code>" . e($rule->event_key) . "</code>)\n"
                 . "🏢 <b>វិសាលភាពសាខា:</b> " . ($rule->branch_scope === 'all' ? 'គ្រប់សាខា (All Branches)' : 'សាខាជាក់លាក់ (Specific Branches)') . "\n"
                 . "⏰ <b>ម៉ោងសាកល្បង:</b> " . now()->format('d/m/Y H:i:s') . "\n"
-                . "━━━━━━━━━━━━━━━━━━━\n"
-                . "✅ <i>ប្រព័ន្ធបញ្ជូនសារដំណើរការបានត្រឹមត្រូវ ១០០% (Rule Connected)</i>";
+                . "━━━━━━━━━━━━━━━━━━━\n";
+            if ($isBranchRouteRule && ($rule->send_location || $rule->send_selfie)) {
+                $testMessage .= __('index.branch_route_test_sample');
+            }
 
             foreach ($channels as $channel) {
                 $chatIds = $channel->chat_ids ?: [$channel->chat_id];
                 $topicId = $channel->topic_id ? (int) $channel->topic_id : null;
 
                 foreach (array_filter($chatIds) as $chatId) {
-                    $sent = $telegramService->sendMessage(
-                        $chatId,
-                        $testMessage,
-                        'HTML',
-                        $topicId
-                    );
+                    $sent = $isBranchRouteRule
+                        ? $telegramService->sendBranchRouteSample($chatId, $testMessage, $topicId, (bool) $rule->send_location, (bool) $rule->send_selfie)
+                        : $telegramService->sendMessage($chatId, $testMessage, 'HTML', $topicId);
 
                     if (! $sent) {
                         $err = $telegramService->lastError() ?: "Failed to send to chat ID {$chatId}";

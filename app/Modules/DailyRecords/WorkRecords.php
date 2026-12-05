@@ -109,11 +109,7 @@ final class WorkRecords
             if ($isBranchRoute) {
                 try {
                     $fields = json_decode($changes['details'], true, flags: JSON_THROW_ON_ERROR)['fields'];
-                    $prefix = in_array($fields['status'], ['completed', 'cancelled'], true) ? 'end_selfie_' : 'start_selfie_';
-                    $selfie = collect($files)->first(fn ($file) => str_starts_with($file['name'], $prefix)
-                        && in_array(pathinfo($file['path'], PATHINFO_EXTENSION), ['jpg', 'jpeg', 'png', 'webp'], true));
-                    TelegramNotificationHub::notifyBranchRoute($actor, $fields, photoPath: $selfie
-                        ? Storage::disk('local')->path($selfie['path']) : null);
+                    TelegramNotificationHub::notifyBranchRoute($actor, $fields, photoPath: $this->branchRoutePhoto($files, $fields['status']));
                 } catch (\Throwable $e) {
                     Log::warning('Branch route Telegram notification failed', ['error' => $e->getMessage()]);
                 }
@@ -124,6 +120,20 @@ final class WorkRecords
             }
             return $id;
         });
+    }
+
+    private function branchRoutePhoto(array $files, string $status): ?string
+    {
+        $photos = collect($files)->filter(fn ($file) => in_array(pathinfo($file['path'], PATHINFO_EXTENSION), ['jpg', 'jpeg', 'png', 'webp'], true));
+        $finished = in_array($status, ['completed', 'cancelled'], true);
+        $prefix = $finished ? 'end_selfie_' : 'start_selfie_';
+        $photo = $photos->first(fn ($file) => str_starts_with($file['name'], $prefix));
+        if ($finished && $photo === null) {
+            $photo = $photos->last(fn ($file) => preg_match('/^cp_\d+_photo_\d+_/', $file['name']));
+        }
+        $photo ??= $photos->first(fn ($file) => str_starts_with($file['name'], 'support_photo_'));
+
+        return $photo ? Storage::disk('local')->path($photo['path']) : null;
     }
 
     private function withoutRepeatedStartSelfie(array $files, ?object $row): array
