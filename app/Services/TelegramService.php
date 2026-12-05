@@ -70,11 +70,15 @@ class TelegramService
             return false;
         }
 
+        $mapLink = $this->branchRouteMapLink($actionKey, $latitude, $longitude, $parseMode);
         $allOk = true;
         foreach ($recipients as $recipient) {
             $chatId = $recipient['chat_id'];
             $topicId = $recipient['topic_id'] ?? $recipient['group']?->topic_id;
             $text = $messageText;
+            if ($recipient['send_location'] && $mapLink !== null) {
+                $text .= "\n" . $mapLink;
+            }
             if ($trackingUrl !== null) {
                 $url = $this->escapeHtml($trackingUrl);
                 $text .= "\n📍 <a href=\"{$url}\">តាមដានការដឹកជញ្ជូន (Live tracking)</a>";
@@ -159,15 +163,19 @@ class TelegramService
             return false;
         }
 
-        $photoCaption = mb_strwidth((string) $caption) <= 1024 ? $caption : null;
+        $mapLink = $this->branchRouteMapLink($actionKey, $latitude, $longitude, $parseMode);
         $allOk = true;
         foreach ($recipients as $recipient) {
             $chatId = $recipient['chat_id'];
             $topicId = $recipient['topic_id'] ?? $recipient['group']?->topic_id;
+            $text = $recipient['send_location'] && $mapLink !== null
+                ? ltrim($caption . "\n" . $mapLink)
+                : $caption;
+            $photoCaption = mb_strwidth((string) $text) <= 1024 ? $text : null;
             $photoSent = $recipient['send_selfie']
                 && $this->sendPhoto($chatId, $photoPath, $photoCaption, $parseMode, $topicId) !== null;
-            $messageOk = ($photoSent && ($photoCaption !== null || $caption === null))
-                || $this->sendMessage($chatId, (string) $caption, $parseMode, $topicId);
+            $messageOk = ($photoSent && ($photoCaption !== null || $text === null))
+                || $this->sendMessage($chatId, (string) $text, $parseMode, $topicId);
             $allOk = $allOk && $messageOk && (!$recipient['send_selfie'] || $photoSent);
 
             if ($latitude !== null && $longitude !== null && $recipient['send_location']) {
@@ -177,6 +185,22 @@ class TelegramService
         }
 
         return $allOk;
+    }
+
+    private function branchRouteMapLink(string $actionKey, ?float $latitude, ?float $longitude, ?string $parseMode): ?string
+    {
+        if ($latitude === null || $longitude === null || (
+            $actionKey !== TelegramGroup::ACTION_BRANCH_ROUTE
+            && TelegramGroup::parentActionForEvent($actionKey) !== TelegramGroup::ACTION_BRANCH_ROUTE
+        )) {
+            return null;
+        }
+
+        $url = "https://www.google.com/maps?q={$latitude},{$longitude}";
+
+        return $parseMode === 'HTML'
+            ? "🗺 <a href=\"{$url}\">បើកផែនទី Google Maps</a>"
+            : "🗺 {$url}";
     }
 
     public function sendToAllKnownChats(string $messageText, ?string $parseMode = null): bool

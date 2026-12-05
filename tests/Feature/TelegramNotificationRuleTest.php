@@ -320,6 +320,7 @@ class TelegramNotificationRuleTest extends TestCase
         );
         $job->handle(app(TelegramService::class));
 
+        $mapUrl = 'https://www.google.com/maps?q=11.56,104.92';
         foreach (['-100444331', '-100444332'] as $chatId) {
             Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendLocation')
                 && $request['chat_id'] === $chatId && $request['latitude'] === 11.56
@@ -329,13 +330,37 @@ class TelegramNotificationRuleTest extends TestCase
             Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendPhoto')
                 && str_contains($request->body(), "\r\n{$chatId}\r\n")
                 && str_contains($request->body(), 'filename="favicon.png"')
+                && str_contains($request->body(), 'href="' . $mapUrl . '"') === ($chatId === '-100444331')
                 && str_contains($request->body(), "\r\n42\r\n"));
         }
         foreach (['-100444332', '-100444334'] as $chatId) {
             Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendMessage')
-                && $request['chat_id'] === $chatId && $request['text'] === '<b>Go Out completed</b>');
+                && $request['chat_id'] === $chatId
+                && str_contains($request['text'], '<b>Go Out completed</b>')
+                && str_contains($request['text'], 'href="' . $mapUrl . '"') === ($chatId === '-100444332'));
         }
         Http::assertSentCount(6);
+
+        $job->messageText = '<b>Go Out without a selfie</b>';
+        $job->photoPath = null;
+        $job->handle(app(TelegramService::class));
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendMessage')
+            && $request['chat_id'] === '-100444331'
+            && str_contains($request['text'], '<b>Go Out without a selfie</b>')
+            && str_contains($request['text'], 'href="' . $mapUrl . '"')
+            && $request['message_thread_id'] === 42);
+        Http::assertSentCount(12);
+
+        $job->messageText = '<b>Go Out without GPS</b>';
+        $job->photoPath = public_path('assets/images/favicon.png');
+        $job->latitude = null;
+        $job->longitude = null;
+        $job->handle(app(TelegramService::class));
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendPhoto')
+            && str_contains($request->body(), "\r\n-100444331\r\n")
+            && str_contains($request->body(), '<b>Go Out without GPS</b>')
+            && !str_contains($request->body(), $mapUrl));
+        Http::assertSentCount(16);
     }
 
     public function test_delivery_job_includes_photos_and_tracking_even_when_optional_media_settings_are_off(): void
