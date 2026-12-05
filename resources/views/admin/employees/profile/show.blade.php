@@ -75,6 +75,9 @@
                 $tabs['salary'] = __('index.salary');
                 $tabs['salary-certificate'] = __('index.salary_certificate');
             }
+            if ($canViewStaffRequests ?? false) {
+                $tabs['staff-requests'] = __('index.staff_and_budget_requests');
+            }
             if ($canViewEmploymentCertificate ?? ($canViewEmployment || $canViewSalary || auth('admin')->check())) {
                 $tabs['employment-certificate'] = __('index.employment_certificate');
             }
@@ -2617,6 +2620,12 @@
 
                         <div class="tab-pane fade {{ $activeProfileTab === 'salary-certificate' ? 'show active' : '' }}" id="salary-certificate" role="tabpanel">
                             @include('admin.employees.profile.partials.salary-certificate')
+                        </div>
+                    @endif
+
+                    @if($canViewStaffRequests ?? false)
+                        <div class="tab-pane fade {{ $activeProfileTab === 'staff-requests' ? 'show active' : '' }}" id="staff-requests" role="tabpanel">
+                            @include('admin.employees.profile.partials.staff-requests')
                         </div>
                     @endif
 

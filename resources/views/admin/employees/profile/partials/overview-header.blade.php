@@ -82,6 +82,9 @@
                 @can('employee.profile.edit')
                     <li><a class="dropdown-item" href="{{ $navUrl }}?tab=personal"><i class="link-icon" data-feather="toggle-left"></i> {{ __('index.employment_status') }}</a></li>
                 @endcan
+                @if($canViewStaffRequests ?? false)
+                    <li><a class="dropdown-item" href="{{ $navUrl }}?tab=staff-requests"><i class="link-icon" data-feather="clipboard"></i> {{ __('index.staff_and_budget_requests') }}</a></li>
+                @endif
             </ul>
         </div>
     </div>

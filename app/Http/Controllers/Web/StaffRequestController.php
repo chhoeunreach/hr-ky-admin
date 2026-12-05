@@ -124,16 +124,24 @@ class StaffRequestController extends Controller
         ));
     }
 
-    public function create()
+    public function create(Request $request)
     {
         $this->authorize('create_staff_request');
 
         $lookups = $this->formLookups();
         $nextRequestNumber = StaffRequest::generateRequestNumber();
+        $preselectedEmployee = null;
+        if ($request->filled('employee_id')) {
+            $preselectedEmployee = User::with(['branch:id,name', 'department.departmentHead:id,name', 'post:id,post_name'])
+                ->find((int) $request->input('employee_id'));
+        }
+        $returnTo = $this->safeReturnTo($request->input('return_to'));
 
         return view($this->view . 'create', array_merge($lookups, [
             'nextRequestNumber' => $nextRequestNumber,
             'staffRequest' => null,
+            'preselectedEmployee' => $preselectedEmployee,
+            'returnTo' => $returnTo,
         ]));
     }
 
@@ -148,6 +156,12 @@ class StaffRequestController extends Controller
         $data['attachment_files'] = $this->handleFileUploads($request, []);
 
         $staffRequest = StaffRequest::create($data);
+        $returnTo = $this->safeReturnTo($request->input('return_to'));
+
+        if ($returnTo) {
+            return redirect($returnTo)
+                ->with('success', 'បែបបទស្នើសុំត្រូវបានរក្សាទុកដោយជោគជ័យ (' . $staffRequest->request_number . ').');
+        }
 
         return redirect()
             ->route('admin.staff-requests.show', $staffRequest->id)
@@ -163,16 +177,18 @@ class StaffRequestController extends Controller
         return view($this->view . 'show', compact('staffRequest'));
     }
 
-    public function edit(int $id)
+    public function edit(Request $request, int $id)
     {
         $this->authorize('edit_staff_request');
 
         $staffRequest = $this->findAuthorizedOrFail($id);
         $lookups = $this->formLookups();
+        $returnTo = $this->safeReturnTo($request->input('return_to'));
 
         return view($this->view . 'edit', array_merge($lookups, [
             'staffRequest' => $staffRequest,
             'nextRequestNumber' => $staffRequest->request_number,
+            'returnTo' => $returnTo,
         ]));
     }
 
@@ -204,6 +220,12 @@ class StaffRequestController extends Controller
         $data['attachment_files'] = $this->handleFileUploads($request, $existingFiles);
 
         $staffRequest->update($data);
+        $returnTo = $this->safeReturnTo($request->input('return_to'));
+
+        if ($returnTo) {
+            return redirect($returnTo)
+                ->with('success', 'បែបបទស្នើសុំត្រូវបានកែប្រែដោយជោគជ័យ (' . $staffRequest->request_number . ').');
+        }
 
         return redirect()
             ->route('admin.staff-requests.show', $staffRequest->id)
@@ -588,5 +610,22 @@ class StaffRequestController extends Controller
     private function currentActorId(): ?int
     {
         return Auth::guard('admin')->id() ?? Auth::id();
+    }
+
+    private function safeReturnTo(?string $url): ?string
+    {
+        if (! $url) {
+            return null;
+        }
+        $trimmed = trim($url);
+        if (str_starts_with($trimmed, '/')) {
+            return $trimmed;
+        }
+        $appHost = parse_url(url('/'), PHP_URL_HOST);
+        $targetHost = parse_url($trimmed, PHP_URL_HOST);
+        if ($targetHost && $appHost && strcasecmp($targetHost, $appHost) === 0) {
+            return $trimmed;
+        }
+        return null;
     }
 }

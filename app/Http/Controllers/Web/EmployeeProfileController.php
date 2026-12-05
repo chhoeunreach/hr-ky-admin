@@ -28,6 +28,7 @@ use App\Models\LeaveRequestMaster;
 use App\Models\PerformanceReview;
 use App\Models\Post;
 use App\Models\Resignation;
+use App\Models\StaffRequest;
 use App\Models\TimeLeave;
 use App\Models\User;
 use App\Traits\CustomAuthorizesRequests;
@@ -165,7 +166,8 @@ class EmployeeProfileController extends Controller
         $employee->load([
             'branch:id,name,address,phone,logo,company_id',
             'company:id,name,address,phone,email,website_url',
-            'department:id,dept_name',
+            'department:id,dept_name,dept_head_id',
+            'department.departmentHead:id,name',
             'post:id,post_name',
             'supervisor:id,name',
             'officeTime:id,shift,opening_time,closing_time,is_late_check_in,checkin_after',
@@ -259,6 +261,14 @@ class EmployeeProfileController extends Controller
         $canViewGoal = $this->can('employee.goal.view') || $isOwnProfile;
         $canViewDocument = $this->can('employee.document.view');
         $canViewAudit = $this->can('employee.audit.view');
+        $canViewStaffRequests = $this->can('view_staff_request_list') || auth('admin')->check() || $isOwnProfile;
+        $canManageStaffRequests = $this->can('create_staff_request') || $this->can('edit_staff_request') || auth('admin')->check();
+        $staffRequests = $canViewStaffRequests
+            ? StaffRequest::with(['branch:id,name', 'department:id,dept_name'])
+                ->where('employee_id', $employee->id)
+                ->latest('id')
+                ->get()
+            : collect();
         $warningOverviewRecords = $canPrintWarningOverview
             ? EmployeeDisciplinaryRecord::with([
                 'employee:id,name,english_name,employee_code,username,branch_id,department_id',
@@ -365,6 +375,9 @@ class EmployeeProfileController extends Controller
             'canViewAttendanceDailyReport',
             'canPrintAttendanceDailyReport',
             'canExportAttendanceDailyReport',
+            'canViewStaffRequests',
+            'canManageStaffRequests',
+            'staffRequests',
             'latestSalary',
             'latestReview'
         ));
@@ -603,7 +616,8 @@ class EmployeeProfileController extends Controller
         $employee->load([
             'branch:id,name,address,phone,logo,company_id',
             'company:id,name,address,phone,email,website_url',
-            'department:id,dept_name',
+            'department:id,dept_name,dept_head_id',
+            'department.departmentHead:id,name',
             'post:id,post_name',
             'officeTime:id,shift,opening_time,closing_time',
             'employee360Profile',
@@ -669,7 +683,8 @@ class EmployeeProfileController extends Controller
         $employee->load([
             'branch:id,name,address,phone,logo,company_id',
             'company:id,name,address,phone,email,website_url',
-            'department:id,dept_name',
+            'department:id,dept_name,dept_head_id',
+            'department.departmentHead:id,name',
             'post:id,post_name',
             'officeTime:id,shift,opening_time,closing_time',
             'employee360Profile',

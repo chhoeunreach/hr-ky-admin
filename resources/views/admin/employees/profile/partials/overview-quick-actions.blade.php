@@ -39,6 +39,9 @@
             @if($canViewReward)
                 <button type="button" class="btn btn-outline-primary btn-sm" onclick="employeeGotoTab('rewards')"><i class="link-icon" data-feather="award"></i> {{ __('index.rewards') }}</button>
             @endif
+            @if($canViewStaffRequests ?? false)
+                <button type="button" class="btn btn-outline-primary btn-sm" onclick="employeeGotoTab('staff-requests')"><i class="link-icon" data-feather="clipboard"></i> {{ __('index.staff_and_budget_requests') }}</button>
+            @endif
         </div>
     </div>
 </div>
