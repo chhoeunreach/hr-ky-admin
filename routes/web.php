@@ -79,6 +79,7 @@ use App\Http\Controllers\Web\SSFController;
 use App\Http\Controllers\Web\PFController;
 use App\Http\Controllers\Web\SellStaffReportController;
 use App\Http\Controllers\Web\SocialMarketingController;
+use App\Http\Controllers\Web\StaffRequestController;
 use App\Http\Controllers\Web\StaticPageContentController;
 use App\Http\Controllers\Web\AppLinkController;
 use App\Http\Controllers\Web\RepairDashboardController;
@@ -291,6 +292,22 @@ Route::group([
         Route::get('telegram-rules/toggle-status/{id}', [TelegramNotificationRuleController::class, 'toggleStatus'])->name('telegram-rules.toggle-status');
         Route::get('telegram-rules/test/{id}', [TelegramNotificationRuleController::class, 'testRule'])->name('telegram-rules.test');
         Route::get('telegram-rules/delete/{id}', [TelegramNotificationRuleController::class, 'delete'])->name('telegram-rules.delete');
+
+        /** Staff & Budget Requests (បែបបទស្នើសុំ និងដោះស្រាយសំណើបុគ្គលិក / ស្នើសុំថវិកា) */
+        Route::prefix('staff-requests')->name('staff-requests.')->group(function () {
+            Route::get('/', [StaffRequestController::class, 'index'])->name('index');
+            Route::get('create', [StaffRequestController::class, 'create'])->name('create');
+            Route::post('/', [StaffRequestController::class, 'store'])->name('store');
+            Route::get('print-blank', [StaffRequestController::class, 'printBlank'])->name('print-blank');
+            Route::get('{id}', [StaffRequestController::class, 'show'])->whereNumber('id')->name('show');
+            Route::get('{id}/edit', [StaffRequestController::class, 'edit'])->whereNumber('id')->name('edit');
+            Route::put('{id}', [StaffRequestController::class, 'update'])->whereNumber('id')->name('update');
+            Route::post('{id}/workflow', [StaffRequestController::class, 'updateWorkflow'])->whereNumber('id')->name('workflow');
+            Route::get('{id}/print', [StaffRequestController::class, 'printView'])->whereNumber('id')->name('print');
+            Route::get('{id}/word', [StaffRequestController::class, 'exportWord'])->whereNumber('id')->name('word');
+            Route::get('{id}/attachment/{index}', [StaffRequestController::class, 'downloadAttachment'])->whereNumber(['id', 'index'])->name('attachment');
+            Route::match(['get', 'delete'], 'delete/{id}', [StaffRequestController::class, 'delete'])->whereNumber('id')->name('delete');
+        });
 
         Route::group(['middleware' => 'superAdmin'], function () {
 

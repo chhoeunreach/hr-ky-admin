@@ -33,6 +33,7 @@
                 <li class="nav-item nav-category">{{ __('index.payroll_and_finance') }}</li>
                 @include('admin.section.partial.payroll')
                 @include('admin.section.partial.payroll-queue')
+                @include('admin.section.partial.staffRequest')
 
                 {{-- IV. Talent & Performance --}}
                 <li class="nav-item nav-category">{{ __('index.talent_and_performance') }}</li>

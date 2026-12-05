@@ -4009,4 +4009,5 @@ return [
     'department_rule_hint' => 'Select specific departments to receive alerts (leave empty to apply to all departments).',
     'select_branch_first' => 'Please select branch(es) first to view departments...',
     'no_departments_for_branch' => 'No departments found for the selected branch(es).',
+    'staff_and_budget_requests' => 'Staff & Budget Requests',
 ];
