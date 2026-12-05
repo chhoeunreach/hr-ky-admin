@@ -11,6 +11,7 @@ use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 
 class TelegramService
@@ -90,8 +91,9 @@ class TelegramService
             $allOk = $allOk && $messageOk;
 
             if ($latitude !== null && $longitude !== null && $recipient['send_location']) {
-                $locationOk = $this->sendLocation($chatId, $latitude, $longitude, $topicId);
-                $allOk = $allOk && $locationOk;
+                // The message (with its Google Maps link) is already delivered: a missing pin must not
+                // fail the job, because a retry would resend the message to every chat.
+                $this->sendLocationPin($chatId, $latitude, $longitude, $topicId);
             }
         }
 
@@ -216,8 +218,9 @@ class TelegramService
             $allOk = $allOk && $messageOk;
 
             if ($latitude !== null && $longitude !== null && $recipient['send_location']) {
-                $locationOk = $this->sendLocation($chatId, $latitude, $longitude, $topicId);
-                $allOk = $allOk && $locationOk;
+                // The message (with its Google Maps link) is already delivered: a missing pin must not
+                // fail the job, because a retry would resend the message to every chat.
+                $this->sendLocationPin($chatId, $latitude, $longitude, $topicId);
             }
         }
 
@@ -562,6 +565,16 @@ class TelegramService
         return $this->sendCommonNotification('Admin/System alert', ['message' => $messageText] + $context);
     }
 
+    private function sendLocationPin(string $chatId, float $latitude, float $longitude, ?int $topicId): void
+    {
+        if (! $this->sendLocation($chatId, $latitude, $longitude, $topicId)) {
+            Log::warning('Telegram location pin was not sent; message already delivered.', [
+                'chatId' => $chatId,
+                'error' => $this->lastError,
+            ]);
+        }
+    }
+
     public function sendLocation(string $chatId, float $latitude, float $longitude, ?int $messageThreadId = null): bool
     {
         $payload = [
@@ -603,10 +616,6 @@ class TelegramService
         $url = rtrim(self::TELEGRAM_API_BASE, '/') . '/bot' . $botToken . '/sendPhoto';
 
         try {
-            $request = Http::timeout(20)
-                ->acceptJson()
-                ->attach('photo', file_get_contents($photoPath), basename($photoPath));
-
             $payload = ['chat_id' => $chatId];
 
             if ($caption !== null && $caption !== '') {
@@ -621,7 +630,11 @@ class TelegramService
                 $payload['message_thread_id'] = $messageThreadId;
             }
 
-            $response = $request->post($url, $payload);
+            // Attachments are consumed by each send, so every retry rebuilds the request.
+            $response = $this->withRateLimitRetry(fn () => Http::timeout(20)
+                ->acceptJson()
+                ->attach('photo', file_get_contents($photoPath), basename($photoPath))
+                ->post($url, $payload), 'sendPhoto');
 
             if (! $response->successful()) {
                 $this->lastError = $this->formatTelegramError('sendPhoto', $this->telegramErrorFromResponse($response), $chatId);
@@ -668,10 +681,6 @@ class TelegramService
         $url = rtrim(self::TELEGRAM_API_BASE, '/') . '/bot' . $botToken . '/sendDocument';
 
         try {
-            $request = Http::timeout(30)
-                ->acceptJson()
-                ->attach('document', file_get_contents($documentPath), $fileName ?: basename($documentPath));
-
             $payload = ['chat_id' => $chatId];
 
             if ($caption !== null && $caption !== '') {
@@ -686,7 +695,10 @@ class TelegramService
                 $payload['message_thread_id'] = $messageThreadId;
             }
 
-            $response = $request->post($url, $payload);
+            $response = $this->withRateLimitRetry(fn () => Http::timeout(30)
+                ->acceptJson()
+                ->attach('document', file_get_contents($documentPath), $fileName ?: basename($documentPath))
+                ->post($url, $payload), 'sendDocument');
 
             if (! $response->successful()) {
                 $this->lastError = $this->formatTelegramError('sendDocument', $this->telegramErrorFromResponse($response), $chatId);
@@ -734,12 +746,9 @@ class TelegramService
         $url = rtrim(self::TELEGRAM_API_BASE, '/') . '/bot' . $botToken . '/sendMediaGroup';
 
         try {
-            $request = Http::timeout(30)->acceptJson();
-
             $media = [];
             foreach ($photoPaths as $index => $photoPath) {
                 $attachName = 'photo' . $index;
-                $request = $request->attach($attachName, file_get_contents($photoPath), basename($photoPath));
 
                 $item = ['type' => 'photo', 'media' => 'attach://' . $attachName];
 
@@ -762,7 +771,14 @@ class TelegramService
                 $payload['message_thread_id'] = $messageThreadId;
             }
 
-            $response = $request->post($url, $payload);
+            $response = $this->withRateLimitRetry(function () use ($url, $payload, $photoPaths) {
+                $request = Http::timeout(30)->acceptJson();
+                foreach ($photoPaths as $index => $photoPath) {
+                    $request = $request->attach('photo' . $index, file_get_contents($photoPath), basename($photoPath));
+                }
+
+                return $request->post($url, $payload);
+            }, 'sendMediaGroup');
 
             if (! $response->successful()) {
                 $this->lastError = $this->formatTelegramError('sendMediaGroup', $this->telegramErrorFromResponse($response), $chatId);
@@ -1115,6 +1131,30 @@ class TelegramService
         return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
+    /** Longest Telegram "retry after" we wait inside a job before giving up. */
+    private const MAX_RATE_LIMIT_WAIT = 30;
+
+    /**
+     * Telegram limits a group to ~20 messages per minute and answers 429 with
+     * parameters.retry_after. Wait that long and resend instead of failing the job
+     * (a failed job is retried as a whole and duplicates messages to other chats).
+     */
+    private function withRateLimitRetry(\Closure $send, string $method): Response
+    {
+        $response = $send();
+        for ($attempt = 1; $attempt <= 3 && $response->status() === 429; $attempt++) {
+            $wait = max(1, (int) ($response->json('parameters.retry_after') ?? 5));
+            if ($wait > self::MAX_RATE_LIMIT_WAIT) {
+                break;
+            }
+            Log::warning('Telegram rate limited; waiting before retry.', ['method' => $method, 'retry_after' => $wait, 'attempt' => $attempt]);
+            Sleep::sleep($wait + 1);
+            $response = $send();
+        }
+
+        return $response;
+    }
+
     private function post(string $method, array $payload, array $context = []): ?Response
     {
         $botToken = TelegramBotSettings::botToken();
@@ -1128,9 +1168,9 @@ class TelegramService
         $url = rtrim(self::TELEGRAM_API_BASE, '/') . '/bot' . $botToken . '/' . ltrim($method, '/');
 
         try {
-            $response = Http::timeout(10)
+            $response = $this->withRateLimitRetry(fn () => Http::timeout(10)
                 ->acceptJson()
-                ->post($url, $payload);
+                ->post($url, $payload), $method);
 
             if (! $response->successful()) {
                 $this->lastError = $this->formatTelegramError($method, $this->telegramErrorFromResponse($response), $payload['chat_id'] ?? null);

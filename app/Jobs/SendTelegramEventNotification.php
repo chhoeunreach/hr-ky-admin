@@ -19,7 +19,8 @@ class SendTelegramEventNotification implements ShouldQueue
     use SerializesModels;
 
     public int $tries = 3;
-    public int $timeout = 60;
+    // Leaves room for waiting out Telegram rate limits (429 retry_after).
+    public int $timeout = 120;
 
     public array $photoPaths = [];
     public ?string $trackingUrl = null;

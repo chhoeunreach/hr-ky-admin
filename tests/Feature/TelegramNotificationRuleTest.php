@@ -446,6 +446,40 @@ class TelegramNotificationRuleTest extends TestCase
             && $request['text'] === '👤 Check-in 2');
     }
 
+    public function test_telegram_rate_limit_waits_and_retries_and_a_failed_location_pin_does_not_fail_the_message(): void
+    {
+        \Illuminate\Support\Sleep::fake();
+        config(['services.telegram.bot_token' => 'rate-limit-token']);
+        Http::preventStrayRequests();
+        $tooMany = ['ok' => false, 'error_code' => 429, 'description' => 'Too Many Requests: retry after 12', 'parameters' => ['retry_after' => 12]];
+        Http::fake([
+            'https://api.telegram.org/botrate-limit-token/sendMessage' => Http::sequence()
+                ->push($tooMany, 429)
+                ->push(['ok' => true, 'result' => ['message_id' => 7]]),
+            'https://api.telegram.org/botrate-limit-token/sendPhoto' => Http::sequence()
+                ->push($tooMany, 429)
+                ->push(['ok' => true, 'result' => ['message_id' => 8]]),
+            'https://api.telegram.org/botrate-limit-token/sendLocation' => Http::response(
+                ['ok' => false, 'error_code' => 429, 'description' => 'Too Many Requests: retry after 99', 'parameters' => ['retry_after' => 99]], 429),
+        ]);
+        $channel = TelegramGroup::create(['name' => 'Busy group', 'chat_id' => '-100777', 'is_active' => true]);
+        TelegramNotificationRule::create([
+            'name' => 'Check out', 'event_key' => TelegramGroup::EVENT_ATTENDANCE_CHECKOUT, 'branch_scope' => 'all',
+            'channel_ids' => [$channel->id], 'send_location' => true, 'send_selfie' => true, 'is_active' => true,
+        ]);
+        $service = app(TelegramService::class);
+
+        $this->assertTrue($service->sendToAction(TelegramGroup::EVENT_ATTENDANCE_CHECKOUT, 'Check-out', null, 'HQ', null, 11.5, 104.9));
+        $this->assertTrue($service->sendPhotoToAction(TelegramGroup::EVENT_ATTENDANCE_CHECKOUT, public_path('assets/images/favicon.png'), 'Check-out', null, 'HQ', null, 11.5, 104.9));
+
+        // Each 429 waited retry_after (+1s) and resent once; the 99s pin limit is skipped, not retried.
+        \Illuminate\Support\Sleep::assertSequence([
+            \Illuminate\Support\Sleep::for(13)->seconds(),
+            \Illuminate\Support\Sleep::for(13)->seconds(),
+        ]);
+        Http::assertSentCount(6);
+    }
+
     public function test_delivery_selfie_is_attached_as_a_document_when_telegram_rejects_the_photo(): void
     {
         config(['services.telegram.bot_token' => 'delivery-fallback-token', 'services.telegram.chat_id' => '-100456']);
