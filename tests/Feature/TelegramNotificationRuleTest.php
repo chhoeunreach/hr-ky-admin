@@ -422,6 +422,30 @@ class TelegramNotificationRuleTest extends TestCase
             && !str_contains(str_replace('\\/', '/', $request->body()), $trackingUrl));
     }
 
+    public function test_attendance_scan_during_go_out_sends_the_live_tracking_link_as_plain_text(): void
+    {
+        config(['services.telegram.bot_token' => 'attendance-go-out-token']);
+        Http::preventStrayRequests();
+        Http::fake(['https://api.telegram.org/botattendance-go-out-token/*' => Http::response(['ok' => true, 'result' => ['message_id' => 1]])]);
+        $channel = TelegramGroup::create(['name' => 'Attendance', 'chat_id' => '-100555001', 'is_active' => true]);
+        $rule = TelegramNotificationRule::create([
+            'name' => 'Attendance', 'event_key' => TelegramGroup::EVENT_ATTENDANCE_CHECKIN, 'branch_scope' => 'all',
+            'channel_ids' => [$channel->id], 'send_location' => false, 'send_selfie' => false, 'is_active' => true,
+        ]);
+        $url = 'https://hr.test/track/go-out/22222222-3333-4444-5555-666666666666/' . str_repeat('a', 32);
+
+        $this->assertTrue(app(TelegramService::class)->sendToAction(
+            TelegramGroup::EVENT_ATTENDANCE_CHECKIN, '👤 Check-in', null, 'Head Office', trackingUrl: $url
+        ));
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendMessage')
+            && str_contains($request['text'], '🧭 តាមដានការងារចេញក្រៅ (Live tracking): ' . $url));
+
+        $rule->update(['send_tracking_link' => false]);
+        app(TelegramService::class)->sendToAction(TelegramGroup::EVENT_ATTENDANCE_CHECKIN, '👤 Check-in 2', null, 'Head Office', trackingUrl: $url);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendMessage')
+            && $request['text'] === '👤 Check-in 2');
+    }
+
     public function test_delivery_selfie_is_attached_as_a_document_when_telegram_rejects_the_photo(): void
     {
         config(['services.telegram.bot_token' => 'delivery-fallback-token', 'services.telegram.chat_id' => '-100456']);

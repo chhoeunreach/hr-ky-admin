@@ -79,7 +79,7 @@ class TelegramService
             if ($recipient['send_location'] && $mapLink !== null) {
                 $text .= "\n" . $mapLink;
             }
-            $trackingLink = $this->trackingLink($actionKey, $trackingUrl, $recipient['send_tracking_link'] ?? true);
+            $trackingLink = $this->trackingLink($actionKey, $trackingUrl, $recipient['send_tracking_link'] ?? true, $parseMode);
             if ($trackingLink !== null) {
                 $text .= "\n" . $trackingLink;
             }
@@ -209,7 +209,7 @@ class TelegramService
             $topicId = $recipient['topic_id'] ?? $recipient['group']?->topic_id;
             $links = array_filter([
                 $recipient['send_location'] ? $mapLink : null,
-                $this->trackingLink($actionKey, $trackingUrl, $recipient['send_tracking_link'] ?? true),
+                $this->trackingLink($actionKey, $trackingUrl, $recipient['send_tracking_link'] ?? true, $parseMode),
             ]);
             $text = $links !== [] ? ltrim($caption . "\n" . implode("\n", $links)) : $caption;
             $messageOk = $this->sendPhotoWithMessage($chatId, $recipient['send_selfie'] ? $photoPath : null, $text, $parseMode, $topicId);
@@ -260,17 +260,26 @@ class TelegramService
     /**
      * Live tracking link for Go Out (branch route) and Delivery, controlled by the rule's "Live Tracking" toggle.
      */
-    private function trackingLink(string $actionKey, ?string $trackingUrl, bool $sendTracking): ?string
+    private function trackingLink(string $actionKey, ?string $trackingUrl, bool $sendTracking, ?string $parseMode = 'HTML'): ?string
     {
         if (!$sendTracking || $trackingUrl === null || $trackingUrl === '') {
             return null;
         }
 
+        $isDelivery = $actionKey === TelegramGroup::ACTION_DELIVERY
+            || TelegramGroup::parentActionForEvent($actionKey) === TelegramGroup::ACTION_DELIVERY;
+        // Go Out links are also attached to attendance scans made during a Go Out trip.
+        [$icon, $label] = $isDelivery
+            ? ['📍', 'តាមដានការដឹកជញ្ជូន (Live tracking)']
+            : ['🧭', 'តាមដានការងារចេញក្រៅ (Live tracking)'];
+
+        if ($parseMode !== 'HTML') {
+            return "{$icon} {$label}: {$trackingUrl}";
+        }
+
         $url = $this->escapeHtml($trackingUrl);
 
-        return TelegramGroup::isBranchRouteEvent($actionKey)
-            ? "🧭 <a href=\"{$url}\">តាមដានការងារចេញក្រៅ (Live tracking)</a>"
-            : "📍 <a href=\"{$url}\">តាមដានការដឹកជញ្ជូន (Live tracking)</a>";
+        return "{$icon} <a href=\"{$url}\">{$label}</a>";
     }
 
     private function branchRouteMapLink(string $actionKey, ?float $latitude, ?float $longitude, ?string $parseMode): ?string

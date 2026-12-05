@@ -7,8 +7,10 @@ use App\Jobs\SendAttendanceTelegramNotification;
 use App\Models\Attendance;
 use App\Models\TelegramGroup;
 use App\Models\User;
+use App\Modules\DailyRecords\GoOutTracking;
 use App\Services\TelegramService;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class AttendanceTelegramNotificationService
@@ -50,6 +52,8 @@ class AttendanceTelegramNotificationService
             $name = (string) $user->name;
             $branchName = (string) optional($user->branch)->name;
             $departmentName = (string) optional($user->department)->dept_name;
+            $goOutRouteId = null;
+            $goOutCompletedByCheckout = false;
 
             try {
                 $activeRoute = app(\App\Services\Attendance\AttendanceService::class)->getActiveBranchRouteForEmployee($user->id);
@@ -58,11 +62,22 @@ class AttendanceTelegramNotificationService
                     if (!empty($targetNames)) {
                         $branchName .= ' ➔ ' . implode(', ', $targetNames) . ' (ការងារចេញក្រៅ)';
                     }
+                    $goOutRouteId = $activeRoute['route_id'] ?? null;
                 } elseif (str_contains((string) ($attendance->note ?? ''), 'Branch Route:')) {
                     preg_match('/\[Branch Route:\s*([^\]]+)\]/', (string) $attendance->note, $matches);
                     if (!empty($matches[1])) {
                         $branchName .= ' ➔ ' . trim($matches[1]) . ' (ការងារចេញក្រៅ)';
                     }
+                    // The check-out that completes a Go Out closes the route before this job runs.
+                    $goOutRouteId = $this->latestGoOutRoute((int) $user->id)['route_id'] ?? null;
+                } elseif ($type === 'check_out' && ($completed = $this->latestGoOutRoute((int) $user->id, true))) {
+                    // Check-out at the target branch that just completed the Go Out trip.
+                    $goOutRouteId = $completed['route_id'] ?? null;
+                    $targets = implode(', ', array_filter((array) ($completed['target_branches'] ?? [])));
+                    if ($targets !== '') {
+                        $branchName .= ' ➔ ' . $targets . ' (ការងារចេញក្រៅ)';
+                    }
+                    $goOutCompletedByCheckout = true;
                 }
             } catch (\Throwable) {
             }
@@ -146,7 +161,7 @@ class AttendanceTelegramNotificationService
                     "🛒 ផ្នែក: {$departmentName} \n" .
                     "🕑 ម៉ោងបិទការងារ: {$officeEndTime} \n" .
                     "📊 ស្ថានភាព: {$status}{$timeDifference} \n";
-                if (str_contains((string) ($attendance->note ?? ''), 'Route Completed')) {
+                if ($goOutCompletedByCheckout || str_contains((string) ($attendance->note ?? ''), 'Route Completed')) {
                     $messageText .= "🏁 បេសកកម្ម: បានបញ្ចប់សព្វគ្រប់ \n";
                 }
             }
@@ -159,6 +174,7 @@ class AttendanceTelegramNotificationService
             $latitude = $latitude !== null ? (float) $latitude : null;
             $longitude = $longitude !== null ? (float) $longitude : null;
             $selfiePath = $this->selfiePath($type, $attendance);
+            $trackingUrl = $goOutRouteId ? GoOutTracking::url((string) $goOutRouteId) : null;
 
             if ($selfiePath !== null) {
                 $sent = $this->telegramService->sendPhotoToAction(
@@ -170,6 +186,7 @@ class AttendanceTelegramNotificationService
                     $departmentName,
                     $latitude,
                     $longitude,
+                    trackingUrl: $trackingUrl,
                 );
             } else {
                 $sent = $this->telegramService->sendToAction(
@@ -180,6 +197,7 @@ class AttendanceTelegramNotificationService
                     $departmentName,
                     $latitude,
                     $longitude,
+                    trackingUrl: $trackingUrl,
                 );
             }
 
@@ -206,6 +224,32 @@ class AttendanceTelegramNotificationService
 
             throw $e;
         }
+    }
+
+    /**
+     * Latest Go Out trip of the employee; with $completedByCheckout only a trip that an
+     * attendance check-out closed in the last 15 minutes (the job runs right after it).
+     */
+    private function latestGoOutRoute(int $userId, bool $completedByCheckout = false): ?array
+    {
+        $details = DB::table('daily_entries')
+            ->where('employee_id', $userId)
+            ->where('kind', 'activity')
+            ->whereNull('archived_at')
+            ->where('details->fields->mission_type', 'branch_route')
+            ->where('updated_at', '>=', $completedByCheckout ? Carbon::now()->subMinutes(15) : Carbon::now()->subDay())
+            ->orderByDesc('updated_at')->orderByDesc('id')
+            ->limit(5)
+            ->pluck('details');
+
+        foreach ($details as $json) {
+            $fields = json_decode((string) $json, true)['fields'] ?? [];
+            if (!$completedByCheckout || (($fields['status'] ?? null) === 'completed' && !empty($fields['completed_via_attendance']))) {
+                return $fields;
+            }
+        }
+
+        return null;
     }
 
     private function selfiePath(string $type, mixed $attendance): ?string

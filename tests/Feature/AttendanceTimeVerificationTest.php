@@ -435,6 +435,7 @@ class AttendanceTimeVerificationTest extends TestCase
         $inResponse = $this->postJson(self::ENDPOINT, $this->wifi($branchCLocation))->assertOk();
         $inResponse->assertJsonPath('data.is_branch_route_attendance', true);
         $inResponse->assertJsonPath('data.matched_branch_name', 'Branch C');
+        $this->assertAttendanceTelegramHasGoOutLink('check_in', '22222222-3333-4444-5555-666666666666');
 
         // 5. Check-out at Branch C at 17:00 with complete_branch_route = true completes the mission
         config(['services.telegram.bot_token' => 'route-test-token']);
@@ -453,6 +454,9 @@ class AttendanceTimeVerificationTest extends TestCase
             && $job->latitude === $branchCLocation['latitude']
             && $job->longitude === $branchCLocation['longitude']
             && str_contains((string) $job->trackingUrl, '/track/go-out/'));
+
+        // The completing check-out runs after the route closes and must still carry the Go Out link.
+        $this->assertAttendanceTelegramHasGoOutLink('check_out', '22222222-3333-4444-5555-666666666666');
 
         // 6. DB entry is now completed
         $updatedEntry = DB::table('daily_entries')->where('id', $entryId)->first();
@@ -728,5 +732,20 @@ class AttendanceTimeVerificationTest extends TestCase
             $table->foreignId('branch_id')->nullable();
             $table->timestamps();
         });
+    }
+
+    private function assertAttendanceTelegramHasGoOutLink(string $type, string $routeId): void
+    {
+        $job = Bus::dispatched(SendAttendanceTelegramNotification::class, fn ($job) => $job->type === $type)->last();
+        $this->assertNotNull($job);
+        $expected = \App\Modules\DailyRecords\GoOutTracking::url($routeId);
+        $telegram = \Mockery::mock(\App\Services\TelegramService::class);
+        $matches = fn (...$args) => in_array($expected, $args, true);
+        $telegram->shouldReceive('sendToAction')->withArgs($matches)->andReturnTrue();
+        $telegram->shouldReceive('sendPhotoToAction')->withArgs($matches)->andReturnTrue();
+        $service = new \App\Services\Attendance\AttendanceTelegramNotificationService($telegram);
+        $job->handle($service);
+        // Mockery throws if the Telegram call is made without the Go Out tracking link.
+        $this->addToAssertionCount(1);
     }
 }
