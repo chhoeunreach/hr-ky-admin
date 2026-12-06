@@ -11,8 +11,10 @@ use App\Models\SocialPost;
 use App\Models\SocialComment;
 use App\Models\SocialPostReport;
 use App\Models\User;
-use App\Helpers\SMPush\SMPushNotification;
+use App\Models\Company;
 use App\Services\Community\CommunityMedia;
+use App\Services\Community\FlashViewAlert;
+use Illuminate\Support\Arr;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -25,12 +27,15 @@ class CommunityController extends Controller
         $this->authorize('flash_view.manage');
 
         $now = now();
+        $directory = FlashView::query()->when(!auth('admin')->check(), fn ($query) => $query
+            ->where(fn ($query) => $query->whereNull('birthday_company_id')
+                ->orWhere('birthday_company_id', auth()->user()?->company_id)));
         $statusCounts = [
-            'all' => FlashView::count(),
-            'live' => FlashView::active()->count(),
-            'scheduled' => FlashView::where('is_active', true)->where('starts_at', '>', $now)->count(),
-            'draft' => FlashView::where('is_active', false)->count(),
-            'expired' => FlashView::where('is_active', true)->whereNotNull('ends_at')->where('ends_at', '<=', $now)->count(),
+            'all' => (clone $directory)->count(),
+            'live' => (clone $directory)->active()->count(),
+            'scheduled' => (clone $directory)->where('is_active', true)->where('starts_at', '>', $now)->count(),
+            'draft' => (clone $directory)->where('is_active', false)->count(),
+            'expired' => (clone $directory)->where('is_active', true)->whereNotNull('ends_at')->where('ends_at', '<=', $now)->count(),
         ];
         $search = mb_substr(trim((string) $request->query('q', '')), 0, 100);
         $status = in_array($request->query('status'), ['live', 'scheduled', 'draft', 'expired'], true)
@@ -40,14 +45,11 @@ class CommunityController extends Controller
         $displayPolicy = in_array($request->query('display_policy'), ['once', 'session'], true) ? $request->query('display_policy') : '';
         $perPage = in_array((string) $request->query('per_page'), ['25', '50', '100', '200', 'all'], true) ? (string) $request->query('per_page') : '25';
 
-        $query = FlashView::query()
+        $query = (clone $directory)
             ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query
                 ->where('title', 'like', '%'.$search.'%')
                 ->orWhere('body', 'like', '%'.$search.'%')))
-            ->when($status === 'live', fn ($query) => $query
-                ->where('is_active', true)
-                ->where(fn ($query) => $query->whereNull('starts_at')->orWhere('starts_at', '<=', $now))
-                ->where(fn ($query) => $query->whereNull('ends_at')->orWhere('ends_at', '>', $now)))
+            ->when($status === 'live', fn ($query) => $query->active())
             ->when($status === 'scheduled', fn ($query) => $query->where('is_active', true)->where('starts_at', '>', $now))
             ->when($status === 'draft', fn ($query) => $query->where('is_active', false))
             ->when($status === 'expired', fn ($query) => $query->where('is_active', true)->whereNotNull('ends_at')->where('ends_at', '<=', $now));
@@ -77,7 +79,11 @@ class CommunityController extends Controller
     public function editFlash(?FlashView $flashView = null)
     {
         $this->authorize('flash_view.manage');
+        $this->authorizeBirthdayCompany($flashView);
         return view('admin.community.flash-form', ['item' => $flashView ?? new FlashView,
+            'companies' => Company::query()
+                ->when(!auth('admin')->check(), fn ($query) => $query->whereKey(auth()->user()?->company_id ?? 0))
+                ->orderBy('name')->get(['id', 'name']),
             'roles' => Role::orderBy('name')->get(),
             'branches' => Branch::withoutGlobalScopes()->orderBy('name')->get(['id', 'name']),
             'departments' => Department::withoutGlobalScopes()->orderBy('dept_name')->get(['id', 'dept_name', 'branch_id']),
@@ -87,7 +93,9 @@ class CommunityController extends Controller
     public function saveFlash(Request $request, CommunityMedia $media, ?FlashView $flashView = null)
     {
         $this->authorize('flash_view.manage');
+        $this->authorizeBirthdayCompany($flashView);
         $request->merge(['role_ids' => $request->input('role_ids', [])]);
+        $birthday = in_array($request->input('birthday_mode'), ['manual', 'automatic'], true);
         $settings = $request->validate([
             'title' => ['required', 'string', 'max:180'],
             'link_url' => ['nullable', 'url:https', 'max:4096'], 'link_label' => ['nullable', 'string', 'max:80'],
@@ -97,6 +105,13 @@ class CommunityController extends Controller
             'department_ids' => ['nullable', 'array'], 'department_ids.*' => ['integer', 'exists:departments,id'],
             'starts_at' => ['nullable', 'date'], 'ends_at' => ['nullable', 'date', Rule::when($request->filled('starts_at'), 'after:starts_at')],
             'priority' => ['required', 'integer', 'between:-1000,1000'],
+            'birthday_mode' => ['nullable', Rule::in(['standard', 'manual', 'automatic'])],
+            'birthday_company_id' => [
+                'exclude_unless:birthday_mode,manual,automatic',
+                'required', 'integer', Rule::exists('companies', 'id')->when(
+                    !auth('admin')->check(), fn ($rule) => $rule->where('id', auth()->user()?->company_id ?? 0)
+                ),
+            ],
         ]);
         $settings['role_ids'] = array_map('intval', $settings['role_ids'] ?? []);
         $settings['branch_ids'] = array_map('intval', $settings['branch_ids'] ?? []);
@@ -104,8 +119,14 @@ class CommunityController extends Controller
         $settings['is_active'] = $request->boolean('is_active');
         $settings['starts_at'] = $request->filled('starts_at') ? $request->starts_at : null;
         $settings['ends_at'] = $request->filled('ends_at') ? $request->ends_at : null;
-        $content = $media->content($request);
-        $sendAlertNow = $request->boolean('alert_now');
+        $content = Arr::only($media->content($request), ['body', 'media_type', 'media_url']);
+        $automatic = ($settings['birthday_mode'] ?? null) === 'automatic';
+        unset($settings['birthday_mode']);
+        if ($birthday || $flashView?->birthday_company_id !== null) {
+            $settings['birthday_company_id'] = $birthday ? (int) $settings['birthday_company_id'] : null;
+            $settings['is_birthday_template'] = $automatic;
+        }
+        $sendAlertNow = !$automatic && $request->boolean('alert_now');
         if ($flashView) {
             $flashView->fill($settings + $content);
             if ($request->boolean('show_again')) $flashView->revision++;
@@ -120,7 +141,7 @@ class CommunityController extends Controller
                 return redirect()->route('admin.community.flashes')->with('warning', 'Flash View saved, but no alert was sent because it is not live yet. Enable it and make its schedule current to alert employees.');
             }
 
-            $delivery = $this->deliverFlashAlert($flashView);
+            $delivery = app(FlashViewAlert::class)->send($flashView);
             if ($delivery['eligible'] === 0) {
             return redirect()->route('admin.community.flashes')->with('warning', 'Flash View saved, but no alert was sent. '.$this->noFlashRecipientsMessage($delivery));
             }
@@ -140,6 +161,7 @@ class CommunityController extends Controller
     public function deleteFlash(FlashView $flashView)
     {
         $this->authorize('flash_view.manage');
+        $this->authorizeBirthdayCompany($flashView);
         Log::info('Flash View deleted', ['flash_view_id' => $flashView->id, 'actor_id' => auth()->id()]);
         $flashView->delete();
         return back()->with('success', 'Flash View deleted.');
@@ -148,6 +170,7 @@ class CommunityController extends Controller
     public function toggleFlash(FlashView $flashView)
     {
         $this->authorize('flash_view.manage');
+        $this->authorizeBirthdayCompany($flashView);
         $flashView->update(['is_active' => !$flashView->is_active]);
         Log::info('Flash View status changed', [
             'flash_view_id' => $flashView->id,
@@ -160,12 +183,13 @@ class CommunityController extends Controller
     public function sendFlashAlert(FlashView $flashView)
     {
         $this->authorize('flash_view.manage');
+        $this->authorizeBirthdayCompany($flashView);
 
         if (!FlashView::active()->whereKey($flashView->id)->exists()) {
             return back()->with('warning', 'Enable this Flash View and make sure its schedule is current before sending an alert.');
         }
 
-        $delivery = $this->deliverFlashAlert($flashView);
+        $delivery = app(FlashViewAlert::class)->send($flashView);
         if ($delivery['eligible'] === 0) {
             return back()->with('warning', $this->noFlashRecipientsMessage($delivery));
         }
@@ -179,75 +203,10 @@ class CommunityController extends Controller
         return back()->with('success', 'Firebase accepted the alert for '.$delivery['sent'].' employee(s).');
     }
 
-    private function deliverFlashAlert(FlashView $flashView): array
+    private function authorizeBirthdayCompany(?FlashView $flashView): void
     {
-        $roleIds = array_values(array_filter(array_map('intval', (array) $flashView->role_ids)));
-        $branchIds = array_values(array_filter(array_map('intval', (array) $flashView->branch_ids)));
-        $departmentIds = array_values(array_filter(array_map('intval', (array) $flashView->department_ids)));
-
-        $audience = User::withoutGlobalScopes()
-            ->whereNull('deleted_at')
-            ->where('status', 'verified')
-            ->where('is_active', 1)
-            ->when($roleIds, fn ($query) => $query->whereIn('role_id', $roleIds))
-            ->when($branchIds, fn ($query) => $query->whereIn('branch_id', $branchIds))
-            ->when($departmentIds, fn ($query) => $query->whereIn('department_id', $departmentIds));
-
-        // SPAuthGateMW grants full API access to these privileged roles even
-        // when their permissions are not individually assigned in the pivot.
-        // Keep alert eligibility consistent with that API authorization rule.
-        $hasFlashViewAccess = fn ($role) => $role
-            ->whereIn('slug', ['admin', 'super-admin', 'supper-admin'])
-            ->orWhere(fn ($role) => $role
-                ->whereHas('permission', fn ($permission) => $permission->where('permission_key', 'mobile.menu.flash-view'))
-                ->whereHas('permission', fn ($permission) => $permission->where('permission_key', 'flash_view.view')));
-        $hasToken = fn ($query) => $query->whereNotNull('fcm_token')
-            ->whereRaw("TRIM(COALESCE(fcm_token, '')) <> ''");
-        $accessibleAudience = (clone $audience)->whereHas('role', $hasFlashViewAccess);
-        $withToken = (clone $audience)->where($hasToken);
-        $eligibleUsers = (clone $accessibleAudience)->where($hasToken);
-
-        $audienceCount = (clone $audience)->count();
-        $tokenCount = (clone $withToken)->count();
-        $accessCount = (clone $accessibleAudience)->count();
-        $users = $eligibleUsers->get(['id', 'fcm_token']);
-
-        $recipients = $users->pluck('fcm_token', 'id')->filter()->toArray();
-        if (!$recipients) return [
-            'eligible' => 0, 'sent' => 0, 'failed' => 0, 'error' => null,
-            'audience_count' => $audienceCount, 'token_count' => $tokenCount, 'access_count' => $accessCount,
-        ];
-
-        $delivery = SMPushNotification::smSend(
-            title: $flashView->title,
-            message: (string) ($flashView->body ?: 'You have a new Flash View announcement.'),
-            data: [
-                'type' => 'flash_view',
-                'flash_view_id' => (string) $flashView->id,
-                'revision' => (string) $flashView->revision,
-            ],
-            recipients: $recipients,
-            highPriority: true,
-        );
-
-        $delivery['eligible'] = count($recipients);
-        $delivery['audience_count'] = $audienceCount;
-        $delivery['token_count'] = $tokenCount;
-        $delivery['access_count'] = $accessCount;
-        if ($delivery['sent'] === 0) return $delivery;
-
-        $flashView->forceFill([
-            'last_alert_sent_at' => now(),
-            'last_alert_recipient_count' => $delivery['sent'],
-        ])->save();
-        Log::info('Flash View alert sent', [
-            'flash_view_id' => $flashView->id,
-            'eligible_count' => $delivery['eligible'],
-            'accepted_count' => $delivery['sent'],
-            'failed_count' => $delivery['failed'],
-            'actor_id' => auth()->id(),
-        ]);
-        return $delivery;
+        abort_if($flashView?->birthday_company_id !== null && !auth('admin')->check()
+            && (int) request()->user()?->company_id !== (int) $flashView->birthday_company_id, 404);
     }
 
     private function noFlashRecipientsMessage(array $delivery): string

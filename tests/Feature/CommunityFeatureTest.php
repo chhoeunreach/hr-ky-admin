@@ -7,6 +7,7 @@ use App\Models\SocialPost;
 use App\Models\SocialStory;
 use App\Models\User;
 use App\Services\Community\CommunityMedia;
+use App\Services\Community\FlashViewAlert;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -36,8 +37,11 @@ class CommunityFeatureTest extends TestCase
         parent::setUp();
         config(['mobile_permissions' => require __DIR__.'/../../config/mobile_permissions.php']);
         Schema::create('departments', function (Blueprint $t) { $t->id(); $t->string('dept_name'); $t->integer('company_id')->nullable(); });
+        Schema::create('companies', function (Blueprint $t) { $t->id(); $t->string('name'); });
+        DB::table('companies')->insert([['id' => 1, 'name' => 'One'], ['id' => 2, 'name' => 'Two']]);
         Schema::create('users', function (Blueprint $t) {
             $t->id(); $t->softDeletes(); $t->string('name'); $t->string('avatar')->nullable(); $t->integer('company_id')->nullable(); $t->integer('role_id')->nullable(); $t->integer('branch_id')->nullable(); $t->integer('department_id')->nullable();
+            $t->date('dob')->nullable(); $t->boolean('is_active')->default(true); $t->string('status')->default('verified');
         });
         Schema::create('roles', function (Blueprint $t) { $t->id(); $t->string('name'); $t->string('slug'); });
         Schema::create('permission_group_types', function (Blueprint $t) { $t->id(); $t->string('name'); $t->string('slug'); });
@@ -53,6 +57,7 @@ class CommunityFeatureTest extends TestCase
         ]);
         (require __DIR__.'/../../database/migrations/2026_11_11_000002_create_flash_views_and_social_feed.php')->up();
         (require __DIR__.'/../../database/migrations/2026_11_11_000003_add_flash_view_targeting_and_alerts.php')->up();
+        (require __DIR__.'/../../database/migrations/2026_12_06_180000_add_birthday_delivery_to_flash_views.php')->up();
         (require __DIR__.'/../../database/migrations/2026_11_11_000005_expand_social_feed_features.php')->up();
         (require __DIR__.'/../../database/migrations/2026_11_11_000006_add_social_polls.php')->up();
         (require __DIR__.'/../../database/migrations/2026_11_11_000007_add_social_post_preferences.php')->up();
@@ -243,6 +248,75 @@ class CommunityFeatureTest extends TestCase
         $this->getJson('/api/social-feed/'.$id)->assertOk()->assertJsonPath('data.original',null);
         $this->postJson('/api/social-feed/'.$id.'/share')->assertStatus(410);
     }
+    public function test_manual_birthday_image_alert_is_limited_to_its_company(): void
+    {
+        $this->abilities = ['flash_view.manage', 'mobile.menu.flash-view', 'flash_view.view'];
+        $payload = [
+            'title' => 'Happy birthday, Dara!',
+            'body' => 'Have a wonderful day.',
+            'media_type' => 'image',
+            'media_url' => 'https://example.test/birthday.jpg',
+            'display_policy' => 'once',
+            'priority' => 10,
+            'is_active' => 1,
+            'alert_now' => 1,
+            'birthday_mode' => 'manual',
+            'birthday_company_id' => 1,
+        ];
+        $this->mock(FlashViewAlert::class)->shouldReceive('send')->once()
+            ->withArgs(fn (FlashView $flash) => (int) $flash->birthday_company_id === 1
+                && !$flash->is_birthday_template && $flash->media_type === 'image')
+            ->andReturn(['eligible' => 1, 'sent' => 1, 'failed' => 0]);
+
+        $this->postJson('/_test/community/flash', array_replace($payload, ['birthday_company_id' => 2]))
+            ->assertUnprocessable();
+        $this->assertDatabaseCount('flash_views', 0);
+        $this->post('/_test/community/flash', $payload)->assertRedirect();
+        $flash = FlashView::sole();
+        $url = '/api/flash-views?id='.$flash->id;
+        $this->getJson($url)->assertOk()->assertJsonPath('data.0.body', $payload['body']);
+        Passport::actingAs(User::findOrFail(12));
+        $this->getJson($url)->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_automatic_birthday_creates_one_dated_popup_with_video_and_caption(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 6)->setTime(7, 5));
+        $this->abilities = ['flash_view.manage', 'mobile.menu.flash-view', 'flash_view.view'];
+        DB::table('users')->whereIn('id', [10, 12])->update(['dob' => '1990-12-06']);
+        DB::table('users')->where('id', 11)->update(['dob' => '1990-12-07']);
+        $this->mock(FlashViewAlert::class)->shouldReceive('send')->once()
+            ->withArgs(fn (FlashView $flash) => $flash->title === 'Happy birthday, Author!'
+                && $flash->body === 'Wishing you a great day, Author.')
+            ->andReturn(['eligible' => 1, 'sent' => 1, 'failed' => 0]);
+
+        $this->post('/_test/community/flash', [
+            'title' => 'Happy birthday, {name}!',
+            'body' => 'Wishing you a great day, {name}.',
+            'media_type' => 'video',
+            'media_url' => 'https://example.test/birthday.mp4',
+            'display_policy' => 'session',
+            'priority' => 10,
+            'is_active' => 1,
+            'alert_now' => 1,
+            'birthday_mode' => 'automatic',
+            'birthday_company_id' => 1,
+        ])->assertRedirect();
+        $template = FlashView::sole();
+        $this->assertTrue($template->is_birthday_template);
+        $this->getJson('/api/flash-views')->assertOk()->assertJsonCount(0, 'data');
+
+        $this->artisan('command:birthday-notification')->assertSuccessful();
+        $this->artisan('command:birthday-notification')->assertSuccessful();
+
+        $flash = FlashView::active()->sole();
+        $this->assertSame('once', $flash->display_policy);
+        $this->assertSame('2026-12-07 00:00:00', $flash->ends_at->toDateTimeString());
+        $this->getJson('/api/flash-views')->assertOk()
+            ->assertJsonPath('data.0.media_url', 'https://example.test/birthday.mp4')
+            ->assertJsonPath('data.0.body', 'Wishing you a great day, Author.');
+    }
+
     public function test_flash_schedule_audience_revision_and_receipts(): void
     {
         $this->abilities=['mobile.menu.flash-view','flash_view.view'];

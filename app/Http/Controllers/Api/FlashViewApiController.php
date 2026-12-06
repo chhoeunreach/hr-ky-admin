@@ -12,7 +12,10 @@ class FlashViewApiController extends Controller
     public function index(Request $request)
     {
         $user = $request->user();
-        $items = FlashView::active()->orderByDesc('priority')->orderByDesc('id')->get()
+        $flashId = $request->validate(['id' => ['sometimes', 'integer', 'min:1']])['id'] ?? null;
+        $items = FlashView::active()
+            ->when($flashId, fn ($query) => $query->whereKey($flashId))
+            ->orderByDesc('priority')->orderByDesc('id')->get()
             ->filter(fn ($flash) => $flash->visibleTo($user))
             ->filter(fn ($flash) => $flash->display_policy !== 'once' || !DB::table('flash_view_receipts')
                 ->where('flash_view_id', $flash->id)->where('user_id', $user->id)->where('revision', $flash->revision)->exists())

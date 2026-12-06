@@ -21,9 +21,32 @@
 <div class="row"><div class="col-lg-7">
 <div class="card fv-section"><div class="card-body"><div class="fv-section-title"><span class="fv-step">1</span><div><h5>Message</h5><p>Write a short, useful announcement for employees.</p></div></div>
 @csrf
+@php($birthdayMode = old('birthday_mode', $item->is_birthday_template ? 'automatic' : ($item->birthday_company_id ? 'manual' : 'standard')))
+<div class="row mb-3">
+    <div class="col-md-6">
+        <label class="form-label" for="birthday_mode">Announcement type</label>
+        <select class="form-select @error('birthday_mode') is-invalid @enderror" id="birthday_mode" name="birthday_mode">
+            <option value="standard" @selected($birthdayMode === 'standard')>Standard Flash View</option>
+            <option value="manual" @selected($birthdayMode === 'manual')>Birthday · Manual</option>
+            <option value="automatic" @selected($birthdayMode === 'automatic')>Birthday · Automatic</option>
+        </select>
+        @error('birthday_mode')<div class="invalid-feedback">{{ $message }}</div>@enderror
+    </div>
+    <div class="col-md-6" id="birthday-company">
+        <label class="form-label" for="birthday_company_id">Company</label>
+        <select class="form-select @error('birthday_company_id') is-invalid @enderror" id="birthday_company_id" name="birthday_company_id">
+            <option value="">Select a company</option>
+            @foreach($companies ?? [] as $company)
+                <option value="{{ $company->id }}" @selected((int) old('birthday_company_id', $item->birthday_company_id) === (int) $company->id)>{{ $company->name }}</option>
+            @endforeach
+        </select>
+        @error('birthday_company_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
+    </div>
+</div>
+<p class="fv-hint" id="birthday-template-help">Automatic mode checks employee birth dates at 07:05 ({{ config('app.timezone') }}). Use <code>{name}</code> in the title or message to insert the employee’s name. The company and audience filters apply to both birthdays and recipients.</p>
 <div class="fv-example-box"><strong>Correct sample:</strong> Title <code>Office closure this Friday</code> and message <code>The Phnom Penh office closes at 3:00 PM on Friday. Contact HR for urgent support.</code>.</div>
 <label class="form-label" for="title">Title <span class="text-danger">*</span></label><input class="form-control mb-3 @error('title') is-invalid @enderror" id="title" name="title" maxlength="180" required value="{{ old('title', $item->title) }}" placeholder="e.g. Office closure this Friday" aria-describedby="title-help title-error"><div id="title-help" class="fv-hint">Use a short title employees can understand at a glance.</div>@error('title')<div id="title-error" class="invalid-feedback">{{ $message }}</div>@enderror
-<label class="form-label" for="body">Message</label><textarea class="form-control @error('body') is-invalid @enderror" id="body" name="body" rows="4" maxlength="10000" placeholder="e.g. The Phnom Penh office closes at 3:00 PM on Friday…" aria-describedby="body-error">{{ old('body', $item->body) }}</textarea>@error('body')<div id="body-error" class="invalid-feedback">{{ $message }}</div>@enderror<div class="fv-char-count"><span id="body-count">{{ mb_strlen(old('body', $item->body ?? '')) }}</span> / 10,000</div>
+<label class="form-label" for="body">Message / caption</label><textarea class="form-control @error('body') is-invalid @enderror" id="body" name="body" rows="4" maxlength="10000" placeholder="e.g. The Phnom Penh office closes at 3:00 PM on Friday…" aria-describedby="body-error">{{ old('body', $item->body) }}</textarea>@error('body')<div id="body-error" class="invalid-feedback">{{ $message }}</div>@enderror<div class="fv-char-count"><span id="body-count">{{ mb_strlen(old('body', $item->body ?? '')) }}</span> / 10,000</div>
 </div></div>
 <div class="card fv-section"><div class="card-body"><div class="fv-section-title"><span class="fv-step">2</span><div><h5>Media and action</h5><p>Add an image, video, document, or a button link.</p></div></div>
 <label class="form-label" for="media_type">Content type</label><select class="form-select mb-3 @error('media_type') is-invalid @enderror" id="media_type" name="media_type" aria-describedby="media-type-error">@foreach($types as $type)<option value="{{ $type }}" @selected(old('media_type', $item->media_type ?? 'text') === $type)>{{ ucfirst($type) }}</option>@endforeach</select>@error('media_type')<div id="media-type-error" class="invalid-feedback">{{ $message }}</div>@enderror
@@ -48,7 +71,7 @@
 <div class="row"><div class="col-md-6"><label class="form-label" for="starts_at">Start date and time <span class="text-muted fw-normal">({{ config('app.timezone') }})</span></label><input class="form-control mb-3 @error('starts_at') is-invalid @enderror" type="datetime-local" id="starts_at" name="starts_at" value="{{ old('starts_at', $item->starts_at?->format('Y-m-d\TH:i')) }}" aria-describedby="starts-error"><div class="fv-hint">Leave blank to start immediately. Example: <code>2026-11-15 08:00</code>.</div>@error('starts_at')<div id="starts-error" class="invalid-feedback">{{ $message }}</div>@enderror</div><div class="col-md-6"><label class="form-label" for="ends_at">End date and time</label><input class="form-control mb-3 @error('ends_at') is-invalid @enderror" type="datetime-local" id="ends_at" name="ends_at" value="{{ old('ends_at', $item->ends_at?->format('Y-m-d\TH:i')) }}" aria-describedby="ends-error"><div class="fv-hint">Leave blank for no end date. End must be after the start.</div>@error('ends_at')<div id="ends-error" class="invalid-feedback">{{ $message }}</div>@enderror</div></div>
 <div class="row"><div class="col-md-7"><label class="form-label" for="display_policy">Display frequency</label><select class="form-select mb-3 @error('display_policy') is-invalid @enderror" id="display_policy" name="display_policy" aria-describedby="display-policy-error"><option value="once" @selected(old('display_policy', $item->display_policy) !== 'session')>Once per employee</option><option value="session" @selected(old('display_policy', $item->display_policy) === 'session')>Every app session</option></select>@error('display_policy')<div id="display-policy-error" class="invalid-feedback">{{ $message }}</div>@enderror</div><div class="col-md-5"><label class="form-label" for="priority">Priority</label><input class="form-control mb-3 @error('priority') is-invalid @enderror" id="priority" type="number" name="priority" min="-1000" max="1000" value="{{ old('priority', $item->priority ?? 0) }}" required aria-describedby="priority-help priority-error"><div id="priority-help" class="fv-hint">Higher priority appears first. Use a number from -1000 to 1000.</div>@error('priority')<div id="priority-error" class="invalid-feedback">{{ $message }}</div>@enderror</div></div>
 <input type="hidden" name="is_active" value="0"><label class="d-flex align-items-start gap-2 mb-2"><input class="mt-1" type="checkbox" name="is_active" value="1" @checked(old('is_active', $item->is_active))><span><strong>Publish and enable this announcement</strong><span class="d-block text-muted small">If unchecked, it will be saved as a draft.</span></span></label>
-<label class="d-flex align-items-start gap-2 mt-3 mb-0"><input class="mt-1" type="checkbox" name="alert_now" value="1" @checked(old('alert_now'))><span><strong>Send a push alert immediately after saving</strong><span class="d-block text-muted small">Sends now to matching employees with Flash View access and a registered push token. The announcement must be enabled and live.</span></span></label>
+<label id="flash-alert-now" class="d-flex align-items-start gap-2 mt-3 mb-0"><input class="mt-1" type="checkbox" name="alert_now" value="1" @checked(old('alert_now'))><span><strong>Send a push alert immediately after saving</strong><span class="d-block text-muted small">Sends now to matching employees with Flash View access and a registered push token. The announcement must be enabled and live.</span></span></label>
 @if($item->exists)<label class="d-flex align-items-start gap-2 mt-3 mb-0"><input class="mt-1" type="checkbox" name="show_again" value="1" @checked(old('show_again'))><span><strong>Show again to employees who dismissed it</strong><span class="d-block text-muted small">Creates a new revision and resets dismissal for this announcement.</span></span></label>@endif
 </div></div>
 <div class="fv-actions-bar d-flex justify-content-between align-items-center gap-2"><a href="{{ route('admin.community.flashes') }}" class="btn btn-light">Cancel</a><div class="d-flex gap-2"><button class="btn btn-outline-primary" type="button" id="preview-button"><i data-feather="eye" class="me-1"></i>Update preview</button><button class="btn btn-primary" type="submit"><i data-feather="save" class="me-1"></i>{{ $item->exists ? 'Save changes' : 'Save announcement' }}</button></div></div>
@@ -58,6 +81,17 @@
 (() => {
   let objectUrl;
   const field = id => document.getElementById(id);
+  const syncBirthdayMode = () => {
+    const mode = field('birthday_mode').value;
+    const automatic = mode === 'automatic';
+    field('birthday-company').classList.toggle('d-none', mode === 'standard');
+    field('birthday_company_id').required = mode !== 'standard';
+    field('birthday-template-help').classList.toggle('d-none', !automatic);
+    field('flash-alert-now').classList.toggle('d-none', automatic);
+    field('flash-alert-now').querySelector('input').disabled = automatic;
+  };
+  field('birthday_mode').addEventListener('change', syncBirthdayMode);
+  syncBirthdayMode();
   const preview = () => {
     field('preview-title').textContent = field('title').value || 'Announcement title';
     field('preview-body').textContent = field('body').value;

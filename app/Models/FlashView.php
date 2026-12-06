@@ -27,12 +27,18 @@ class FlashView extends Model
         'branch_ids' => 'array',
         'department_ids' => 'array',
         'is_active' => 'boolean',
+        'is_birthday_template' => 'boolean',
         'starts_at' => 'datetime',
         'ends_at' => 'datetime',
         'last_alert_sent_at' => 'datetime',
     ];
 
     public function scopeActive(Builder $query): Builder
+    {
+        return $query->where('is_birthday_template', false)->withinActiveWindow();
+    }
+
+    public function scopeWithinActiveWindow(Builder $query): Builder
     {
         return $query->where('is_active', true)
             ->where(fn ($q) => $q->whereNull('starts_at')->orWhere('starts_at', '<=', now()))
@@ -46,7 +52,8 @@ class FlashView extends Model
             return !$selected || in_array((int) $value, $selected, true);
         };
 
-        return $matches($user->role_id, $this->role_ids)
+        return ($this->birthday_company_id === null || (int) $user->company_id === (int) $this->birthday_company_id)
+            && $matches($user->role_id, $this->role_ids)
             && $matches($user->branch_id, $this->branch_ids)
             && $matches($user->department_id, $this->department_ids);
     }

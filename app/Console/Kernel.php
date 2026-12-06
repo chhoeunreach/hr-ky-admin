@@ -48,7 +48,8 @@ class Kernel extends ConsoleKernel
             ->dailyAt('07:00');
 
         $schedule->command('command:birthday-notification')
-            ->dailyAt('07:05');
+            ->dailyAt('07:05')
+            ->withoutOverlapping();
 
         $schedule->command('command:award-notification')
             ->dailyAt('07:10');

@@ -14,8 +14,10 @@ class LeaveTypeRepository
     public function getAllLeaveTypesWithLeaveTakenbyEmployee($filterParameters)
     {
 
-        $authUserGender = auth()->user()->gender;
+        $employee = auth()->user();
         return LeaveType::query()
+            ->where('leave_types.company_id', $employee->company_id)
+            ->where('leave_types.branch_id', $employee->branch_id)
             ->select(
                 'leave_types.id as leave_type_id',
                 'leave_types.name as leave_type_name',
@@ -47,9 +49,8 @@ class LeaveTypeRepository
                         ->whereYear('leave_requests_master.leave_to', $filterParameters['year']);
                 }
             })
-            ->when(isset($authUserGender), function ($query) use ($authUserGender) {
-                $query->where('leave_types.gender', $authUserGender)
-                ->orWhere('leave_types.gender', '=',LeaveGenderEnum::all->value);
+            ->when($employee->gender !== null, function ($query) use ($employee) {
+                $query->whereIn('leave_types.gender', [$employee->gender, LeaveGenderEnum::all->value]);
             })
             ->groupBy(
                 'leave_types.id',
