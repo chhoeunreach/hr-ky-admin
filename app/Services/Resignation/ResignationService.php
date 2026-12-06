@@ -4,6 +4,7 @@ namespace App\Services\Resignation;
 
 use App\Enum\ResignationStatusEnum;
 use App\Helpers\AppHelper;
+use App\Models\EmployeeEmploymentPeriod;
 use App\Repositories\ResignationRepository;
 use Exception;
 use Kreait\Firebase\Exception\FirebaseException;
@@ -43,8 +44,16 @@ class ResignationService
         $resignationData = $this->findResignationByEmployeeId($validatedData['employee_id']);
 
         if(isset($resignationData) && $resignationData->status != ResignationStatusEnum::cancelled->value){
-            throw new Exception(__('index.resignation_exist_error',[
-            'status' => __('index.' . $resignationData->status)]),404);
+            $currentPeriod = EmployeeEmploymentPeriod::where('employee_id', $validatedData['employee_id'])
+                ->where('is_current', true)->latest('start_date')->first();
+            $isRehiredAfterLastRequest = $resignationData->status === ResignationStatusEnum::approved->value
+                && $currentPeriod
+                && $currentPeriod->start_date->gt($resignationData->last_working_day);
+
+            if (!$isRehiredAfterLastRequest) {
+                throw new Exception(__('index.resignation_exist_error',[
+                    'status' => __('index.' . $resignationData->status)]),404);
+            }
         }
 
 

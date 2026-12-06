@@ -7,6 +7,8 @@ use App\Enum\TerminationStatusEnum;
 use App\Models\Resignation;
 use App\Models\Termination;
 use App\Models\User;
+use App\Models\EmployeeEmploymentPeriod;
+use App\Services\EmployeeEmploymentPeriodService;
 use Illuminate\Console\Command;
 
 class DisableTerminatedUser extends Command
@@ -34,7 +36,13 @@ class DisableTerminatedUser extends Command
                 if($userDetail){
                     $lastWorkingDay = $termination->termination_date;
                     $actionDate = \Carbon\Carbon::parse($lastWorkingDay)->addDay()->format('Y-m-d');
-                    if ($todayDate == $actionDate) {
+                    $hasLaterEmployment = EmployeeEmploymentPeriod::where('employee_id', $userDetail->id)
+                        ->where('start_date', '>', $lastWorkingDay)->exists();
+                    if ($hasLaterEmployment) {
+                        continue;
+                    }
+
+                    if ($todayDate >= $actionDate) {
                         $userDetail->tokens()->delete();
 
                         $userDetail->update([
@@ -43,6 +51,12 @@ class DisableTerminatedUser extends Command
                             'fcm_token' => null,
                             'online_status' => false
                         ]);
+                        app(EmployeeEmploymentPeriodService::class)->finishEnd(
+                            $userDetail,
+                            $lastWorkingDay,
+                            'terminated',
+                            $termination->reason
+                        );
                     } else {
 
                         if ($userDetail->status == 'verified') {

@@ -115,7 +115,7 @@
         <table class="table table-sm employee-overview-table mb-0">
             <tbody>
             <tr>
-                <td><strong>Working Life</strong><br>{{ $summary['years_of_service'] ?? 'N/A' }}</td>
+                <td><strong>Total Employment Days</strong><br>{{ $summary['total_employed_days'] === null ? 'N/A' : number_format($summary['total_employed_days']) . ' days' }}</td>
                 <td><strong>Present</strong><br>{{ $attendanceSummary['present_days'] ?? 0 }}</td>
                 <td><strong>Late</strong><br>{{ $attendanceSummary['late_count'] ?? 0 }}</td>
                 <td><strong>Absent</strong><br>{{ $attendanceSummary['absent_days'] ?? 0 }}</td>

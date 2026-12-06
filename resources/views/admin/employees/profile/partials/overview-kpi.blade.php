@@ -75,8 +75,8 @@
     <div class="emp-kpi-card">
         <div class="emp-kpi-icon emp-kpi-purple"><i class="link-icon" data-feather="briefcase"></i></div>
         <div class="emp-kpi-body">
-            <div class="emp-kpi-label">{{ __('index.years_of_service') }}</div>
-            <div class="emp-kpi-value">{{ $overview['employment']['years_of_service'] ?: 'N/A' }}</div>
+            <div class="emp-kpi-label">{{ __('index.total_employed_days') }}</div>
+            <div class="emp-kpi-value">{{ $overview['employment']['total_employed_days'] === null ? 'N/A' : number_format($overview['employment']['total_employed_days']) . ' ' . __('index.days') }}</div>
             <div class="emp-kpi-sub">
                 <span>{{ $overview['employment']['employment_type'] ?: 'N/A' }}</span>
                 <span>{{ \Illuminate\Support\Facades\Lang::has('index.' . $overview['employment']['status']) ? __('index.' . $overview['employment']['status']) : ucfirst(str_replace('_', ' ', $overview['employment']['status'])) }}</span>

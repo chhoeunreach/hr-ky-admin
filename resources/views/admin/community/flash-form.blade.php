@@ -254,11 +254,28 @@
                         <h2 class="fv-panel-title" id="preview-heading">Employee preview</h2>
                         <span class="fv-secondary" id="preview-format"></span>
                     </div>
-                    <div class="fv-preview-body">
-                        <h3 id="preview-title">{{ old('title', $item->title) ?: 'Announcement title' }}</h3>
-                        <p id="preview-body">{{ old('body', $item->body) }}</p>
-                        <div id="preview-media" class="fv-preview-media"></div>
-                        <a id="preview-link" class="btn btn-sm btn-outline-primary d-none" target="_blank" rel="noopener">Open link</a>
+                    <div class="fv-preview-stage">
+                        <div class="fv-phone" aria-label="Mobile app announcement preview">
+                            <div class="fv-phone-screen">
+                                <div class="fv-phone-status" aria-hidden="true"><span>9:41</span><span>● ● ●　▰</span></div>
+                                <div class="fv-phone-appbar"><span class="fv-phone-brand">KY</span><span>Employee App</span><span class="fv-phone-avatar" aria-hidden="true"></span></div>
+                                <div class="fv-phone-home" aria-hidden="true"><span class="fv-home-title"></span><span class="fv-home-card"></span><span class="fv-home-card"></span></div>
+                                <div class="fv-phone-dimmer" aria-hidden="true"></div>
+                                <div class="fv-phone-popup-layer">
+                                    <div class="fv-phone-popup">
+                                        <div class="fv-popup-heading">
+                                            <span class="fv-popup-icon" id="preview-icon" aria-hidden="true">⚡</span>
+                                            <h3 id="preview-title">{{ old('title', $item->title) ?: 'Announcement title' }}</h3>
+                                        </div>
+                                        <p id="preview-body">{{ old('body', $item->body) }}</p>
+                                        <div id="preview-media" class="fv-preview-media"></div>
+                                        <a id="preview-link" class="fv-popup-link d-none" target="_blank" rel="noopener">Open link</a>
+                                        <div class="fv-popup-actions"><span>Close</span></div>
+                                    </div>
+                                </div>
+                                <div class="fv-phone-nav" aria-hidden="true"><span></span><span></span><span></span></div>
+                            </div>
+                        </div>
                     </div>
                 </section>
             </div>
@@ -277,6 +294,12 @@
   let objectUrl;
   let previewIndex = 0;
   const field = id => document.getElementById(id);
+  const syncPreviewIcon = () => {
+    const mode = field('birthday_mode').value;
+    const type = field('media_type').value;
+    const icons = {text: '⚡', image: '▧', document: '▤', video: '▶', youtube: '▶', facebook: '▶', slideshow: '▧', link: '↗'};
+    field('preview-icon').textContent = mode === 'standard' ? (icons[type] || icons.text) : '🎂';
+  };
   const syncBirthdayMode = () => {
     const mode = field('birthday_mode').value;
     const automatic = mode === 'automatic';
@@ -285,6 +308,7 @@
     field('birthday-template-help').classList.toggle('d-none', !automatic);
     field('flash-alert-now').classList.toggle('d-none', automatic);
     field('flash-alert-now').querySelector('input').disabled = automatic;
+    syncPreviewIcon();
   };
   field('birthday_mode').addEventListener('change', syncBirthdayMode);
   syncBirthdayMode();
@@ -427,6 +451,7 @@
   syncSlideRows();
   const syncMediaFields = () => {
     const type = field('media_type').value;
+    syncPreviewIcon();
     const slideshow = type === 'slideshow';
     field('slides-wrap').classList.toggle('d-none', !slideshow);
     field('slides-wrap').disabled = !slideshow;

@@ -45,27 +45,11 @@
                 ];
             };
             $workingLife = function ($employee) {
-                if (!$employee->joining_date) {
+                $days = \App\Models\EmployeeEmploymentPeriod::totalEmployedDays($employee->employmentPeriods);
+                if ($days === null) {
                     return 'N/A';
                 }
-
-                $joinDate = \Illuminate\Support\Carbon::parse($employee->joining_date)->startOfDay();
-                $endDate = $employee->employee360Profile?->last_working_date
-                    ? \Illuminate\Support\Carbon::parse($employee->employee360Profile->last_working_date)->startOfDay()
-                    : now()->startOfDay();
-                $diff = $joinDate->diff($endDate);
-                $parts = [];
-                if ($diff->y) {
-                    $parts[] = $diff->y . 'y';
-                }
-                if ($diff->m) {
-                    $parts[] = $diff->m . 'm';
-                }
-                if (!$parts) {
-                    $parts[] = $diff->d . 'd';
-                }
-
-                return implode(' ', $parts);
+                return number_format($days) . ' ' . __('index.days');
             };
         @endphp
 
@@ -88,7 +72,7 @@
                             <th aria-sort="{{ request('working_life_direction') === 'desc' ? 'descending' : (request('working_life_direction') === 'asc' ? 'ascending' : 'none') }}">
                                 <a data-profile-results-link class="d-flex align-items-center justify-content-between gap-2 text-reset text-decoration-none"
                                    href="{{ request()->fullUrlWithQuery(['working_life_direction' => request('working_life_direction') === 'desc' ? 'asc' : 'desc', 'name_direction' => null, 'page' => null]) }}">
-                                    {{ __('index.working_life') }}
+                                    {{ __('index.total_employed_days') }}
                                     <span aria-hidden="true">{{ request('working_life_direction') === 'desc' ? '↓' : (request('working_life_direction') === 'asc' ? '↑' : '↕') }}</span>
                                 </a>
                             </th>
@@ -170,9 +154,9 @@
                                 <td>
                                     <strong>{{ $workingLife($employee) }}</strong>
                                             <div class="text-muted small">
-                                                {{ $employee->joining_date ? __('index.from') . ' ' . $employee->joining_date : __('index.no_join_date') }}
-                                                @if($employee->employee360Profile?->last_working_date)
-                                                    {{ __('index.to') }} {{ $employee->employee360Profile->last_working_date->format('Y-m-d') }}
+                                                {{ $employee->joining_date ? __('index.first_joining_date') . ' ' . $employee->joining_date : __('index.no_join_date') }}
+                                                @if($employee->employmentPeriods->firstWhere('is_current', true)?->start_date)
+                                                    · {{ __('index.current_employment_start') }} {{ $employee->employmentPeriods->firstWhere('is_current', true)->start_date->format('Y-m-d') }}
                                                 @endif
                                             </div>
                                 </td>

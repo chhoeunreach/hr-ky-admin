@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Attendance;
 use App\Models\EmployeeDocument;
 use App\Models\EmployeeEmploymentHistory;
+use App\Models\EmployeeEmploymentPeriod;
 use App\Models\EmployeeGoal;
 use App\Models\EmployeeImprovementPlan;
 use App\Models\EmployeeInterview;
@@ -35,6 +36,7 @@ class EmployeeProfileApiController extends Controller
             'supervisor:id,name',
             'officeTime:id,shift,opening_time,closing_time',
             'employee360Profile',
+            'employmentPeriods',
             'employeeSalary',
         ]);
 
@@ -48,6 +50,15 @@ class EmployeeProfileApiController extends Controller
                 'branch' => $employee->branch?->name,
                 'direct_manager' => $employee->supervisor?->name,
                 'join_date' => $employee->joining_date,
+                'first_joining_date' => $employee->joining_date,
+                'current_joining_date' => $employee->employmentPeriods->firstWhere('is_current', true)?->start_date?->format('Y-m-d'),
+                'employment_periods' => $employee->employmentPeriods->map(fn ($period) => [
+                    'start_date' => $period->start_date?->format('Y-m-d'),
+                    'end_date' => $period->end_date?->format('Y-m-d'),
+                    'is_current' => (bool) $period->is_current,
+                ])->values(),
+                'total_employed_days' => EmployeeEmploymentPeriod::totalEmployedDays($employee->employmentPeriods),
+                'employment_history_may_be_incomplete' => $employee->employmentPeriods->contains(fn ($period) => $period->source === 'legacy_import'),
                 'employment_status' => $employee->employee360Profile?->employment_status ?: ($employee->is_active ? 'active' : 'inactive'),
                 'leave_balance' => $this->leaveBalance($employee),
                 'last_evaluation' => PerformanceReview::where('employee_id', $employee->id)->latest('review_date')->latest('id')->first(),

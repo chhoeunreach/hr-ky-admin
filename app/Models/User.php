@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Helpers\AppHelper;
 
 use App\Helpers\AttendanceHelper;
+use App\Models\EmployeeEmploymentPeriod;
 use App\Notifications\ResetPasswordNotification;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -16,6 +17,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Laravel\Passport\HasApiTokens;
 
@@ -133,6 +135,25 @@ class User extends Authenticatable
 
         static::updating(function ($model) {
             $model->updated_by = Auth::user()->id ?? null;
+
+            // joining_date is the employee's original hire date once period history exists.
+            // Rehire dates belong in employee_employment_periods and must not replace it.
+            if ($model->isDirty('joining_date')
+                && Schema::hasTable('employee_employment_periods')) {
+                $firstStartDate = EmployeeEmploymentPeriod::where('employee_id', $model->id)
+                    ->orderBy('start_date')->value('start_date');
+                if ($firstStartDate) {
+                    $model->joining_date = $firstStartDate;
+                }
+            }
+        });
+
+        static::created(function ($model) {
+            $model->seedInitialEmploymentPeriod();
+        });
+
+        static::updated(function ($model) {
+            $model->seedInitialEmploymentPeriod();
         });
 
         static::deleting(function ($model) {
@@ -163,6 +184,35 @@ class User extends Authenticatable
     public function updatedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'updated_by', 'id');
+    }
+
+    public function employmentPeriods(): HasMany
+    {
+        return $this->hasMany(EmployeeEmploymentPeriod::class, 'employee_id')->orderBy('start_date')->orderBy('id');
+    }
+
+    private function seedInitialEmploymentPeriod(): void
+    {
+        if (!$this->joining_date || !Schema::hasTable('employee_employment_periods')) {
+            return;
+        }
+
+        if (EmployeeEmploymentPeriod::where('employee_id', $this->id)->exists()) {
+            return;
+        }
+
+        $ended = in_array(strtolower((string) $this->status), ['resigned', 'terminated'], true)
+            || !(bool) $this->is_active;
+
+        EmployeeEmploymentPeriod::create([
+            'employee_id' => $this->id,
+            'start_date' => $this->joining_date,
+            'is_current' => !$ended,
+            'start_reason' => null,
+            'source' => 'initial',
+            'note' => 'Initial employment period created from the employee joining date.',
+            'created_by' => $this->created_by,
+        ]);
     }
 
     public function company(): BelongsTo

@@ -388,6 +388,9 @@ Route::group([
             Route::get('salary-certificate/word', [EmployeeProfileController::class, 'downloadSalaryCertificateWord'])->name('salary-certificate.word');
             Route::get('employment-certificate/word', [EmployeeProfileController::class, 'downloadEmploymentCertificateWord'])->name('employment-certificate.word');
             Route::put('/', [EmployeeProfileController::class, 'updateProfile'])->name('update');
+            Route::post('rehire', [EmployeeProfileController::class, 'rehire'])->name('rehire');
+            Route::post('employment-periods', [EmployeeProfileController::class, 'storeHistoricalEmploymentPeriod'])->name('employment-periods.store');
+            Route::patch('employment-periods/{period}', [EmployeeProfileController::class, 'updateEndedEmploymentPeriod'])->name('employment-periods.update');
             Route::post('employment-history', [EmployeeProfileController::class, 'storeEmployment'])->name('employment.store');
             Route::patch('salary-history/{salary}/status', [EmployeeProfileController::class, 'updateSalaryStatus'])->name('salary.status');
             Route::post('salary-history', [EmployeeProfileController::class, 'storeSalary'])->name('salary.store');

@@ -9,6 +9,7 @@ use App\Helpers\SMPush\SMPushHelper;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\Resignation;
+use App\Services\EmployeeEmploymentPeriodService;
 use App\Repositories\CompanyRepository;
 use App\Repositories\DepartmentRepository;
 use App\Repositories\UserRepository;
@@ -303,6 +304,16 @@ class ResignationController extends Controller
 
             DB::beginTransaction();
             $resignationDetail = $this->resignationService->updateStatus($resignationId, $validatedData);
+            if ($resignationDetail && $validatedData['status'] === ResignationStatusEnum::approved->value) {
+                $resignationDetail->loadMissing('employee');
+                if ($resignationDetail->employee) {
+                    app(EmployeeEmploymentPeriodService::class)->scheduleEnd(
+                        $resignationDetail->employee,
+                        $resignationDetail->last_working_day,
+                        $resignationDetail->reason
+                    );
+                }
+            }
             DB::commit();
 
             if($resignationDetail){

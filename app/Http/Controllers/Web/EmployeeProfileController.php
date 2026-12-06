@@ -12,6 +12,7 @@ use App\Models\EmployeeContract;
 use App\Models\EmployeeContractHistory;
 use App\Models\EmployeeDocument;
 use App\Models\EmployeeEmploymentHistory;
+use App\Models\EmployeeEmploymentPeriod;
 use App\Models\EmployeeGoal;
 use App\Models\EmployeeImprovementPlan;
 use App\Models\EmployeeInterview;
@@ -80,6 +81,7 @@ class EmployeeProfileController extends Controller
                 'department:id,dept_name',
                 'post:id,post_name',
                 'employee360Profile:id,employee_id,employment_status,last_working_date',
+                'employmentPeriods',
                 'employeePerformanceReviews:id,employee_id,review_type,period_end,review_date,next_review_date,status',
             ])
             ->when($request->filled('search'), function ($query) use ($request) {
@@ -126,12 +128,11 @@ class EmployeeProfileController extends Controller
 
         if ($request->filled('working_life_direction')) {
             $direction = $request->input('working_life_direction') === 'asc' ? 'asc' : 'desc';
-            $endDate = 'COALESCE((SELECT last_working_date FROM employee_profiles WHERE employee_id = users.id LIMIT 1), ?)';
+            $today = today()->toDateString();
             $duration = DB::connection()->getDriverName() === 'sqlite'
-                ? "ABS(julianday({$endDate}) - julianday(users.joining_date))"
-                : "ABS(DATEDIFF({$endDate}, users.joining_date))";
-            $employeeQuery->orderByRaw('CASE WHEN users.joining_date IS NULL THEN 1 ELSE 0 END')
-                ->orderByRaw("{$duration} {$direction}", [today()->toDateString()])
+                ? '(SELECT COALESCE(SUM(CASE WHEN period.is_current = 1 THEN MAX(julianday(MIN(COALESCE(period.end_date, ?), ?)) - julianday(period.start_date) + 1, 0) WHEN period.end_date IS NOT NULL THEN MAX(julianday(period.end_date) - julianday(period.start_date) + 1, 0) ELSE 0 END), 0) FROM employee_employment_periods period WHERE period.employee_id = users.id)'
+                : '(SELECT COALESCE(SUM(CASE WHEN period.is_current = 1 THEN GREATEST(DATEDIFF(LEAST(COALESCE(period.end_date, ?), ?), period.start_date) + 1, 0) WHEN period.end_date IS NOT NULL THEN GREATEST(DATEDIFF(period.end_date, period.start_date) + 1, 0) ELSE 0 END), 0) FROM employee_employment_periods period WHERE period.employee_id = users.id)';
+            $employeeQuery->orderByRaw("{$duration} {$direction}", [$today, $today])
                 ->orderBy('users.id');
         } elseif ($request->filled('name_direction')) {
             $direction = $request->input('name_direction') === 'desc' ? 'desc' : 'asc';
@@ -178,6 +179,8 @@ class EmployeeProfileController extends Controller
         $evaluationDefaults = app(\App\Services\DepartmentPerformanceDefaults::class)->forEmployee($employee);
         $defaultItems = array_map(fn ($criterion) => [$criterion['criteria'], $criterion['description'], $criterion['max_score']], $evaluationDefaults['evaluation_criteria']);
         $profile = $employee->employee360Profile ?: new EmployeeProfile(['employee_id' => $employee->id]);
+        $employmentPeriods = EmployeeEmploymentPeriod::where('employee_id', $employee->id)
+            ->orderByDesc('start_date')->orderByDesc('id')->get();
         if ($employee->employeeSalary) {
             $salaryAmounts = app(\App\Services\Payroll\EmployeeSalaryManagementService::class)->amounts($employee->employeeSalary);
             $profile->current_base_salary = $salaryAmounts['base'];
@@ -185,7 +188,7 @@ class EmployeeProfileController extends Controller
         }
         $latestSalary = EmployeeSalaryHistory::where('employee_id', $employee->id)->where('approval_status', 'approved')->latest('effective_date')->latest('id')->first();
         $latestReview = PerformanceReview::with(['items', 'evaluator:id,name,employee_code'])->where('employee_id', $employee->id)->latest('review_date')->latest('id')->first();
-        $summary = $this->buildSummary($employee, $profile, $latestSalary, $latestReview);
+        $summary = $this->buildSummary($employee, $profile, $latestSalary, $latestReview, $employmentPeriods);
         $attendanceSummary = $this->attendanceSummary($employee, request('from'), request('to'));
         $leaveBalance = $this->leaveBalance($employee);
 
@@ -323,6 +326,7 @@ class EmployeeProfileController extends Controller
             'attendanceSummary',
             'leaveBalance',
             'employmentHistory',
+            'employmentPeriods',
             'salaryHistory',
             'firstSalary',
             'interviews',
@@ -692,6 +696,8 @@ class EmployeeProfileController extends Controller
         ]);
 
         $profile = $employee->employee360Profile ?: new EmployeeProfile(['employee_id' => $employee->id]);
+        $employmentPeriods = EmployeeEmploymentPeriod::where('employee_id', $employee->id)
+            ->orderBy('start_date')->orderBy('id')->get();
         if ($employee->employeeSalary) {
             $salaryAmounts = app(\App\Services\Payroll\EmployeeSalaryManagementService::class)->amounts($employee->employeeSalary);
             $profile->current_base_salary = $salaryAmounts['base'];
@@ -730,6 +736,7 @@ class EmployeeProfileController extends Controller
         $content = view('admin.employees.profile.exports.employment-certificate-word', compact(
             'employee',
             'profile',
+            'employmentPeriods',
             'latestSalary',
             'firstSalary',
             'contract',
@@ -817,18 +824,267 @@ class EmployeeProfileController extends Controller
         }
 
         if (in_array($data['employment_status'] ?? null, ['active', 'probation'], true)) {
+            $hasPriorPeriods = EmployeeEmploymentPeriod::where('employee_id', $employee->id)->exists();
+            $hasCurrentPeriod = EmployeeEmploymentPeriod::where('employee_id', $employee->id)->where('is_current', true)->exists();
+            $profileStatus = $employee->employee360Profile?->employment_status;
+            $accountWasClosed = !(bool) $employee->is_active
+                || in_array(strtolower((string) $employee->status), ['resigned', 'terminated'], true);
+            if ($hasPriorPeriods && !$hasCurrentPeriod
+                && ($accountWasClosed || in_array($profileStatus, ['resigned', 'terminated', 'inactive'], true))) {
+                throw ValidationException::withMessages([
+                    'employment_status' => 'Use the Rehire action in Employment History to record a new employment period.',
+                ]);
+            }
             $data['last_working_date'] = null;
             $data['employment_end_reason'] = null;
         }
 
         $profile = EmployeeProfile::firstOrNew(['employee_id' => $employee->id]);
+        $endingEmployment = in_array($data['employment_status'] ?? null, ['resigned', 'terminated', 'inactive'], true);
+        $currentPeriod = EmployeeEmploymentPeriod::where('employee_id', $employee->id)->where('is_current', true)->latest('start_date')->first();
+        if ($endingEmployment && $currentPeriod && !empty($data['last_working_date'])
+            && Carbon::parse($data['last_working_date'])->lt($currentPeriod->start_date)) {
+            throw ValidationException::withMessages([
+                'last_working_date' => 'The last working date must not be before the current employment period starts.',
+            ]);
+        }
         $old = $profile->exists ? $profile->getOriginal() : null;
-        $data[$profile->exists ? 'updated_by' : 'created_by'] = auth()->id();
-        $profile->fill($data)->save();
+        DB::transaction(function () use ($data, $profile, $endingEmployment, $currentPeriod, $employee, $old, $request) {
+            $data[$profile->exists ? 'updated_by' : 'created_by'] = auth()->id();
+            $profile->fill($data)->save();
 
-        $this->audit($employee, 'profile', $old ? 'update' : 'create', $profile->id, $old, $profile->fresh()->toArray(), $request);
+            if ($endingEmployment && $currentPeriod) {
+                $currentPeriod->update([
+                    'end_date' => $data['last_working_date'] ?? now()->toDateString(),
+                    'is_current' => false,
+                    'end_reason' => $data['employment_end_reason'] ?? null,
+                    'updated_by' => auth()->id(),
+                ]);
+            }
+
+            $this->audit($employee, 'profile', $old ? 'update' : 'create', $profile->id, $old, $profile->fresh()->toArray(), $request);
+        });
 
         return back()->with('success', 'Employee profile saved.');
+    }
+
+    public function rehire(Request $request, User $employee): RedirectResponse
+    {
+        $this->authorizeEmployeeProfile($employee, 'employee.employment.manage');
+
+        $data = $request->validate([
+            'start_date' => ['required', 'date', 'before_or_equal:today'],
+            'reason' => ['required', 'string', 'max:2000'],
+            'note' => ['nullable', 'string', 'max:5000'],
+        ]);
+
+        DB::transaction(function () use ($employee, $data, $request) {
+            $employee = User::whereKey($employee->id)->lockForUpdate()->firstOrFail();
+            $periods = EmployeeEmploymentPeriod::where('employee_id', $employee->id)
+                ->orderByDesc('start_date')->lockForUpdate()->get();
+
+            if ($periods->contains(fn ($period) => $period->is_current)) {
+                throw ValidationException::withMessages([
+                    'start_date' => 'This employee already has an active employment period.',
+                ]);
+            }
+
+            $profileStatus = EmployeeProfile::where('employee_id', $employee->id)->value('employment_status');
+            $hasEndedStatus = in_array($profileStatus, ['resigned', 'terminated', 'inactive'], true)
+                || in_array(strtolower((string) $employee->status), ['resigned', 'terminated'], true)
+                || !(bool) $employee->is_active;
+            if ($periods->isEmpty() && !$hasEndedStatus) {
+                throw ValidationException::withMessages([
+                    'start_date' => 'A rehire period can only be added after a previous employment period has ended.',
+                ]);
+            }
+
+            $latestPeriod = $periods->first();
+            if ($latestPeriod?->end_date && Carbon::parse($data['start_date'])->lte($latestPeriod->end_date)) {
+                throw ValidationException::withMessages([
+                    'start_date' => 'The rehire date must be after the previous employment period ends.',
+                ]);
+            }
+
+            EmployeeEmploymentPeriod::create([
+                'employee_id' => $employee->id,
+                'start_date' => $data['start_date'],
+                'is_current' => true,
+                'start_reason' => $data['reason'],
+                'source' => 'rehire',
+                'note' => $data['note'] ?? null,
+                'created_by' => auth()->id(),
+                'updated_by' => auth()->id(),
+            ]);
+
+            $profile = EmployeeProfile::firstOrNew(['employee_id' => $employee->id]);
+            $profile->fill([
+                'employment_status' => 'active',
+                'last_working_date' => null,
+                'employment_end_reason' => null,
+                'updated_by' => auth()->id(),
+            ]);
+            if (!$profile->exists) {
+                $profile->created_by = auth()->id();
+            }
+            $profile->save();
+
+            $employeeChanges = [
+                'is_active' => true,
+                'logout_status' => User::LOGOUT_STATUS['approve'],
+                'uuid' => null,
+                'fcm_token' => null,
+                'online_status' => User::OFFLINE,
+            ];
+            if (in_array(strtolower((string) $employee->status), ['resigned', 'terminated'], true)) {
+                $employeeChanges['status'] = 'verified';
+            }
+            $employee->update($employeeChanges);
+
+            EmployeeEmploymentHistory::create([
+                'employee_id' => $employee->id,
+                'effective_date' => $data['start_date'],
+                'change_type' => 'employment_status_change',
+                'reason' => 'Rehired: ' . $data['reason'],
+                'note' => $data['note'] ?? null,
+                'requested_by' => auth()->id(),
+                'approved_by' => auth()->id(),
+            ]);
+
+            $this->audit($employee, 'employment_period', 'rehire', null, null, [
+                'start_date' => $data['start_date'],
+                'reason' => $data['reason'],
+                'note' => $data['note'] ?? null,
+            ], $request);
+        });
+
+        return redirect()->route('admin.employees.profile.show', ['employee' => $employee->id, 'tab' => 'employment'])
+            ->with('success', 'New employment period recorded and employee account reactivated.');
+    }
+
+    public function storeHistoricalEmploymentPeriod(Request $request, User $employee): RedirectResponse
+    {
+        $this->authorizeEmployeeProfile($employee, 'employee.employment.manage');
+
+        $data = $request->validate([
+            'start_date' => ['required', 'date', 'before_or_equal:end_date'],
+            'end_date' => ['required', 'date', 'before_or_equal:today'],
+            'reason' => ['required', 'string', 'max:2000'],
+            'note' => ['nullable', 'string', 'max:5000'],
+        ]);
+
+        DB::transaction(function () use ($employee, $data, $request) {
+            $employee = User::whereKey($employee->id)->lockForUpdate()->firstOrFail();
+            $periods = EmployeeEmploymentPeriod::where('employee_id', $employee->id)
+                ->orderBy('start_date')->lockForUpdate()->get();
+            $start = Carbon::parse($data['start_date'])->startOfDay();
+            $end = Carbon::parse($data['end_date'])->startOfDay();
+
+            foreach ($periods as $period) {
+                $existingStart = Carbon::parse($period->start_date)->startOfDay();
+                $existingEnd = $period->end_date
+                    ? Carbon::parse($period->end_date)->startOfDay()
+                    : ($period->is_current ? null : $existingStart);
+                $overlaps = $end->gte($existingStart)
+                    && (!$existingEnd || $start->lte($existingEnd));
+                if ($overlaps) {
+                    throw ValidationException::withMessages([
+                        'start_date' => 'This employment period overlaps an existing period.',
+                    ]);
+                }
+            }
+
+            $period = EmployeeEmploymentPeriod::create([
+                'employee_id' => $employee->id,
+                'start_date' => $data['start_date'],
+                'end_date' => $data['end_date'],
+                'is_current' => false,
+                'end_reason' => $data['reason'],
+                'source' => 'manual_entry',
+                'note' => $data['note'] ?? null,
+                'created_by' => auth()->id(),
+                'updated_by' => auth()->id(),
+            ]);
+
+            $firstPeriodDate = EmployeeEmploymentPeriod::where('employee_id', $employee->id)->min('start_date');
+            if ($firstPeriodDate && (!$employee->joining_date || $firstPeriodDate < $employee->joining_date)) {
+                // This corrects the original hire date when the legacy system stored a rehire date there.
+                DB::table('users')->where('id', $employee->id)->update([
+                    'joining_date' => $firstPeriodDate,
+                    'updated_by' => auth()->id(),
+                    'updated_at' => now(),
+                ]);
+            }
+
+            EmployeeEmploymentHistory::create([
+                'employee_id' => $employee->id,
+                'effective_date' => $data['end_date'],
+                'change_type' => 'employment_status_change',
+                'reason' => 'Historical employment period recorded: ' . $data['reason'],
+                'note' => $data['note'] ?? null,
+                'requested_by' => auth()->id(),
+                'approved_by' => auth()->id(),
+            ]);
+
+            $this->audit($employee, 'employment_period', 'historical_period_added', $period->id, null, array_merge(
+                $period->toArray(), ['first_joining_date' => $firstPeriodDate]
+            ), $request);
+        });
+
+        return redirect()->route('admin.employees.profile.show', ['employee' => $employee->id, 'tab' => 'employment'])
+            ->with('success', 'Previous employment period recorded.');
+    }
+
+    public function updateEndedEmploymentPeriod(Request $request, User $employee, EmployeeEmploymentPeriod $period): RedirectResponse
+    {
+        $this->authorizeEmployeeProfile($employee, 'employee.employment.manage');
+        abort_unless($period->employee_id === $employee->id && !$period->is_current, 404);
+
+        $data = $request->validate([
+            'end_date' => ['required', 'date', 'after_or_equal:' . $period->start_date->format('Y-m-d'), 'before_or_equal:today'],
+            'end_reason' => ['required', 'string', 'max:2000'],
+        ]);
+
+        DB::transaction(function () use ($employee, $period, $data, $request) {
+            $period = EmployeeEmploymentPeriod::whereKey($period->id)->lockForUpdate()->firstOrFail();
+            $start = Carbon::parse($period->start_date)->startOfDay();
+            $end = Carbon::parse($data['end_date'])->startOfDay();
+            $otherPeriods = EmployeeEmploymentPeriod::where('employee_id', $employee->id)
+                ->where('id', '!=', $period->id)->lockForUpdate()->get();
+
+            foreach ($otherPeriods as $otherPeriod) {
+                $otherStart = Carbon::parse($otherPeriod->start_date)->startOfDay();
+                $otherEnd = $otherPeriod->end_date
+                    ? Carbon::parse($otherPeriod->end_date)->startOfDay()
+                    : ($otherPeriod->is_current ? null : $otherStart);
+                if ($end->gte($otherStart) && (!$otherEnd || $start->lte($otherEnd))) {
+                    throw ValidationException::withMessages([
+                        'end_date' => 'This employment period would overlap another period.',
+                    ]);
+                }
+            }
+
+            $old = $period->toArray();
+            $period->update([
+                'end_date' => $data['end_date'],
+                'end_reason' => $data['end_reason'],
+                'updated_by' => auth()->id(),
+            ]);
+            $profile = EmployeeProfile::where('employee_id', $employee->id)->first();
+            $oldEndDate = !empty($old['end_date']) ? Carbon::parse($old['end_date'])->format('Y-m-d') : null;
+            if ($profile && (!$profile->last_working_date
+                || $profile->last_working_date->format('Y-m-d') === $oldEndDate)) {
+                $profile->update([
+                    'last_working_date' => $data['end_date'],
+                    'employment_end_reason' => $data['end_reason'],
+                    'updated_by' => auth()->id(),
+                ]);
+            }
+            $this->audit($employee, 'employment_period', 'period_corrected', $period->id, $old, $period->fresh()->toArray(), $request);
+        });
+
+        return redirect()->route('admin.employees.profile.show', ['employee' => $employee->id, 'tab' => 'employment'])
+            ->with('success', 'Employment period updated.');
     }
 
     public function storeEmployment(Request $request, User $employee): RedirectResponse
@@ -1824,6 +2080,7 @@ class EmployeeProfileController extends Controller
             ],
             'employment' => [
                 'years_of_service' => $summary['years_of_service'] ?? null,
+                'total_employed_days' => $summary['total_employed_days'] ?? null,
                 'employment_type' => $employee->employment_type ?: ($employee->workspace_type ?: 'N/A'),
                 'status' => $summary['employment_status'] ?? ($employee->is_active ? 'active' : 'inactive'),
                 'joining_date' => $summary['join_date'] ?? null,
@@ -1858,7 +2115,7 @@ class EmployeeProfileController extends Controller
         ];
     }
 
-    private function buildSummary(User $employee, EmployeeProfile $profile, ?EmployeeSalaryHistory $latestSalary, ?PerformanceReview $latestReview): array
+    private function buildSummary(User $employee, EmployeeProfile $profile, ?EmployeeSalaryHistory $latestSalary, ?PerformanceReview $latestReview, iterable $employmentPeriods): array
     {
         $joiningDate = $employee->joining_date ? Carbon::parse($employee->joining_date) : null;
         $serviceEndDate = $profile->last_working_date ? Carbon::parse($profile->last_working_date) : now();
@@ -1872,6 +2129,7 @@ class EmployeeProfileController extends Controller
             'manager' => $employee->supervisor?->name,
             'join_date' => $employee->joining_date,
             'years_of_service' => $joiningDate ? $joiningDate->diffForHumans($serviceEndDate, true) : null,
+            'total_employed_days' => EmployeeEmploymentPeriod::totalEmployedDays($employmentPeriods),
             'employment_status' => $profile->employment_status ?: ($employee->is_active ? 'active' : 'inactive'),
             'probation_status' => $profile->probation_end_date && Carbon::parse($profile->probation_end_date)->isFuture() ? 'Probation' : 'Completed',
             'current_base_salary' => $employee->employeeSalary ? app(\App\Services\Payroll\EmployeeSalaryManagementService::class)->amounts($employee->employeeSalary)['base'] : $profile->current_base_salary,

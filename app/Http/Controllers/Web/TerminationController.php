@@ -11,6 +11,7 @@ use App\Repositories\CompanyRepository;
 use App\Repositories\DepartmentRepository;
 use App\Repositories\UserRepository;
 use App\Requests\Termination\TerminationRequest;
+use App\Services\EmployeeEmploymentPeriodService;
 use App\Services\Notification\NotificationService;
 use App\Services\Termination\TerminationService;
 use App\Services\Termination\TerminationTypeService;
@@ -239,7 +240,20 @@ class TerminationController extends Controller
             ]);
 
 
+            DB::beginTransaction();
             $terminationData = $this->terminationService->updateStatus($terminationId, $validatedData);
+
+            if ($terminationData && $validatedData['status'] === TerminationStatusEnum::approved->value) {
+                $terminationData->loadMissing('employee');
+                if ($terminationData->employee) {
+                    app(EmployeeEmploymentPeriodService::class)->scheduleEnd(
+                        $terminationData->employee,
+                        $terminationData->termination_date,
+                        $terminationData->reason
+                    );
+                }
+            }
+            DB::commit();
 
             if($terminationData && $validatedData['status'] == TerminationStatusEnum::approved->value)
             {
@@ -251,6 +265,7 @@ class TerminationController extends Controller
                 ->route('admin.termination.index')
                 ->with('success', __('message.status_update'));
         } catch (Exception $exception) {
+            DB::rollBack();
             return redirect()->back()->with('danger', $exception->getMessage());
         }
     }

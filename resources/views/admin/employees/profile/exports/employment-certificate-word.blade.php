@@ -90,7 +90,10 @@
     $endDateForTenure = (!$isCurrentActive && filled($profile->last_working_date))
         ? $profile->last_working_date
         : now();
-    $totalDurationDisplay = $workDuration ?? $calcDuration($employee->joining_date, $endDateForTenure);
+    $totalEmployedDays = \App\Models\EmployeeEmploymentPeriod::totalEmployedDays($employmentPeriods ?? []);
+    $totalDurationDisplay = $workDuration ?? ($totalEmployedDays === null
+        ? '................................................'
+        : number_format($totalEmployedDays) . ' ' . __('index.days'));
 
     // Working Time (Time In & Time Out)
     $formatTime = function ($time) {

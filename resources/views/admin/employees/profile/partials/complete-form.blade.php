@@ -130,7 +130,7 @@
         <h6>2. ព័ត៌មានការងារ (Employment Information)</h6>
         <div class="employee-complete-list">
             {!! $field('កាលបរិច្ឆេទចូលធ្វើការ', $formatDate($employee->joining_date)) !!}
-            {!! $field('អាយុកាលការងារ', $summary['years_of_service'] ?? null) !!}
+            {!! $field('ចំនួនថ្ងៃធ្វើការសរុប', $summary['total_employed_days'] === null ? null : number_format($summary['total_employed_days']) . ' ថ្ងៃ') !!}
             {!! $field('តួនាទីបច្ចុប្បន្ន', $employee->post?->post_name) !!}
             {!! $field('ផ្នែក', $employee->department?->dept_name) !!}
             {!! $field('សាខា/ទីតាំងការងារ', $employee->branch?->name) !!}

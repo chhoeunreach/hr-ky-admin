@@ -15,7 +15,7 @@
                     <div><label>{{ __('index.employment_type') }}</label><span>{{ $overview['employment']['employment_type'] ?: 'N/A' }}</span></div>
                     <div><label>{{ __('index.probation_end') }}</label><span>{{ $overview['employment']['probation_end_date'] ? \Illuminate\Support\Carbon::parse($overview['employment']['probation_end_date'])->format('d M Y') : 'N/A' }}</span></div>
                     <div><label>{{ __('index.joining_date') }}</label><span>{{ $overview['employment']['joining_date'] ? \Illuminate\Support\Carbon::parse($overview['employment']['joining_date'])->format('d M Y') : 'N/A' }}</span></div>
-                    <div><label>{{ __('index.years_of_service') }}</label><span>{{ $overview['employment']['years_of_service'] ?: 'N/A' }}</span></div>
+                    <div><label>{{ __('index.total_employed_days') }}</label><span>{{ $overview['employment']['total_employed_days'] === null ? 'N/A' : number_format($overview['employment']['total_employed_days']) . ' ' . __('index.days') }}</span></div>
                 </div>
             </div>
         </div>

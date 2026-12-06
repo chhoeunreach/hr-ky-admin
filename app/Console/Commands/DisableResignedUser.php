@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Enum\ResignationStatusEnum;
 use App\Models\Resignation;
 use App\Models\User;
+use App\Services\EmployeeEmploymentPeriodService;
 use Illuminate\Console\Command;
 
 class DisableResignedUser extends Command
@@ -32,7 +33,13 @@ class DisableResignedUser extends Command
                 if ($userDetail) {
                     $lastWorkingDay = $resignation->last_working_day;
                     $actionDate = \Carbon\Carbon::parse($lastWorkingDay)->addDay()->format('Y-m-d');
-                    if ($todayDate == $actionDate) {
+                    $hasLaterEmployment = \App\Models\EmployeeEmploymentPeriod::where('employee_id', $userDetail->id)
+                        ->where('start_date', '>', $lastWorkingDay)->exists();
+                    if ($hasLaterEmployment) {
+                        continue;
+                    }
+
+                    if ($todayDate >= $actionDate) {
                         $userDetail->tokens()->delete();
 
                         $userDetail->update([
@@ -41,6 +48,12 @@ class DisableResignedUser extends Command
                             'fcm_token' => null,
                             'online_status' => false
                         ]);
+                        app(EmployeeEmploymentPeriodService::class)->finishEnd(
+                            $userDetail,
+                            $lastWorkingDay,
+                            'resigned',
+                            $resignation->reason
+                        );
                     } else {
 
                         if ($userDetail->status == 'verified') {
