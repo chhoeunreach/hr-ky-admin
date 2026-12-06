@@ -646,7 +646,7 @@ class CommunityFeatureTest extends TestCase
         }
     }
 
-    public function test_flash_form_shows_field_errors_and_correct_examples(): void
+    public function test_flash_form_shows_field_errors_and_media_examples(): void
     {
         $errors = new \Illuminate\Support\ViewErrorBag;
         $errors->put('default', new \Illuminate\Support\MessageBag([
@@ -675,7 +675,7 @@ class CommunityFeatureTest extends TestCase
             $this->assertStringContainsString('Paste a valid YouTube video URL or iframe.', $html);
             $this->assertStringContainsString('id="ends-error"', $html);
             $this->assertStringContainsString('https://www.youtube.com/watch?v=ScMzIvxBSi4', $html);
-            $this->assertStringContainsString('Review the red messages below', $html);
+            $this->assertStringContainsString('app-flash-message', $html);
         } finally {
             unlink($directory.'/layouts/master.blade.php');
             rmdir($directory.'/layouts');
