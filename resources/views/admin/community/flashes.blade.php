@@ -51,7 +51,7 @@
 <label class="form-label" for="flashMediaType">{{ __('flash.media_type') }}</label>
 <select class="form-select" id="flashMediaType" name="media_type">
 <option value="">{{ __('index.all') }}</option>
-@foreach(\App\Services\Community\CommunityMedia::TYPES as $type)<option value="{{ $type }}" @selected($mediaType === $type)>{{ ucfirst($type) }}</option>@endforeach
+@foreach(\App\Models\FlashView::TYPES as $type)<option value="{{ $type }}" @selected($mediaType === $type)>{{ ucfirst($type) }}</option>@endforeach
 </select>
 </div>
 <div class="col-md-4">

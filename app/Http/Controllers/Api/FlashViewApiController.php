@@ -20,6 +20,7 @@ class FlashViewApiController extends Controller
             ->filter(fn ($flash) => $flash->display_policy !== 'once' || !DB::table('flash_view_receipts')
                 ->where('flash_view_id', $flash->id)->where('user_id', $user->id)->where('revision', $flash->revision)->exists())
             ->take(10)->values();
+        $items->where('media_type', 'slideshow')->load('slides');
         return response()->json(['data' => $items->map(fn ($flash) => app(\App\Services\Community\UploadedMediaUrl::class)->payload($flash->toArray()))]);
     }
 

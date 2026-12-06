@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\FlashView;
+use App\Models\FlashViewSlide;
 use App\Models\SocialPost;
 use App\Models\SocialPostMedia;
 use Illuminate\Console\Command;
@@ -18,6 +19,7 @@ class PruneCommunityMedia extends Command
     {
         $disk = Storage::disk('public');
         $count = 0;
+        $hasFlashSlides = Schema::hasTable('flash_view_slides');
         foreach ($disk->allFiles('community') as $path) {
             if ($disk->lastModified($path) > now()->subDay()->timestamp) continue;
             $suffix = '%/storage/'.$path;
@@ -25,6 +27,7 @@ class PruneCommunityMedia extends Command
             // Compare storage paths so primary/backup host changes cannot orphan live media.
             // Retain media belonging to soft-deleted posts for administrative recovery.
             if (FlashView::where($matches)->exists() || SocialPost::withTrashed()->where($matches)->exists() || SocialPostMedia::where($matches)->exists()
+                || ($hasFlashSlides && FlashViewSlide::where($matches)->exists())
                 || (Schema::hasTable('home_highlights') && \App\Models\HomeHighlight::where('image_url', 'like', $suffix)->exists())) continue;
             $this->line($path);
             if ($this->option('delete')) {

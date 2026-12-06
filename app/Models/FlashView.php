@@ -2,21 +2,39 @@
 
 namespace App\Models;
 
+use App\Services\Community\CommunityMedia;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class FlashView extends Model
 {
     use \App\Models\Concerns\HasAdaptiveVideo;
 
+    public const TYPES = [...CommunityMedia::TYPES, 'slideshow'];
+
     protected static function booted(): void
     {
         static::updated(function ($model) {
             if ($model->wasChanged('media_url')) {
-                \App\Services\Community\CommunityMedia::removeUnused($model->getOriginal('media_url'));
+                $model->removeMediaAfterCommit($model->getOriginal('media_url'));
             }
         });
-        static::deleted(fn ($model) => \App\Services\Community\CommunityMedia::removeUnused($model->media_url));
+        static::deleted(fn ($model) => $model->removeMediaAfterCommit($model->media_url));
+    }
+
+    private function removeMediaAfterCommit(?string $url): void
+    {
+        if (!$url) {
+            return;
+        }
+        $cleanup = fn () => rescue(fn () => CommunityMedia::removeUnused($url));
+        $connection = $this->getConnection();
+        if ($connection->transactionLevel() > 0) {
+            $connection->afterCommit($cleanup);
+        } else {
+            $cleanup();
+        }
     }
 
     protected $appends = ['playback_url'];
@@ -32,6 +50,11 @@ class FlashView extends Model
         'ends_at' => 'datetime',
         'last_alert_sent_at' => 'datetime',
     ];
+
+    public function slides(): HasMany
+    {
+        return $this->hasMany(FlashViewSlide::class)->orderBy('position');
+    }
 
     public function scopeActive(Builder $query): Builder
     {

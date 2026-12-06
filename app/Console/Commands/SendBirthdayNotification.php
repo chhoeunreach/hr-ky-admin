@@ -6,6 +6,7 @@ use App\Models\FlashView;
 use App\Models\User;
 use App\Services\Community\FlashViewAlert;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -40,7 +41,7 @@ class SendBirthdayNotification extends Command
 
                 try {
                     $key = implode(':', [$template->id, $template->birthday_company_id, $employee->id, $today->toDateString()]);
-                    $flash = FlashView::firstOrCreate(['birthday_occurrence_key' => $key], [
+                    $attributes = [
                         'birthday_company_id' => $template->birthday_company_id,
                         'title' => mb_substr(str_replace('{name}', $employee->name, $template->title), 0, 180),
                         'body' => str_replace('{name}', $employee->name, $template->body ?? ''),
@@ -56,7 +57,16 @@ class SendBirthdayNotification extends Command
                         'is_active' => true,
                         'starts_at' => $today,
                         'ends_at' => $today->copy()->addDay()->startOfDay(),
-                    ]);
+                    ];
+                    $flash = DB::transaction(function () use ($key, $attributes, $template) {
+                        $flash = FlashView::firstOrCreate(['birthday_occurrence_key' => $key], $attributes);
+                        if ($flash->wasRecentlyCreated && $flash->media_type === 'slideshow') {
+                            $flash->slides()->createMany($template->slides()
+                                ->get(['position', 'media_url'])->toArray());
+                        }
+
+                        return $flash;
+                    });
 
                     if ($flash->wasRecentlyCreated) {
                         $delivery = $alerts->send($flash);

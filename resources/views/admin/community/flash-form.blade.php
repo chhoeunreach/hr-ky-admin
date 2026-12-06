@@ -48,10 +48,24 @@
 <label class="form-label" for="title">Title <span class="text-danger">*</span></label><input class="form-control mb-3 @error('title') is-invalid @enderror" id="title" name="title" maxlength="180" required value="{{ old('title', $item->title) }}" placeholder="e.g. Office closure this Friday" aria-describedby="title-help title-error"><div id="title-help" class="fv-hint">Use a short title employees can understand at a glance.</div>@error('title')<div id="title-error" class="invalid-feedback">{{ $message }}</div>@enderror
 <label class="form-label" for="body">Message / caption</label><textarea class="form-control @error('body') is-invalid @enderror" id="body" name="body" rows="4" maxlength="10000" placeholder="e.g. The Phnom Penh office closes at 3:00 PM on Friday…" aria-describedby="body-error">{{ old('body', $item->body) }}</textarea>@error('body')<div id="body-error" class="invalid-feedback">{{ $message }}</div>@enderror<div class="fv-char-count"><span id="body-count">{{ mb_strlen(old('body', $item->body ?? '')) }}</span> / 10,000</div>
 </div></div>
-<div class="card fv-section"><div class="card-body"><div class="fv-section-title"><span class="fv-step">2</span><div><h5>Media and action</h5><p>Add an image, video, document, or a button link.</p></div></div>
-<label class="form-label" for="media_type">Content type</label><select class="form-select mb-3 @error('media_type') is-invalid @enderror" id="media_type" name="media_type" aria-describedby="media-type-error">@foreach($types as $type)<option value="{{ $type }}" @selected(old('media_type', $item->media_type ?? 'text') === $type)>{{ ucfirst($type) }}</option>@endforeach</select>@error('media_type')<div id="media-type-error" class="invalid-feedback">{{ $message }}</div>@enderror
+<div class="card fv-section"><div class="card-body"><div class="fv-section-title"><span class="fv-step">2</span><div><h5>Media and action</h5><p>Choose how this alert appears in the employee app.</p></div></div>
+<label class="form-label" for="media_type">Content type</label><select class="form-select mb-3 @error('media_type') is-invalid @enderror" id="media_type" name="media_type" aria-describedby="media-type-error">@foreach($types as $type)<option value="{{ $type }}" @selected(old('media_type', $item->media_type ?? 'text') === $type)>{{ ['document' => 'New document alert', 'video' => 'Play video', 'slideshow' => 'Slideshow alert', 'youtube' => 'YouTube video', 'facebook' => 'Facebook video'][$type] ?? ucfirst($type) }}</option>@endforeach</select>@error('media_type')<div id="media-type-error" class="invalid-feedback">{{ $message }}</div>@enderror
 <div id="media-url-wrap"><label class="form-label" for="media_url">Media URL</label><textarea class="form-control mb-2 @error('media_url') is-invalid @enderror" id="media_url" name="media_url" rows="2" placeholder="https://example.com/banner.jpg" aria-describedby="media-url-help media-url-error">{{ old('media_url', $item->media_url) }}</textarea><div id="media-url-help" class="fv-hint">Paste one URL only, matching the selected content type. Image: <code>https://example.com/banner.jpg</code>. YouTube: <code>https://www.youtube.com/watch?v=ScMzIvxBSi4</code>. Facebook: a full public video URL/iframe. Use HTTPS. Multiple URLs are not supported.</div>@error('media_url')<div id="media-url-error" class="invalid-feedback">{{ $message }}</div>@enderror</div>
-<div id="media-file-wrap"><label class="form-label" for="media">Upload media</label><input class="form-control mb-2 @error('media') is-invalid @enderror" type="file" name="media" id="media" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/webm,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-describedby="media-help media-error">@error('media')<div id="media-error" class="invalid-feedback">{{ $message }}</div>@enderror<div id="media-help" class="fv-hint">If validation fails, choose the file again because browsers do not preserve file inputs. Images up to 10 MB, videos up to 100 MB, and PDF, Word, or Excel files up to 25 MB.</div></div>
+<div id="media-file-wrap"><label class="form-label" for="media">Upload media</label><input class="form-control mb-2 @error('media') is-invalid @enderror" type="file" name="media" id="media" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/webm,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-describedby="media-help media-error">@error('media')<div id="media-error" class="invalid-feedback">{{ $message }}</div>@enderror<div id="media-help" class="fv-hint">If validation fails, choose the file again because browsers do not preserve file inputs. Images up to 100 MB, videos up to 2 GB, and PDF, Word, or Excel files up to 25 MB. The server upload limit also applies.</div></div>
+<fieldset id="slides-wrap" class="mb-3 d-none" disabled>
+    <legend class="fs-6">Slideshow images</legend>
+    <p class="small text-muted">Add 2–10 images in display order. Upload JPG, PNG, GIF, or WebP files up to 10 MB each, or enter image URLs. Select files again after a validation error.</p>
+    @error('slides')<div class="invalid-feedback mt-0">{{ $message }}</div>@enderror
+    <div id="slide-rows">
+        @foreach(array_slice((array) old('slides', array_map(fn ($url) => ['url' => $url], $slideUrls ?? [])), 0, 10, true) ?: [[], []] as $index => $slide)
+            @include('admin.community.flash-slide-row', ['index' => $index, 'slideUrl' => data_get($slide, 'url')])
+        @endforeach
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-primary" id="add-slide">Add image</button>
+    <template id="slide-row-template">
+        @include('admin.community.flash-slide-row', ['index' => '__INDEX__', 'slideUrl' => ''])
+    </template>
+</fieldset>
 <div class="row"><div class="col-md-8"><label class="form-label" for="link_url">Button URL <span class="text-muted fw-normal">(optional, HTTPS)</span></label><input class="form-control mb-3 @error('link_url') is-invalid @enderror" id="link_url" type="url" name="link_url" value="{{ old('link_url', $item->link_url) }}" placeholder="https://hr.example.com/policy" aria-describedby="link-url-error">@error('link_url')<div id="link-url-error" class="invalid-feedback">{{ $message }}</div>@enderror</div><div class="col-md-4"><label class="form-label" for="link_label">Button label</label><input class="form-control mb-2 @error('link_label') is-invalid @enderror" id="link_label" name="link_label" maxlength="80" value="{{ old('link_label', $item->link_label) }}" placeholder="Learn more" aria-describedby="link-label-error">@error('link_label')<div id="link-label-error" class="invalid-feedback">{{ $message }}</div>@enderror</div></div>
 </div></div>
 <div class="card fv-section"><div class="card-body"><div class="fv-section-title"><span class="fv-step">3</span><div><h5>Audience</h5><p>Choose who receives the popup. Leave a filter empty to include everyone in that category.</p></div></div>
@@ -80,6 +94,7 @@
 <script>
 (() => {
   let objectUrl;
+  let previewIndex = 0;
   const field = id => document.getElementById(id);
   const syncBirthdayMode = () => {
     const mode = field('birthday_mode').value;
@@ -98,13 +113,51 @@
     const holder = field('preview-media'); holder.replaceChildren();
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     const type = field('media_type').value;
-    const file = field('media').files[0];
-    let value = field('media_url').value.trim();
+    const file = field('media').disabled ? undefined : field('media').files[0];
+    let value = field('media_url').disabled ? '' : field('media_url').value.trim();
     const iframe = value.match(/<iframe\b[^>]*\bsrc=["']([^"']+)["']/i);
     if (iframe) value = iframe[1].replaceAll('&amp;', '&');
     if (file && ['image', 'video'].includes(type)) value = objectUrl = URL.createObjectURL(file);
-    field('preview-link').classList.toggle('d-none', !field('link_url').value.trim());
-    if (field('link_url').value.trim()) { field('preview-link').href = field('link_url').value; field('preview-link').textContent = field('link_label').value || 'Open link'; }
+    const actionUrl = mediaPreviewUrl(field('link_url').value.trim(), false);
+    field('preview-link').classList.toggle('d-none', !actionUrl);
+    if (actionUrl) {
+      field('preview-link').href = actionUrl;
+      field('preview-link').textContent = field('link_label').value || 'Open link';
+    }
+    if (type === 'slideshow') {
+      const images = slideRows().map(row => ({
+        file: row.querySelector('[data-slide-file]').files[0],
+        url: mediaPreviewUrl(row.querySelector('[data-slide-url]').value.trim())
+      })).filter(image => image.file || image.url);
+      if (!images.length) return;
+      previewIndex = Math.min(previewIndex, images.length - 1);
+      const slide = images[previewIndex];
+      const image = document.createElement('img');
+      image.src = slide.file ? (objectUrl = URL.createObjectURL(slide.file)) : slide.url;
+      image.alt = 'Slide ' + (previewIndex + 1);
+      holder.append(image);
+      const controls = document.createElement('div');
+      controls.className = 'd-flex align-items-center justify-content-between mt-2';
+      const counter = document.createElement('span');
+      counter.textContent = (previewIndex + 1) + ' / ' + images.length;
+      counter.setAttribute('aria-live', 'polite');
+      const buttons = ['Previous', 'Next'].map((label, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-sm btn-outline-secondary';
+        button.textContent = label;
+        button.disabled = images.length < 2;
+        button.onclick = () => {
+          previewIndex = (previewIndex + (index === 0 ? -1 : 1) + images.length) % images.length;
+          preview();
+          field('preview-media').querySelectorAll('button')[index]?.focus();
+        };
+        return button;
+      });
+      controls.append(buttons[0], counter, buttons[1]);
+      holder.append(controls);
+      return;
+    }
     if (type === 'text' || (!value && !file)) return;
     if (file && type === 'document') {
       const documentLink = document.createElement('span');
@@ -115,7 +168,7 @@
     }
     try {
       const url = new URL(value);
-      if (!file && url.protocol !== 'https:') throw Error();
+      if (!file && !mediaPreviewUrl(value)) throw Error();
       let element;
       if (type === 'image') { element = document.createElement('img'); element.src = value; }
       else if (type === 'video') { element = document.createElement('video'); element.src = value; element.controls = true; }
@@ -137,10 +190,78 @@
   field('preview-button').addEventListener('click', preview);
   ['title','body','media_type','media_url','media','link_url','link_label'].forEach(id => field(id).addEventListener('input', preview));
   field('body').addEventListener('input', () => field('body-count').textContent = field('body').value.length);
+  const slideList = field('slide-rows');
+  const slideRows = () => Array.from(slideList.children);
+  const mediaPreviewUrl = (value, allowUpload = true) => {
+    try {
+      const url = new URL(value);
+      if (!url.username && !url.password && (url.protocol === 'https:' ||
+          (allowUpload && url.origin === location.origin && url.pathname.startsWith('/storage/community/')))) return url.href;
+    } catch (_) {}
+    return null;
+  };
+  const syncSlideRows = () => {
+    const rows = slideRows();
+    rows.forEach((row, index) => {
+      row.querySelector('[data-slide-title]').textContent = 'Slide ' + (index + 1);
+      row.querySelectorAll('input').forEach(input => {
+        const fieldName = input.type === 'file' ? 'file' : 'url';
+        const id = 'slide-' + index + '-' + fieldName;
+        input.previousElementSibling.htmlFor = id;
+        input.id = id;
+        input.name = 'slides[' + index + '][' + fieldName + ']';
+      });
+      row.querySelector('[data-slide-action="up"]').disabled = index === 0;
+      row.querySelector('[data-slide-action="down"]').disabled = index === rows.length - 1;
+    });
+    field('add-slide').disabled = rows.length >= 10;
+  };
+  slideList.addEventListener('input', preview);
+  slideList.addEventListener('click', event => {
+    const button = event.target.closest('[data-slide-action]');
+    if (!button) return;
+    const row = button.closest('[data-flash-slide]');
+    switch (button.dataset.slideAction) {
+      case 'up': slideList.insertBefore(row, row.previousElementSibling); break;
+      case 'down': slideList.insertBefore(row.nextElementSibling, row); break;
+      case 'remove': row.remove(); break;
+    }
+    syncSlideRows();
+    if (button.isConnected && !button.disabled) button.focus();
+    else if (row.isConnected) row.querySelector('[data-slide-url]').focus();
+    else field('add-slide').focus();
+    preview();
+  });
+  field('add-slide').addEventListener('click', () => {
+    slideList.append(field('slide-row-template').content.cloneNode(true));
+    syncSlideRows();
+    slideList.lastElementChild.querySelector('[data-slide-url]').focus();
+  });
+  syncSlideRows();
   const syncMediaFields = () => {
     const type = field('media_type').value;
-    field('media-url-wrap').classList.toggle('d-none', type === 'text');
-    field('media-file-wrap').classList.toggle('d-none', !['image','video','document'].includes(type));
+    const slideshow = type === 'slideshow';
+    field('slides-wrap').classList.toggle('d-none', !slideshow);
+    field('slides-wrap').disabled = !slideshow;
+    field('media-url-wrap').classList.toggle('d-none', type === 'text' || slideshow);
+    field('media_url').disabled = type === 'text' || slideshow;
+    const fileTypes = {
+      image: 'image/jpeg,image/png,image/gif,image/webp',
+      video: 'video/mp4,video/quicktime,video/webm',
+      document: '.pdf,.doc,.docx,.xls,.xlsx'
+    };
+    field('media-file-wrap').classList.toggle('d-none', !fileTypes[type]);
+    field('media').disabled = !fileTypes[type];
+    field('media').accept = fileTypes[type] || '';
+    const placeholders = {
+      image: 'https://example.com/banner.jpg',
+      video: 'https://example.com/training.mp4',
+      document: 'https://example.com/policy.pdf',
+      youtube: 'https://www.youtube.com/watch?v=ScMzIvxBSi4',
+      facebook: 'https://www.facebook.com/watch/?v=123456789',
+      link: 'https://example.com'
+    };
+    field('media_url').placeholder = placeholders[type] || '';
     preview();
   };
   field('media_type').addEventListener('change', syncMediaFields);

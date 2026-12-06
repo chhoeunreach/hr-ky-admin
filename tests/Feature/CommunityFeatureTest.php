@@ -58,6 +58,7 @@ class CommunityFeatureTest extends TestCase
         (require __DIR__.'/../../database/migrations/2026_11_11_000002_create_flash_views_and_social_feed.php')->up();
         (require __DIR__.'/../../database/migrations/2026_11_11_000003_add_flash_view_targeting_and_alerts.php')->up();
         (require __DIR__.'/../../database/migrations/2026_12_06_180000_add_birthday_delivery_to_flash_views.php')->up();
+        (require __DIR__.'/../../database/migrations/2026_12_06_190000_create_flash_view_slides.php')->up();
         (require __DIR__.'/../../database/migrations/2026_11_11_000005_expand_social_feed_features.php')->up();
         (require __DIR__.'/../../database/migrations/2026_11_11_000006_add_social_polls.php')->up();
         (require __DIR__.'/../../database/migrations/2026_11_11_000007_add_social_post_preferences.php')->up();
@@ -315,6 +316,42 @@ class CommunityFeatureTest extends TestCase
         $this->getJson('/api/flash-views')->assertOk()
             ->assertJsonPath('data.0.media_url', 'https://example.test/birthday.mp4')
             ->assertJsonPath('data.0.body', 'Wishing you a great day, Author.');
+    }
+
+    public function test_flash_slideshow_publishes_ordered_slides_and_cleans_up_removed_uploads(): void
+    {
+        $this->abilities = ['flash_view.manage', 'mobile.menu.flash-view', 'flash_view.view'];
+        Storage::fake('public');
+        $firstSlide = 'https://example.test/first.jpg';
+        $payload = [
+            'title' => 'Office photos',
+            'media_type' => 'slideshow',
+            'display_policy' => 'once',
+            'priority' => 1,
+            'is_active' => 1,
+        ];
+        $this->postJson('/_test/community/flash', $payload + ['slides' => [['url' => $firstSlide]]])
+            ->assertUnprocessable()->assertJsonPath('message', 'Add at least two images to the slideshow.');
+
+        $upload = UploadedFile::fake()->image('second.png');
+        $this->post('/_test/community/flash', $payload + [
+            'slides' => [['url' => $firstSlide], ['file' => $upload]],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $flash = FlashView::sole();
+        $path = 'community/'.$upload->hashName();
+        Storage::disk('public')->assertExists($path);
+        $url = '/api/flash-views?id='.$flash->id;
+        $response = $this->getJson($url)->assertOk()->assertJsonCount(2, 'data.0.slides')
+            ->assertJsonPath('data.0.slides.0.media_url', $firstSlide);
+        $this->assertStringEndsWith('/storage/'.$path, $response->json('data.0.slides.1.media_url'));
+
+        $newSlide = 'https://example.test/replacement.jpg';
+        $this->post('/_test/community/flash/'.$flash->id, $payload + [
+            'slides' => [['url' => $newSlide], ['url' => $firstSlide]],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->getJson($url)->assertOk()->assertJsonPath('data.0.slides.0.media_url', $newSlide)
+            ->assertJsonPath('data.0.slides.1.media_url', $firstSlide);
+        Storage::disk('public')->assertMissing($path);
     }
 
     public function test_flash_schedule_audience_revision_and_receipts(): void

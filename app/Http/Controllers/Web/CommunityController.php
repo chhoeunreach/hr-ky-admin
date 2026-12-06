@@ -14,10 +14,13 @@ use App\Models\User;
 use App\Models\Company;
 use App\Services\Community\CommunityMedia;
 use App\Services\Community\FlashViewAlert;
+use App\Services\Community\FlashViewSlideshow;
+use App\Services\Community\UploadedMediaUrl;
 use Illuminate\Support\Arr;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class CommunityController extends Controller
@@ -41,7 +44,7 @@ class CommunityController extends Controller
         $status = in_array($request->query('status'), ['live', 'scheduled', 'draft', 'expired'], true)
             ? $request->query('status') : 'all';
 
-        $mediaType = in_array($request->query('media_type'), CommunityMedia::TYPES, true) ? $request->query('media_type') : '';
+        $mediaType = in_array($request->query('media_type'), FlashView::TYPES, true) ? $request->query('media_type') : '';
         $displayPolicy = in_array($request->query('display_policy'), ['once', 'session'], true) ? $request->query('display_policy') : '';
         $perPage = in_array((string) $request->query('per_page'), ['25', '50', '100', '200', 'all'], true) ? (string) $request->query('per_page') : '25';
 
@@ -80,6 +83,9 @@ class CommunityController extends Controller
     {
         $this->authorize('flash_view.manage');
         $this->authorizeBirthdayCompany($flashView);
+        $slideUrls = $flashView?->media_type === 'slideshow'
+            ? $flashView->slides->map(fn ($slide) => app(UploadedMediaUrl::class)->resolve($slide->media_url))->all()
+            : [];
         return view('admin.community.flash-form', ['item' => $flashView ?? new FlashView,
             'companies' => Company::query()
                 ->when(!auth('admin')->check(), fn ($query) => $query->whereKey(auth()->user()?->company_id ?? 0))
@@ -87,10 +93,11 @@ class CommunityController extends Controller
             'roles' => Role::orderBy('name')->get(),
             'branches' => Branch::withoutGlobalScopes()->orderBy('name')->get(['id', 'name']),
             'departments' => Department::withoutGlobalScopes()->orderBy('dept_name')->get(['id', 'dept_name', 'branch_id']),
-            'types' => CommunityMedia::TYPES]);
+            'types' => FlashView::TYPES,
+            'slideUrls' => $slideUrls]);
     }
 
-    public function saveFlash(Request $request, CommunityMedia $media, ?FlashView $flashView = null)
+    public function saveFlash(Request $request, CommunityMedia $media, FlashViewSlideshow $slideshow, ?FlashView $flashView = null)
     {
         $this->authorize('flash_view.manage');
         $this->authorizeBirthdayCompany($flashView);
@@ -119,7 +126,11 @@ class CommunityController extends Controller
         $settings['is_active'] = $request->boolean('is_active');
         $settings['starts_at'] = $request->filled('starts_at') ? $request->starts_at : null;
         $settings['ends_at'] = $request->filled('ends_at') ? $request->ends_at : null;
-        $content = Arr::only($media->content($request), ['body', 'media_type', 'media_url']);
+        $isSlideshow = $request->input('media_type') === 'slideshow';
+        $slides = $isSlideshow ? $slideshow->validate($request, $media) : [];
+        $content = $isSlideshow
+            ? ['body' => trim((string) $request->input('body')), 'media_type' => 'slideshow', 'media_url' => null]
+            : Arr::only($media->content($request), ['body', 'media_type', 'media_url']);
         $automatic = ($settings['birthday_mode'] ?? null) === 'automatic';
         unset($settings['birthday_mode']);
         if ($birthday || $flashView?->birthday_company_id !== null) {
@@ -127,12 +138,37 @@ class CommunityController extends Controller
             $settings['is_birthday_template'] = $automatic;
         }
         $sendAlertNow = !$automatic && $request->boolean('alert_now');
-        if ($flashView) {
-            $flashView->fill($settings + $content);
-            if ($request->boolean('show_again')) $flashView->revision++;
-            $flashView->save();
-        } else {
-            $flashView = FlashView::create($settings + $content);
+        $uploadedPaths = [];
+        $oldSlideUrls = [];
+        try {
+            $flashView = DB::transaction(function () use ($flashView, $settings, $content, $request, $isSlideshow, $slides, $slideshow, &$uploadedPaths, &$oldSlideUrls) {
+                $item = $flashView ? FlashView::lockForUpdate()->findOrFail($flashView->id) : new FlashView;
+                $this->authorizeBirthdayCompany($item);
+                $hadSlides = $item->media_type === 'slideshow';
+                if ($hadSlides) {
+                    $oldSlideUrls = $item->slides()->pluck('media_url')->all();
+                }
+                $rows = $slideshow->store($slides, $uploadedPaths);
+                $item->fill($settings + $content);
+                if ($item->exists && $request->boolean('show_again')) {
+                    $item->revision++;
+                }
+                $item->save();
+                if ($hadSlides) {
+                    $item->slides()->delete();
+                }
+                if ($isSlideshow) {
+                    $item->slides()->createMany($rows);
+                }
+
+                return $item;
+            });
+        } catch (\Throwable $exception) {
+            Storage::disk('public')->delete($uploadedPaths);
+            throw $exception;
+        }
+        foreach ($oldSlideUrls as $url) {
+            CommunityMedia::removeUnused($url);
         }
         Log::info('Flash View saved', ['flash_view_id' => $flashView->id, 'actor_id' => auth()->id()]);
 
@@ -163,7 +199,17 @@ class CommunityController extends Controller
         $this->authorize('flash_view.manage');
         $this->authorizeBirthdayCompany($flashView);
         Log::info('Flash View deleted', ['flash_view_id' => $flashView->id, 'actor_id' => auth()->id()]);
-        $flashView->delete();
+        $slideUrls = DB::transaction(function () use ($flashView) {
+            $item = FlashView::lockForUpdate()->findOrFail($flashView->id);
+            $this->authorizeBirthdayCompany($item);
+            $urls = $item->media_type === 'slideshow' ? $item->slides()->pluck('media_url')->all() : [];
+            $item->delete();
+
+            return $urls;
+        });
+        foreach ($slideUrls as $url) {
+            CommunityMedia::removeUnused($url);
+        }
         return back()->with('success', 'Flash View deleted.');
     }
 
