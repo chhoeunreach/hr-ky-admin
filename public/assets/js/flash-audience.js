@@ -15,6 +15,20 @@
     const birthdayCompany = document.getElementById('birthday_company_id');
     const selectedInputs = picker => [...picker.querySelectorAll('[data-audience-value]:is(:checked, [type="hidden"])')];
     const optionName = input => input.dataset.label ?? input.closest('[data-audience-option]').dataset.label;
+    const clearInput = input => {
+        if (input.type === 'hidden') input.remove();
+        else input.checked = false;
+    };
+    const selectedChips = picker => {
+        const chips = new Map();
+        for (const input of selectedInputs(picker)) {
+            const name = optionName(input);
+            const key = input.dataset.field === 'department_ids' ? 'saved:' + name : input.value;
+            if (!chips.has(key)) chips.set(key, {name, inputs: []});
+            chips.get(key).inputs.push(input);
+        }
+        return [...chips.values()];
+    };
 
     let page = 0;
     let searchTimer;
@@ -22,7 +36,7 @@
 
     function renderPreview() {
         const filters = pickers.map(picker => {
-            const names = selectedInputs(picker).map(optionName);
+            const names = selectedChips(picker).map(chip => chip.name);
             if (!names.length) return '';
             const summary = names.slice(0, 2).join(', ');
             const remaining = names.length > 2 ? ` +${names.length - 2}` : '';
@@ -36,13 +50,13 @@
     function renderPicker(picker) {
         const isEmployeePicker = picker === employeePicker;
         const chosen = selectedInputs(picker);
-        picker.querySelector('[data-audience-count]').textContent = chosen.length
-            ? `${chosen.length} selected`
+        const selected = selectedChips(picker);
+        picker.querySelector('[data-audience-count]').textContent = selected.length
+            ? `${selected.length} selected`
             : (isEmployeePicker ? 'All matching' : 'All');
         const chips = picker.querySelector('[data-audience-chips]');
         chips.replaceChildren();
-        for (const input of chosen) {
-            const name = optionName(input);
+        for (const {name, inputs} of selected) {
             const chip = document.createElement('span');
             chip.className = 'fv-audience-chip';
             const text = document.createElement('span');
@@ -52,8 +66,7 @@
             remove.textContent = '×';
             remove.setAttribute('aria-label', `Remove ${name}`);
             remove.addEventListener('click', () => {
-                if (isEmployeePicker) input.remove();
-                else input.checked = false;
+                inputs.forEach(clearInput);
                 updatePicker(picker);
                 (chips.querySelector('button') || picker.querySelector('summary')).focus();
             });
@@ -81,10 +94,7 @@
             }
         });
         picker.querySelector('[data-clear-audience]').addEventListener('click', () => {
-            for (const input of selectedInputs(picker)) {
-                if (picker === employeePicker) input.remove();
-                else input.checked = false;
-            }
+            selectedInputs(picker).forEach(clearInput);
             updatePicker(picker);
         });
         if (picker !== employeePicker) {
@@ -159,7 +169,7 @@
         url.searchParams.set('page', String(page + 1));
         for (const picker of pickers.filter(picker => picker !== employeePicker)) {
             for (const input of selectedInputs(picker)) {
-                url.searchParams.append(`${picker.dataset.field}[]`, input.value);
+                url.searchParams.append(`${input.dataset.field ?? picker.dataset.field}[]`, input.value);
             }
         }
 

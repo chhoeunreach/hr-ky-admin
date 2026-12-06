@@ -24,8 +24,7 @@ class SendBirthdayNotification extends Command
             ->whereNotNull('birthday_company_id');
 
         foreach ($templates->lazyById() as $template) {
-            $employees = User::withoutGlobalScopes()
-                ->where('company_id', $template->birthday_company_id)
+            $employees = $template->matchingRecipients(User::withoutGlobalScopes())
                 ->whereNull('deleted_at')
                 ->where('status', 'verified')
                 ->where('is_active', true)
@@ -35,10 +34,6 @@ class SendBirthdayNotification extends Command
                 ->lazyById(100);
 
             foreach ($employees as $employee) {
-                if (!$template->visibleTo($employee)) {
-                    continue;
-                }
-
                 try {
                     $key = implode(':', [$template->id, $template->birthday_company_id, $employee->id, $today->toDateString()]);
                     $attributes = [
@@ -52,6 +47,7 @@ class SendBirthdayNotification extends Command
                         'role_ids' => $template->role_ids,
                         'branch_ids' => $template->branch_ids,
                         'department_ids' => $template->department_ids,
+                        'department_group_ids' => $template->department_group_ids,
                         'employee_ids' => $template->employee_ids,
                         'priority' => $template->priority,
                         'display_policy' => 'once',

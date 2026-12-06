@@ -36,7 +36,8 @@ class CommunityFeatureTest extends TestCase
     {
         parent::setUp();
         config(['mobile_permissions' => require __DIR__.'/../../config/mobile_permissions.php']);
-        Schema::create('departments', function (Blueprint $t) { $t->id(); $t->string('dept_name'); $t->integer('company_id')->nullable(); });
+        Schema::create('department_groups', function (Blueprint $t) { $t->id(); $t->string('dept_name'); $t->integer('company_id'); });
+        Schema::create('departments', function (Blueprint $t) { $t->id(); $t->string('dept_name'); $t->integer('company_id')->nullable(); $t->integer('department_group_id')->nullable(); });
         Schema::create('companies', function (Blueprint $t) { $t->id(); $t->string('name'); });
         DB::table('companies')->insert([['id' => 1, 'name' => 'One'], ['id' => 2, 'name' => 'Two']]);
         Schema::create('users', function (Blueprint $t) {
@@ -61,6 +62,7 @@ class CommunityFeatureTest extends TestCase
         (require __DIR__.'/../../database/migrations/2026_12_06_180000_add_birthday_delivery_to_flash_views.php')->up();
         (require __DIR__.'/../../database/migrations/2026_12_06_190000_create_flash_view_slides.php')->up();
         (require __DIR__.'/../../database/migrations/2026_12_06_200000_add_employee_audience_to_flash_views.php')->up();
+        (require __DIR__.'/../../database/migrations/2026_12_06_210000_add_department_groups_to_flash_views.php')->up();
         (require __DIR__.'/../../database/migrations/2026_11_11_000005_expand_social_feed_features.php')->up();
         (require __DIR__.'/../../database/migrations/2026_11_11_000006_add_social_polls.php')->up();
         (require __DIR__.'/../../database/migrations/2026_11_11_000007_add_social_post_preferences.php')->up();
@@ -438,6 +440,61 @@ class CommunityFeatureTest extends TestCase
         Passport::actingAs(User::findOrFail(11));
         $this->getJson($popup)->assertOk()->assertJsonCount(0, 'data');
         $this->assertSame(1, app(FlashViewAlert::class)->send($flash)['audience_count']);
+    }
+
+    public function test_flash_department_groups_span_branches_and_keep_saved_assignment_filters(): void
+    {
+        $this->abilities = ['flash_view.manage', 'mobile.menu.flash-view', 'flash_view.view'];
+        Schema::create('branches', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+        });
+        DB::table('branches')->insert([['id' => 3, 'name' => 'Main'], ['id' => 9, 'name' => 'West']]);
+        DB::table('department_groups')->insert([
+            ['id' => 100, 'dept_name' => 'Operations', 'company_id' => 1],
+            ['id' => 200, 'dept_name' => 'Operations', 'company_id' => 2],
+        ]);
+        DB::table('departments')->where('id', 4)->update(['department_group_id' => 100]);
+        DB::table('departments')->insert([
+            ['id' => 6, 'dept_name' => 'Operations', 'company_id' => 1, 'department_group_id' => 100],
+            ['id' => 7, 'dept_name' => 'Operations', 'company_id' => 2, 'department_group_id' => 200],
+        ]);
+        DB::table('users')->where('id', 10)->update(['branch_id' => 3, 'department_id' => 4]);
+        DB::table('users')->where('id', 11)->update(['branch_id' => 9, 'department_id' => 6]);
+        DB::table('users')->where('id', 12)->update(['branch_id' => 3, 'department_id' => 7]);
+        Passport::actingAs(User::findOrFail(10));
+
+        $form = app(CommunityController::class)->editFlash()->getData();
+        $this->assertSame([100 => 'Operations'], $form['departmentOptions']->all());
+        $lookup = '/_test/community/flash/employees?department_group_ids[]=100';
+        $this->getJson($lookup)->assertOk()->assertJsonCount(2, 'data');
+        $this->getJson($lookup.'&branch_ids[]=9')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', 11);
+
+        $payload = [
+            'title' => 'Operations announcement', 'body' => 'Team update', 'media_type' => 'text',
+            'display_policy' => 'session', 'priority' => 1, 'is_active' => true,
+        ];
+        $this->postJson('/_test/community/flash', $payload + ['department_group_ids' => [200]])->assertUnprocessable();
+        $this->post('/_test/community/flash', $payload + ['department_group_ids' => [100]])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $flash = FlashView::sole();
+        $this->assertSame([100], $flash->department_group_ids);
+        $this->assertSame(2, app(FlashViewAlert::class)->send($flash)['audience_count']);
+
+        $popup = '/api/flash-views?id='.$flash->id;
+        $this->getJson($popup)->assertOk()->assertJsonCount(1, 'data');
+        Passport::actingAs(User::findOrFail(11));
+        $this->getJson($popup)->assertOk()->assertJsonCount(1, 'data');
+        Passport::actingAs(User::findOrFail(12));
+        $this->getJson($popup)->assertOk()->assertJsonCount(0, 'data');
+
+        $flash->update(['department_group_ids' => null, 'department_ids' => [4]]);
+        Passport::actingAs(User::findOrFail(10));
+        $form = app(CommunityController::class)->editFlash($flash)->getData();
+        $this->assertSame([4 => 'Operations'], $form['legacyDepartmentOptions']->all());
+        $this->getJson($popup)->assertOk()->assertJsonCount(1, 'data');
+        Passport::actingAs(User::findOrFail(11));
+        $this->getJson($popup)->assertOk()->assertJsonCount(0, 'data');
     }
     public function test_post_background_is_stored_validated_and_exposed(): void
     {

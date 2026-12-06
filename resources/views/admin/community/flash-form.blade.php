@@ -71,7 +71,6 @@
 </div></div>
 <div class="card fv-section"><div class="card-body"><div class="fv-section-title"><span class="fv-step">3</span><div><h5>Audience</h5><p>Choose who receives the popup. Leave a filter empty to include everyone in that category.</p></div></div>
 @php($branchOptions = collect($branches ?? [])->pluck('name', 'id'))
-@php($departmentOptions = collect($departments ?? [])->mapWithKeys(fn ($department) => [$department->id => $department->dept_name.($branchOptions->has($department->branch_id) ? ' · '.$branchOptions[$department->branch_id] : '')]))
 <div class="fv-audience-launcher mb-3">
     <div id="audience-launcher-summary">All eligible employees</div>
     <button class="btn btn-outline-primary" type="button" id="open-audience-dialog" aria-haspopup="dialog" aria-controls="audience-dialog">
@@ -80,7 +79,7 @@
 </div>
 <dialog class="fv-audience-dialog" id="audience-dialog" aria-labelledby="audience-dialog-title"
         data-employee-url="{{ route('admin.community.flash-employees') }}"
-        data-has-errors="{{ (bool) ($arrayError('role_ids') || $arrayError('branch_ids') || $arrayError('department_ids') || $arrayError('employee_ids')) }}">
+        data-has-errors="{{ (bool) ($arrayError('role_ids') || $arrayError('branch_ids') || $arrayError('department_group_ids') || $arrayError('department_ids') || $arrayError('employee_ids')) }}">
     <div class="fv-audience-dialog-head">
         <div>
             <h5 id="audience-dialog-title">Select announcement audience</h5>
@@ -99,8 +98,10 @@
                 'selectedIds' => array_map('intval', (array) old('branch_ids', $item->branch_ids ?? [])),
             ])
             @include('admin.community.flash-audience-filter', [
-                'group' => 'Departments', 'name' => 'department_ids', 'options' => $departmentOptions,
-                'selectedIds' => array_map('intval', (array) old('department_ids', $item->department_ids ?? [])),
+                'group' => 'Departments', 'name' => 'department_group_ids', 'options' => $departmentOptions ?? [],
+                'selectedIds' => array_map('intval', (array) old('department_group_ids', $item->department_group_ids ?? [])),
+                'legacyOptions' => $legacyDepartmentOptions ?? [],
+                'legacyError' => $arrayError('department_ids'),
             ])
         </div>
         <div class="mt-3" data-audience-picker data-group="Employees" data-field="employee_ids">

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\FlashView;
 use App\Models\Branch;
 use App\Models\Department;
+use App\Models\DepartmentGroup;
 use App\Models\Role;
 use App\Models\SocialPost;
 use App\Models\SocialComment;
@@ -66,6 +67,7 @@ class CommunityController extends Controller
         $roleIds = $items->getCollection()->flatMap(fn ($item) => (array) $item->role_ids)->unique()->values();
         $branchIds = $items->getCollection()->flatMap(fn ($item) => (array) $item->branch_ids)->unique()->values();
         $departmentIds = $items->getCollection()->flatMap(fn ($item) => (array) $item->department_ids)->unique()->values();
+        $departmentGroupIds = $items->getCollection()->flatMap(fn ($item) => (array) $item->department_group_ids)->unique()->values();
         $employeeIds = $items->getCollection()->flatMap(fn ($item) => (array) $item->employee_ids)->unique()->values();
 
         return view('admin.community.flashes', [
@@ -79,6 +81,7 @@ class CommunityController extends Controller
             'roleNames' => Role::whereIn('id', $roleIds)->pluck('name', 'id')->all(),
             'branchNames' => Branch::withoutGlobalScopes()->whereIn('id', $branchIds)->pluck('name', 'id')->all(),
             'departmentNames' => Department::withoutGlobalScopes()->whereIn('id', $departmentIds)->pluck('dept_name', 'id')->all(),
+            'departmentGroupNames' => $this->flashDepartmentGroups()->whereIn('department_groups.id', $departmentGroupIds)->pluck('dept_name', 'department_groups.id')->all(),
             'employeeNames' => $this->selectableFlashEmployees()->whereIn('id', $employeeIds)->pluck('name', 'id')->all(),
         ]);
     }
@@ -92,13 +95,30 @@ class CommunityController extends Controller
             : [];
         $selectedEmployeeIds = array_slice((array) old('employee_ids', $flashView?->employee_ids ?? []), 0, 200);
         $selectedEmployeeIds = array_values(array_unique(array_map('intval', array_filter($selectedEmployeeIds, 'is_scalar'))));
+        $legacyDepartmentIds = collect((array) old('department_ids', $flashView?->department_ids ?? []))
+            ->filter(fn ($id) => is_scalar($id))->map(fn ($id) => (int) $id)->filter()->unique();
+        $legacyDepartmentNames = Department::withoutGlobalScopes()->whereIn('departments.id', $legacyDepartmentIds)
+            ->leftJoin('department_groups', 'department_groups.id', '=', 'departments.department_group_id')
+            ->selectRaw('departments.id, COALESCE(department_groups.dept_name, departments.dept_name) as audience_name')
+            ->pluck('audience_name', 'departments.id');
+        $departmentGroups = $this->flashDepartmentGroups($flashView?->department_group_ids ?? [])
+            ->leftJoin('companies', 'companies.id', '=', 'department_groups.company_id')
+            ->orderBy('department_groups.dept_name')->orderBy('companies.name')
+            ->get(['department_groups.id', 'department_groups.dept_name', 'companies.name as company_name']);
+        $groupNameCounts = $departmentGroups->countBy(fn ($group) => mb_strtolower(trim($group->dept_name)));
+        $departmentOptions = $departmentGroups->mapWithKeys(function ($group) use ($groupNameCounts) {
+            $suffix = $groupNameCounts[mb_strtolower(trim($group->dept_name))] > 1 && $group->company_name
+                ? ' · '.$group->company_name : '';
+            return [$group->id => $group->dept_name.$suffix];
+        });
         return view('admin.community.flash-form', ['item' => $flashView ?? new FlashView,
             'companies' => Company::query()
                 ->when(!auth('admin')->check(), fn ($query) => $query->whereKey(auth()->user()?->company_id ?? 0))
                 ->orderBy('name')->get(['id', 'name']),
             'roles' => Role::orderBy('name')->get(),
             'branches' => Branch::withoutGlobalScopes()->orderBy('name')->get(['id', 'name']),
-            'departments' => Department::withoutGlobalScopes()->orderBy('dept_name')->get(['id', 'dept_name', 'branch_id']),
+            'departmentOptions' => $departmentOptions,
+            'legacyDepartmentOptions' => $legacyDepartmentIds->mapWithKeys(fn ($id) => [$id => $legacyDepartmentNames[$id] ?? 'Department #'.$id]),
             'types' => FlashView::TYPES,
             'selectedEmployeeIds' => $selectedEmployeeIds,
             'employeeNames' => $this->selectableFlashEmployees()->whereIn('id', $selectedEmployeeIds)->pluck('name', 'id')->all(),
@@ -115,8 +135,9 @@ class CommunityController extends Controller
             'role_ids' => ['nullable', 'array'], 'role_ids.*' => ['integer', 'min:1'],
             'branch_ids' => ['nullable', 'array'], 'branch_ids.*' => ['integer', 'min:1'],
             'department_ids' => ['nullable', 'array'], 'department_ids.*' => ['integer', 'min:1'],
+            'department_group_ids' => ['nullable', 'array'], 'department_group_ids.*' => ['integer', 'min:1'],
         ]);
-        $audience = new FlashView(Arr::only($filters, ['birthday_company_id', 'role_ids', 'branch_ids', 'department_ids']));
+        $audience = new FlashView(Arr::only($filters, ['birthday_company_id', 'role_ids', 'branch_ids', 'department_ids', 'department_group_ids']));
         $term = trim($filters['q'] ?? '');
         $search = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $term).'%';
         $employees = $audience->matchingRecipients($this->selectableFlashEmployees())
@@ -140,11 +161,18 @@ class CommunityController extends Controller
             ->when(!auth('admin')->check(), fn ($query) => $query->where('company_id', auth()->user()?->company_id ?? 0));
     }
 
+    private function flashDepartmentGroups(array $savedGroupIds = []): Builder
+    {
+        return DepartmentGroup::query()->when(!auth('admin')->check(), fn ($query) => $query
+            ->where(fn ($query) => $query->where('department_groups.company_id', auth()->user()?->company_id ?? 0)
+                ->orWhereIn('department_groups.id', $savedGroupIds)));
+    }
+
     public function saveFlash(Request $request, CommunityMedia $media, FlashViewSlideshow $slideshow, ?FlashView $flashView = null)
     {
         $this->authorize('flash_view.manage');
         $this->authorizeBirthdayCompany($flashView);
-        $request->mergeIfMissing(['role_ids' => [], 'branch_ids' => [], 'department_ids' => [], 'employee_ids' => []]);
+        $request->mergeIfMissing(['role_ids' => [], 'branch_ids' => [], 'department_ids' => [], 'department_group_ids' => [], 'employee_ids' => []]);
         $birthday = in_array($request->input('birthday_mode'), ['manual', 'automatic'], true);
         $settings = $request->validate([
             'title' => ['required', 'string', 'max:180'],
@@ -153,6 +181,17 @@ class CommunityController extends Controller
             'role_ids' => ['nullable', 'array'], 'role_ids.*' => ['integer', 'exists:roles,id'],
             'branch_ids' => ['nullable', 'array'], 'branch_ids.*' => ['integer', 'exists:branches,id'],
             'department_ids' => ['nullable', 'array'], 'department_ids.*' => ['integer', 'exists:departments,id'],
+            'department_group_ids' => ['nullable', 'array'],
+            'department_group_ids.*' => [
+                'integer', 'min:1', 'distinct',
+                Rule::exists('department_groups', 'id')->when(
+                    !auth('admin')->check() || $birthday,
+                    fn ($rule) => $rule->where(fn ($query) => $birthday
+                        ? $query->where('company_id', $request->integer('birthday_company_id'))
+                        : $query->where('company_id', auth()->user()?->company_id ?? 0)
+                            ->orWhereIn('id', $flashView?->department_group_ids ?? []))
+                ),
+            ],
             'employee_ids' => ['nullable', 'array', 'max:200'], 'employee_ids.*' => ['integer', 'min:1', 'distinct'],
             'starts_at' => ['nullable', 'date'], 'ends_at' => ['nullable', 'date', Rule::when($request->filled('starts_at'), 'after:starts_at')],
             'priority' => ['required', 'integer', 'between:-1000,1000'],
@@ -167,6 +206,7 @@ class CommunityController extends Controller
         $settings['role_ids'] = array_map('intval', $settings['role_ids'] ?? []);
         $settings['branch_ids'] = array_map('intval', $settings['branch_ids'] ?? []);
         $settings['department_ids'] = array_map('intval', $settings['department_ids'] ?? []);
+        $settings['department_group_ids'] = array_values(array_map('intval', $settings['department_group_ids'] ?? [])) ?: null;
         $settings['employee_ids'] = array_values(array_map('intval', $settings['employee_ids'] ?? [])) ?: null;
         if ($settings['employee_ids'] && (new FlashView($settings))
             ->matchingRecipients($this->selectableFlashEmployees())->count() !== count($settings['employee_ids'])) {

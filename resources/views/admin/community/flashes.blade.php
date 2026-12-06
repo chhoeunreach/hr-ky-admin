@@ -84,7 +84,7 @@
 @php($flashStatus = !$item->is_active ? 'Draft' : ($item->starts_at && $item->starts_at->isFuture() ? 'Scheduled' : ($item->ends_at && $item->ends_at->isPast() ? 'Expired' : ($item->is_birthday_template ? 'Automatic' : 'Live'))))
 @php($roleLabels = collect($item->role_ids ?? [])->map(fn ($id) => $roleNames[$id] ?? 'Role #'.$id))
 @php($branchLabels = collect($item->branch_ids ?? [])->map(fn ($id) => $branchNames[$id] ?? 'Branch #'.$id))
-@php($departmentLabels = collect($item->department_ids ?? [])->map(fn ($id) => $departmentNames[$id] ?? 'Department #'.$id))
+@php($departmentLabels = collect($item->department_group_ids ?? [])->map(fn ($id) => $departmentGroupNames[$id] ?? 'Department group #'.$id)->merge(collect($item->department_ids ?? [])->map(fn ($id) => $departmentNames[$id] ?? 'Department #'.$id))->unique())
 @php($employeeLabels = collect($item->employee_ids ?? [])->map(fn ($id) => $employeeNames[$id] ?? 'Employee #'.$id))
 @php($audienceDetails = 'Roles: '.($roleLabels->isNotEmpty() ? $roleLabels->implode(', ') : 'All eligible employees')."\nBranches: ".($branchLabels->isNotEmpty() ? $branchLabels->implode(', ') : 'All branches')."\nDepartments: ".($departmentLabels->isNotEmpty() ? $departmentLabels->implode(', ') : 'All departments')."\nEmployees: ".($employeeLabels->isNotEmpty() ? $employeeLabels->implode(', ') : 'All matching employees'))
 @php($scheduleDetails = 'Starts: '.($item->starts_at?->format('M j, Y H:i') ?? 'Immediately')."\nEnds: ".($item->ends_at?->format('M j, Y H:i') ?? 'No end date')."\nTimezone: ".config('app.timezone'))

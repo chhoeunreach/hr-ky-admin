@@ -45,6 +45,7 @@ class FlashView extends Model
         'role_ids' => 'array',
         'branch_ids' => 'array',
         'department_ids' => 'array',
+        'department_group_ids' => 'array',
         'employee_ids' => 'array',
         'is_active' => 'boolean',
         'is_birthday_template' => 'boolean',
@@ -82,7 +83,19 @@ class FlashView extends Model
             }
         }
 
-        return true;
+        $departments = $this->selectedIds($this->department_ids);
+        $groups = $this->selectedIds($this->department_group_ids);
+        if ((!$departments && !$groups) || in_array((int) $user->department_id, $departments, true)) {
+            return true;
+        }
+        if (!$groups || !$user->department_id) {
+            return false;
+        }
+
+        $user->loadMissing(['department' => fn ($query) => $query->withoutGlobalScopes()]);
+        return $user->department !== null
+            && (int) $user->department->company_id === (int) $user->company_id
+            && in_array((int) $user->department->department_group_id, $groups, true);
     }
 
     public function matchingRecipients(Builder $query): Builder
@@ -97,19 +110,39 @@ class FlashView extends Model
             }
         }
 
+        $departments = $this->selectedIds($this->department_ids);
+        $groups = $this->selectedIds($this->department_group_ids);
+        if ($departments || $groups) {
+            $query->where(function ($query) use ($departments, $groups) {
+                if ($departments) {
+                    $query->whereIn('department_id', $departments);
+                }
+                if ($groups) {
+                    $query->orWhereIn('department_id', Department::withoutGlobalScopes()
+                        ->select('departments.id')
+                        ->whereColumn('departments.company_id', 'users.company_id')
+                        ->whereIn('departments.department_group_id', $groups));
+                }
+            });
+        }
+
         return $query;
     }
 
     private function recipientFilters(): array
     {
         return array_map(
-            fn ($ids) => array_values(array_filter(array_map('intval', (array) $ids))),
+            fn ($ids) => $this->selectedIds($ids),
             [
                 'role_id' => $this->role_ids,
                 'branch_id' => $this->branch_ids,
-                'department_id' => $this->department_ids,
                 'id' => $this->employee_ids,
             ],
         );
+    }
+
+    private function selectedIds(?array $ids): array
+    {
+        return array_values(array_filter(array_map('intval', $ids ?? [])));
     }
 }
