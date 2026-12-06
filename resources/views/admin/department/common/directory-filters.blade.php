@@ -20,8 +20,15 @@
             <div class="row g-3">
                 @if(!isset(auth()->user()->branch_id))
                     <div class="col-lg-3 col-md-6">
-                        <label for="branch_id" class="form-label">{{ __('index.branch') }}</label>
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label for="branch_id" class="form-label mb-0">{{ __('index.branch') }}</label>
+                            <div class="btn-group btn-group-sm" role="group">
+                                <button type="button" class="btn btn-xs btn-outline-primary" id="btnFilterSelectAllBranches">{{ __('index.select_all') }}</button>
+                                <button type="button" class="btn btn-xs btn-outline-secondary" id="btnFilterClearAllBranches">{{ __('index.clear_all') }}</button>
+                            </div>
+                        </div>
                         <select class="form-select" id="branch_id" name="branch[]" multiple data-placeholder="{{ __('index.all_branches') }}">
+                            <option value="__all__">✓ {{ __('index.select_all') }} ({{ __('index.all_branches') }})</option>
                             @foreach($branch as $branchOption)
                                 <option value="{{ $branchOption->id }}" {{ in_array((string) $branchOption->id, $selectedBranches, true) ? 'selected' : '' }}>{{ $branchOption->name }}</option>
                             @endforeach

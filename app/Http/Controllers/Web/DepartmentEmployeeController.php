@@ -5,14 +5,17 @@ namespace App\Http\Controllers\Web;
 use App\Helpers\AppHelper;
 use App\Http\Controllers\Controller;
 use App\Models\Department;
+use App\Models\DepartmentGroup;
 use App\Models\EmployeeProfileAuditLog;
 use App\Models\Post;
 use App\Models\User;
+use App\Services\DepartmentDeletionService;
 use App\Traits\CustomAuthorizesRequests;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -39,9 +42,17 @@ class DepartmentEmployeeController extends Controller
             ->with(['department:id,dept_name', 'branch:id,name', 'post' => fn ($query) => $query->withoutGlobalScopes()->select('id', 'post_name', 'dept_id')])
             ->orderBy('name')->get(['id', 'name', 'avatar', 'branch_id', 'department_id', 'post_id', 'is_active']);
 
+        $sourceDepts = Department::where('company_id', AppHelper::getAuthUserCompanyId())
+            ->where('dept_name', $department->dept_name)
+            ->with('branch:id,name')
+            ->get();
+        $mergeTargets = app(DepartmentDeletionService::class)->mergeTargets($sourceDepts);
+
         return response()->json([
             'name' => $department->dept_name,
             'can_edit' => auth('admin')->check() || Gate::allows('edit_employee'),
+            'merge_targets' => $mergeTargets,
+            'bulk_move_url' => route('admin.departments.employees.bulk-move', ['id' => $department->id]),
             'employees' => $employees->map(fn ($employee) => $this->employeeData($employee))->values(),
         ]);
     }
@@ -99,6 +110,137 @@ class DepartmentEmployeeController extends Controller
         });
 
         return response()->json(['message' => __('index.department_employee_saved'), 'employee' => $this->employeeData($user)]);
+    }
+
+    public function bulkMove(Request $request, $id)
+    {
+        $this->authorize('edit_employee');
+        $companyId = AppHelper::getAuthUserCompanyId();
+        $data = $request->validate([
+            'employee_ids' => ['required', 'array', 'min:1'],
+            'employee_ids.*' => ['integer'],
+            'target_department_id' => [
+                'required',
+                'integer',
+                Rule::exists('departments', 'id')->where(fn ($q) => $q->where('company_id', $companyId)),
+            ],
+        ]);
+
+        $summary = DB::transaction(function () use ($request, $data, $companyId) {
+            $targetRep = Department::withoutGlobalScopes()
+                ->where('company_id', $companyId)
+                ->lockForUpdate()
+                ->findOrFail((int) $data['target_department_id']);
+
+            $hasGroups = Schema::hasTable('department_groups') && Schema::hasColumn('departments', 'department_group_id');
+            $targetGroupId = $hasGroups ? $targetRep->department_group_id : null;
+            if ($hasGroups && ! $targetGroupId) {
+                $group = DepartmentGroup::create([
+                    'company_id' => $companyId,
+                    'dept_name' => $targetRep->dept_name,
+                    'slug' => Str::slug($targetRep->dept_name),
+                    'address' => $targetRep->address,
+                    'phone' => $targetRep->phone,
+                    'is_active' => $targetRep->is_active,
+                ]);
+                Department::withoutGlobalScopes()
+                    ->where('company_id', $companyId)
+                    ->where('dept_name', $targetRep->dept_name)
+                    ->update(['department_group_id' => $group->id]);
+                $targetGroupId = $group->id;
+            }
+
+            $targetByBranch = Department::withoutGlobalScopes()
+                ->where('company_id', $companyId)
+                ->when(
+                    $hasGroups && $targetGroupId,
+                    fn ($q) => $q->where('department_group_id', $targetGroupId),
+                    fn ($q) => $q->where('dept_name', $targetRep->dept_name)
+                )
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('branch_id');
+
+            $users = $this->employeeQuery()
+                ->whereIn('id', $data['employee_ids'])
+                ->lockForUpdate()
+                ->get();
+
+            $movedCount = 0;
+            $hasAudit = Schema::hasTable('employee_profile_audit_logs');
+
+            foreach ($users as $user) {
+                $destDept = $targetByBranch->get($user->branch_id);
+                if (! $destDept) {
+                    $destDept = Department::create([
+                        'company_id' => $companyId,
+                        'branch_id' => $user->branch_id,
+                        'department_group_id' => $targetGroupId,
+                        'dept_name' => $targetRep->dept_name,
+                        'slug' => $targetRep->slug ?: Str::slug($targetRep->dept_name),
+                        'address' => $targetRep->address,
+                        'phone' => $targetRep->phone,
+                        'is_active' => $targetRep->is_active,
+                    ]);
+                    $targetByBranch->put($user->branch_id, $destDept);
+                }
+
+                $newPostId = $user->post_id;
+                $currentPost = $user->post_id ? Post::withoutGlobalScopes()->find($user->post_id) : null;
+                if ($currentPost) {
+                    $destPost = Post::withoutGlobalScopes()
+                        ->where('dept_id', $destDept->id)
+                        ->whereRaw('LOWER(TRIM(post_name)) = ?', [mb_strtolower(trim((string) $currentPost->post_name))])
+                        ->first();
+                    if (! $destPost) {
+                        $destPost = Post::create([
+                            'post_name' => $currentPost->post_name,
+                            'dept_id' => $destDept->id,
+                            'branch_id' => $user->branch_id,
+                            'is_active' => Post::IS_ACTIVE,
+                        ]);
+                    }
+                    $newPostId = $destPost->id;
+                }
+
+                $old = $user->only(['department_id', 'post_id']);
+                $user->fill([
+                    'department_id' => $destDept->id,
+                    'post_id' => $newPostId,
+                ])->save();
+
+                if ($old != $user->only(['department_id', 'post_id'])) {
+                    $movedCount++;
+                    if ($hasAudit) {
+                        EmployeeProfileAuditLog::create([
+                            'employee_id' => $user->id,
+                            'module' => 'department_assignment',
+                            'action' => 'update',
+                            'record_id' => $user->id,
+                            'old_values' => $old,
+                            'new_values' => $user->only(['department_id', 'post_id']),
+                            'performed_by' => auth('admin')->check() ? null : auth()->id(),
+                            'ip_address' => $request->ip(),
+                            'user_agent' => $request->userAgent(),
+                            'created_at' => now(),
+                        ]);
+                    }
+                }
+            }
+
+            return [
+                'moved_count' => $movedCount,
+                'target_name' => $targetRep->dept_name,
+            ];
+        });
+
+        return response()->json([
+            'message' => __('index.department_bulk_move_success', [
+                'count' => $summary['moved_count'],
+                'target' => $summary['target_name'],
+            ]),
+            'moved_count' => $summary['moved_count'],
+        ]);
     }
 
     private function employeeQuery()

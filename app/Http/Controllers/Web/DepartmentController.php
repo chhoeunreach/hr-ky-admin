@@ -377,8 +377,14 @@ class DepartmentController extends Controller
     {
         $this->authorize('delete_department');
         if (!$request->isMethod('get')) {
-            $request->validate(['remove_positions' => ['sometimes', 'boolean'], 'unlink_records' => ['sometimes', 'boolean']]);
-            if ($request->boolean('remove_positions')) $this->authorize('delete_post');
+            $request->validate([
+                'merge_target_id' => ['nullable', 'integer', 'min:1'],
+                'remove_positions' => ['sometimes', 'boolean'],
+                'unlink_records' => ['sometimes', 'boolean'],
+            ]);
+            if (!$request->filled('merge_target_id') && $request->boolean('remove_positions')) {
+                $this->authorize('delete_post');
+            }
         }
         try {
             $branchOnly = $request->query('scope') === 'branch';
@@ -388,6 +394,19 @@ class DepartmentController extends Controller
                     'can_change_positions' => auth('admin')->check() || Gate::allows('edit_post'),
                     'can_change_employees' => auth('admin')->check() || Gate::allows('edit_employee'),
                     'employees_url' => route('admin.departments.employees', ['id' => $id, 'employee_status' => 'all', 'include_position_assignments' => 1]),
+                ]);
+            }
+            if ($request->filled('merge_target_id')) {
+                $summary = $deletion->mergeAndDelete($id, (int) $request->input('merge_target_id'), $branchOnly);
+                return response()->json([
+                    'message' => __('index.department_merge_success', [
+                        'employees' => $summary['employees_moved'],
+                        'positions' => $summary['positions_moved'] + $summary['positions_merged'],
+                        'records' => $summary['records_updated'],
+                        'target' => $summary['target_name'],
+                        'source' => $summary['source_name'],
+                    ]),
+                    'summary' => $summary,
                 ]);
             }
             $deletion->delete($id, $request->boolean('remove_positions'), $request->boolean('unlink_records'), $branchOnly);

@@ -66,7 +66,7 @@
                 <a class="department-icon-button" href="{{ route('admin.departments.edit', $value->id) }}" data-open-department-modal title="{{ __('index.edit') }}" aria-label="{{ __('index.edit') }}"><i data-feather="edit-2"></i></a>
             @endcan
             @can('delete_department')
-                <button type="button" class="department-icon-button text-danger deleteBranch" data-href="{{ route('admin.departments.delete', $value->id) }}" title="{{ __('index.department_delete_button') }}" aria-label="{{ __('index.department_delete_button') }}"><i data-feather="trash-2"></i></button>
+                <button type="button" class="department-icon-button text-danger deleteBranch" data-href="{{ route('admin.departments.delete', $value->id) }}" title="{{ __('index.department_delete_button') }} / {{ __('index.department_merge_button') }}" aria-label="{{ __('index.department_delete_button') }}"><i data-feather="trash-2"></i></button>
             @endcan
         </div>
     </td>

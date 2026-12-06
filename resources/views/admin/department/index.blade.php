@@ -80,8 +80,24 @@
             $("#branch_id").select2({
                 placeholder: $("#branch_id").data('placeholder') || @json(__('index.select_branch')),
                 allowClear: true,
+                closeOnSelect: false,
                 width: '100%'
             });
+            const selectAllFilterBranches = () => {
+                const allVals = $("#branch_id option").map(function () {
+                    const v = $(this).val();
+                    return (v && v !== '__all__') ? v : null;
+                }).get().filter(Boolean);
+                $("#branch_id").val(allVals).trigger('change');
+            };
+            $("#branch_id").on('select2:select', function (e) {
+                if (e.params && e.params.data && e.params.data.id === '__all__') {
+                    selectAllFilterBranches();
+                    $("#branch_id").select2('close');
+                }
+            });
+            $(document).on('click', '#btnFilterSelectAllBranches', selectAllFilterBranches);
+            $(document).on('click', '#btnFilterClearAllBranches', () => $("#branch_id").val(null).trigger('change'));
             $("#is_active").select2({});
             $("#employee_status").select2({minimumResultsForSearch: Infinity});
             $("#per_page").select2({minimumResultsForSearch: Infinity});
@@ -164,11 +180,24 @@
                 clearTimeout(departmentSearchTimer);
                 const form = document.getElementById('departmentFilterForm');
                 const params = new URLSearchParams(new FormData(form));
+                const cleanedBranches = params.getAll('branch[]').filter(v => v && v !== '__all__');
+                params.delete('branch[]');
+                cleanedBranches.forEach(v => params.append('branch[]', v));
                 if (Number.isInteger(page) && page > 1) params.set('page', page);
                 loadDepartmentResults(`${form.action}?${params.toString()}`);
             };
-            for (const event of ['department:deleted', 'department:employees-changed', 'department:positions-changed']) {
-                document.addEventListener(event, () => refreshDepartmentList());
+            for (const eventName of ['department:deleted', 'department:employees-changed', 'department:positions-changed']) {
+                document.addEventListener(eventName, (ev) => {
+                    if (eventName === 'department:deleted' && ev.detail && ev.detail.message && typeof Swal !== 'undefined') {
+                        Swal.fire({
+                            icon: 'success',
+                            title: '{{ __('index.success') }}',
+                            text: ev.detail.message,
+                            confirmButtonText: '{{ __('index.ok') }}'
+                        });
+                    }
+                    refreshDepartmentList();
+                });
             }
             $(document).on('submit', '#departmentFilterForm', event => {
                 event.preventDefault(); refreshDepartmentList();

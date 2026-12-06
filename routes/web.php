@@ -448,6 +448,7 @@ Route::group([
         Route::get('departments/positions/{position}/assignment', [DepartmentPositionController::class, 'options'])->name('departments.position-assignment');
         Route::patch('departments/positions/{position}/assignment', [DepartmentPositionController::class, 'update']);
         Route::get('departments/{id}/employees', [DepartmentEmployeeController::class, 'index'])->name('departments.employees');
+        Route::patch('departments/{id}/employees/bulk-move', [DepartmentEmployeeController::class, 'bulkMove'])->name('departments.employees.bulk-move');
         Route::get('departments/employees/{employee}/assignment', [DepartmentEmployeeController::class, 'options'])->name('departments.employee-assignment');
         Route::patch('departments/employees/{employee}/assignment', [DepartmentEmployeeController::class, 'update']);
         Route::get('departments/{id}/performance-defaults', [DepartmentController::class, 'performanceDefaults'])->name('departments.performance-defaults');

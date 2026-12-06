@@ -11,6 +11,13 @@
         const remove = element('RemovePositions');
         const unlink = element('UnlinkRecords');
         const confirmName = element('ConfirmName');
+        const modeMerge = element('ModeMerge');
+        const modeDirect = element('ModeDirect');
+        const mergeTargetWrap = element('MergeTargetWrap');
+        const mergeTarget = element('MergeTarget');
+        const mergeSummary = element('MergeSummary');
+        const confirmNameWrap = element('ConfirmNameWrap');
+        const directSection = element('DirectSection');
         let url = '';
         let preview = null;
         let controller = null;
@@ -20,16 +27,40 @@
         let editingPositions = 0;
         let returnFromEmployees = false;
 
+        const isMergeMode = () => Boolean(modeMerge && modeMerge.checked);
+
+        const syncModeUI = () => {
+            const merging = isMergeMode();
+            if (mergeTargetWrap) mergeTargetWrap.hidden = !merging;
+            if (confirmNameWrap) confirmNameWrap.hidden = merging;
+            if (directSection) directSection.hidden = merging;
+            if (element('FooterCorrections')) {
+                element('FooterCorrections').hidden = merging || (!preview?.can_change_positions && !preview?.can_change_employees);
+            }
+            confirm.textContent = merging ? (messages.mergeButton || 'Merge Data & Delete') : (messages.deleteButton || 'Delete department');
+            confirm.classList.toggle('btn-primary', merging);
+            confirm.classList.toggle('btn-danger', !merging);
+            updateConfirm();
+        };
+
         const updateConfirm = () => {
+            if (isMergeMode()) {
+                confirm.disabled = deleting || correcting || editingPositions > 0 || !preview
+                    || !mergeTarget || !mergeTarget.value;
+                return;
+            }
+            const nameMatches = confirmName.value.trim().toLocaleLowerCase() === String(preview?.name || '').trim().toLocaleLowerCase();
             confirm.disabled = deleting || correcting || editingPositions > 0 || !preview
-                || confirmName.value.trim().toLocaleLowerCase() !== String(preview?.name || '').trim().toLocaleLowerCase()
+                || !nameMatches
                 || preview.blockers.some(blocker => !blocker.can_unlink || !unlink.checked)
                 || (preview.positions_count > 0 && (!preview.can_remove_positions || !remove.checked));
         };
+
         const showError = message => {
             element('Error').textContent = message;
             element('Error').hidden = false;
         };
+
         const editPosition = async (position, row, button) => {
             if (correcting || editingPositions) return;
             ++editingPositions; updateConfirm(); button.disabled = true;
@@ -74,6 +105,31 @@
                 finally {correcting = false; save.disabled = !select.value; cancel.disabled = false; refresh.disabled = false; updateConfirm();}
             });
         };
+
+        const populateMergeTargets = targets => {
+            if (!mergeTarget) return;
+            if (window.jQuery && window.jQuery(mergeTarget).hasClass('select2-hidden-accessible')) {
+                window.jQuery(mergeTarget).select2('destroy');
+            }
+            mergeTarget.innerHTML = '';
+            mergeTarget.add(new Option(messages.mergePlaceholder || '-- Select target department --', ''));
+            (targets || []).forEach(target => {
+                const prefix = target.suggested ? ('⭐ ' + (messages.mergeSuggested || 'Suggested') + ': ') : '';
+                const branchText = target.branches_count ? `${target.branches_count} branch(es)` : '';
+                const empText = `${target.employees_count} emp(s)`;
+                const label = `${prefix}${target.name} (${[branchText, empText].filter(Boolean).join(' · ')})`;
+                mergeTarget.add(new Option(label, target.id));
+            });
+            if (window.jQuery && window.jQuery.fn.select2) {
+                window.jQuery(mergeTarget).select2({
+                    width: '100%',
+                    dropdownParent: window.jQuery(modal),
+                    placeholder: messages.mergePlaceholder || '-- Select target department --',
+                });
+                window.jQuery(mergeTarget).off('change.deptMerge').on('change.deptMerge', updateConfirm);
+            }
+        };
+
         const render = data => {
             element('Name').textContent = data.name;
             confirmName.value = '';
@@ -123,7 +179,6 @@
             }));
             element('Blockers').hidden = data.blockers.length === 0;
             element('Corrections').hidden = !data.can_change_positions && !data.can_change_employees;
-            element('FooterCorrections').hidden = !data.can_change_positions && !data.can_change_employees;
             element('CorrectEmployees').hidden = !data.can_change_employees;
             element('CorrectPositions').hidden = !data.can_change_positions || !data.positions_count;
             element('RemoveOption').hidden = !data.positions_count || !data.can_remove_positions;
@@ -134,10 +189,32 @@
             element('UnlinkOption').hidden = unlinkable.length === 0;
             element('UnlinkCount').textContent = unlinkable.reduce((total, blocker) => total + blocker.count, 0);
             unlink.checked = false;
+
+            populateMergeTargets(data.merge_targets || []);
+            if (mergeSummary) {
+                const totalEmps = (data.assignments || []).reduce((sum, a) => sum + Number(a.employee_count || 0), 0);
+                const totalRecords = (data.blockers || []).reduce((sum, b) => sum + Number(b.count || 0), 0);
+                mergeSummary.textContent = (messages.mergeAutoSummary || '')
+                    .replace(':employees', totalEmps)
+                    .replace(':positions', data.positions_count || 0)
+                    .replace(':records', totalRecords);
+                mergeSummary.hidden = !messages.mergeAutoSummary;
+            }
+            const hasTargets = (data.merge_targets || []).length > 0;
+            const hasDataToMerge = data.blockers.length > 0 || data.positions_count > 0;
+            if (modeMerge && modeDirect) {
+                modeMerge.disabled = !hasTargets;
+                modeMerge.checked = hasTargets && hasDataToMerge;
+                modeDirect.checked = !modeMerge.checked;
+            }
+
             element('Details').hidden = false;
-            updateConfirm();
-            confirmName.focus();
+            syncModeUI();
+            if (!isMergeMode()) {
+                confirmName.focus();
+            }
         };
+
         const load = async () => {
             const requestVersion = ++version;
             controller?.abort(); controller = new AbortController();
@@ -167,6 +244,9 @@
             load();
         });
         refresh.addEventListener('click', load);
+        if (modeMerge) modeMerge.addEventListener('change', syncModeUI);
+        if (modeDirect) modeDirect.addEventListener('change', syncModeUI);
+        if (mergeTarget) mergeTarget.addEventListener('change', updateConfirm);
         element('CorrectPositions').addEventListener('click', () => {
             element('Positions').scrollIntoView({behavior: 'smooth', block: 'start'});
             element('Positions').querySelector('button:not(:disabled)')?.focus();
@@ -194,17 +274,20 @@
         confirm.addEventListener('click', async () => {
             if (confirm.disabled) return;
             deleting = true; updateConfirm(); refresh.disabled = true; element('Error').hidden = true;
+            const payload = isMergeMode()
+                ? {merge_target_id: Number(mergeTarget.value)}
+                : {remove_positions: remove.checked, unlink_records: unlink.checked};
             try {
                 const response = await fetch(url, {
                     method: 'DELETE',
                     headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content},
-                    body: JSON.stringify({remove_positions: remove.checked, unlink_records: unlink.checked}),
+                    body: JSON.stringify(payload),
                 });
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.message || messages.failed);
                 deleting = false;
                 window.bootstrap.Modal.getOrCreateInstance(modal).hide();
-                document.dispatchEvent(new CustomEvent('department:deleted'));
+                document.dispatchEvent(new CustomEvent('department:deleted', {detail: data}));
             } catch (error) {
                 showError(error.message || messages.failed);
             } finally {
