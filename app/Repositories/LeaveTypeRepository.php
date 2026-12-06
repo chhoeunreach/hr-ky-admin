@@ -74,15 +74,76 @@ class LeaveTypeRepository
         return LeaveType::with($with)
             ->leftJoin('branches', 'branches.id', '=', 'leave_types.branch_id')
             ->select($selectedColumns)
-            ->when(isset($filterParameters['branch_id']), function ($query) use ($filterParameters) {
-                $query->where('leave_types.branch_id', $filterParameters['branch_id']);
+            ->when(isset($filterParameters['branch_id']) && !empty($filterParameters['branch_id']), function ($query) use ($filterParameters) {
+                $branchIds = is_array($filterParameters['branch_id']) ? array_filter($filterParameters['branch_id']) : [$filterParameters['branch_id']];
+                if (!empty($branchIds)) {
+                    $query->whereIn('leave_types.branch_id', $branchIds);
+                }
             })
-            ->when(isset($filterParameters['type']), function($query) use ($filterParameters){
+            ->when(isset($filterParameters['type']) && $filterParameters['type'] !== '', function($query) use ($filterParameters){
                 $query->where('leave_types.name', 'like', '%' . $filterParameters['type'] . '%');
             })
             ->orderBy('branches.name')
             ->orderBy('leave_types.name')
             ->get();
+    }
+
+    public function getGroupedLeaveTypes(array $filterParameters)
+    {
+        $branchIds = collect(is_array($filterParameters['branch_id'] ?? null) ? $filterParameters['branch_id'] : [$filterParameters['branch_id'] ?? null])
+            ->filter(fn ($v) => $v !== null && $v !== '' && $v !== '__all__')
+            ->map(fn ($v) => (int) $v)
+            ->values()
+            ->all();
+
+        $all = LeaveType::with(['branch:id,name'])
+            ->when(! empty($branchIds), fn ($q) => $q->whereIn('branch_id', $branchIds))
+            ->when(! empty($filterParameters['type']), fn ($q) => $q->where('name', 'like', '%' . trim((string) $filterParameters['type']) . '%'))
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get();
+
+        if ($all->isEmpty()) {
+            return collect();
+        }
+
+        $reqCounts = \Illuminate\Support\Facades\Schema::hasTable('leave_requests_master')
+            ? DB::table('leave_requests_master')
+                ->whereIn('leave_type_id', $all->pluck('id'))
+                ->select('leave_type_id')
+                ->selectRaw('COUNT(*) as cnt')
+                ->groupBy('leave_type_id')
+                ->pluck('cnt', 'leave_type_id')
+            : collect();
+
+        $grouped = $all->groupBy(function ($lt) {
+            return $lt->leave_type_group_id
+                ? 'g:' . $lt->leave_type_group_id
+                : 'n:' . mb_strtolower(trim((string) $lt->name));
+        });
+
+        return $grouped->map(function ($group) use ($reqCounts) {
+            $rep = clone $group->first();
+            $branches = $group->pluck('branch')->filter()->unique('id')->sortBy('name')->values();
+            $totalRequests = $group->sum(fn ($lt) => (int) ($reqCounts[$lt->id] ?? 0));
+            $allocValues = $group->pluck('leave_allocated')->filter(fn ($v) => $v !== null && $v !== '')->map(fn ($v) => (int) $v)->unique()->sort()->values();
+
+            $allocatedSummary = '-';
+            if ($allocValues->count() === 1) {
+                $allocatedSummary = number_format($allocValues->first());
+            } elseif ($allocValues->count() > 1) {
+                $allocatedSummary = number_format($allocValues->first()) . ' – ' . number_format($allocValues->last());
+            }
+
+            $rep->setRelation('branches', $branches);
+            $rep->setRelation('groupEntries', $group);
+            $rep->requests_count = $totalRequests;
+            $rep->allocated_summary = $allocatedSummary;
+            $rep->is_paid_any = $allocValues->isNotEmpty();
+            $rep->is_active = $group->contains(fn ($lt) => (int) $lt->is_active === 1) ? 1 : 0;
+
+            return $rep;
+        })->values();
     }
 
     public function exportLeaveTypes($select = ['*'], $with = [])

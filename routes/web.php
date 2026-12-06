@@ -492,6 +492,7 @@ Route::group([
         Route::get('leaves/toggle-status/{id}', [LeaveTypeController::class, 'toggleStatus'])->name('leaves.toggle-status');
         Route::get('leaves/toggle-early-exit/{id}', [LeaveTypeController::class, 'toggleEarlyExit'])->name('leaves.toggle-early-exit');
         Route::get('leaves/delete/{id}', [LeaveTypeController::class, 'delete'])->name('leaves.delete');
+        Route::delete('leaves/delete/{id}', [LeaveTypeController::class, 'delete']);
         Route::get('leaves/get-leave-types/{earlyExitStatus}', [LeaveTypeController::class, 'getLeaveTypesBasedOnEarlyExitStatus']);
         Route::get('leaves/get-gender-leave-types/{branchId}/{gender}', [LeaveTypeController::class, 'getGenderSpecificLeaveTypes'])->name('leaves.gender-data');
         Route::get('leaves/get-employee-leave-types/{employeeId}', [LeaveTypeController::class, 'getEmployeeLeaveTypes'])->name('leaves.employee-data');

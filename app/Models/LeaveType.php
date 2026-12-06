@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class LeaveType extends Model
 {
@@ -22,6 +23,7 @@ class LeaveType extends Model
         'slug',
         'leave_allocated',
         'company_id',
+        'leave_type_group_id',
         'is_active',
         'early_exit',
         'created_by',
@@ -80,6 +82,32 @@ class LeaveType extends Model
     public function branch(): BelongsTo
     {
         return $this->belongsTo(Branch::class, 'branch_id', 'id');
+    }
+
+    public function leaveTypeGroup(): BelongsTo
+    {
+        return $this->belongsTo(LeaveTypeGroup::class, 'leave_type_group_id', 'id');
+    }
+
+    public static function uniqueSlug(string $name, ?int $branchId = null, ?int $ignoreId = null): string
+    {
+        $base = Str::slug($name);
+        if ($base === '') {
+            $base = 'leave-type';
+        }
+
+        $candidate = $branchId ? "{$base}-b{$branchId}" : $base;
+        $suffix = 1;
+        while (
+            static::withoutGlobalScopes()
+                ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
+                ->where('slug', $candidate)
+                ->exists()
+        ) {
+            $candidate = "{$base}-" . ($branchId ? "b{$branchId}-" : '') . $suffix++;
+        }
+
+        return $candidate;
     }
 
 }
