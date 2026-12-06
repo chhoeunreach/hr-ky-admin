@@ -52,6 +52,7 @@ class SendBirthdayNotification extends Command
                         'role_ids' => $template->role_ids,
                         'branch_ids' => $template->branch_ids,
                         'department_ids' => $template->department_ids,
+                        'employee_ids' => $template->employee_ids,
                         'priority' => $template->priority,
                         'display_policy' => 'once',
                         'is_active' => true,

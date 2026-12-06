@@ -11,19 +11,10 @@ class FlashViewAlert
 {
     public function send(FlashView $flashView): array
     {
-        $roleIds = array_values(array_filter(array_map('intval', (array) $flashView->role_ids)));
-        $branchIds = array_values(array_filter(array_map('intval', (array) $flashView->branch_ids)));
-        $departmentIds = array_values(array_filter(array_map('intval', (array) $flashView->department_ids)));
-
-        $audience = User::withoutGlobalScopes()
-            ->when($flashView->birthday_company_id !== null,
-                fn ($query) => $query->where('company_id', $flashView->birthday_company_id))
+        $audience = $flashView->matchingRecipients(User::withoutGlobalScopes()
             ->whereNull('deleted_at')
             ->where('status', 'verified')
-            ->where('is_active', 1)
-            ->when($roleIds, fn ($query) => $query->whereIn('role_id', $roleIds))
-            ->when($branchIds, fn ($query) => $query->whereIn('branch_id', $branchIds))
-            ->when($departmentIds, fn ($query) => $query->whereIn('department_id', $departmentIds));
+            ->where('is_active', 1));
 
         // SPAuthGateMW grants full API access to these privileged roles even
         // when their permissions are not individually assigned in the pivot.

@@ -18,10 +18,12 @@ use App\Services\Community\FlashViewSlideshow;
 use App\Services\Community\UploadedMediaUrl;
 use Illuminate\Support\Arr;
 use Illuminate\Http\Request;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class CommunityController extends Controller
 {
@@ -64,6 +66,7 @@ class CommunityController extends Controller
         $roleIds = $items->getCollection()->flatMap(fn ($item) => (array) $item->role_ids)->unique()->values();
         $branchIds = $items->getCollection()->flatMap(fn ($item) => (array) $item->branch_ids)->unique()->values();
         $departmentIds = $items->getCollection()->flatMap(fn ($item) => (array) $item->department_ids)->unique()->values();
+        $employeeIds = $items->getCollection()->flatMap(fn ($item) => (array) $item->employee_ids)->unique()->values();
 
         return view('admin.community.flashes', [
             'items' => $items,
@@ -76,6 +79,7 @@ class CommunityController extends Controller
             'roleNames' => Role::whereIn('id', $roleIds)->pluck('name', 'id')->all(),
             'branchNames' => Branch::withoutGlobalScopes()->whereIn('id', $branchIds)->pluck('name', 'id')->all(),
             'departmentNames' => Department::withoutGlobalScopes()->whereIn('id', $departmentIds)->pluck('dept_name', 'id')->all(),
+            'employeeNames' => $this->selectableFlashEmployees()->whereIn('id', $employeeIds)->pluck('name', 'id')->all(),
         ]);
     }
 
@@ -86,6 +90,8 @@ class CommunityController extends Controller
         $slideUrls = $flashView?->media_type === 'slideshow'
             ? $flashView->slides->map(fn ($slide) => app(UploadedMediaUrl::class)->resolve($slide->media_url))->all()
             : [];
+        $selectedEmployeeIds = array_slice((array) old('employee_ids', $flashView?->employee_ids ?? []), 0, 200);
+        $selectedEmployeeIds = array_values(array_unique(array_map('intval', array_filter($selectedEmployeeIds, 'is_scalar'))));
         return view('admin.community.flash-form', ['item' => $flashView ?? new FlashView,
             'companies' => Company::query()
                 ->when(!auth('admin')->check(), fn ($query) => $query->whereKey(auth()->user()?->company_id ?? 0))
@@ -94,14 +100,51 @@ class CommunityController extends Controller
             'branches' => Branch::withoutGlobalScopes()->orderBy('name')->get(['id', 'name']),
             'departments' => Department::withoutGlobalScopes()->orderBy('dept_name')->get(['id', 'dept_name', 'branch_id']),
             'types' => FlashView::TYPES,
+            'selectedEmployeeIds' => $selectedEmployeeIds,
+            'employeeNames' => $this->selectableFlashEmployees()->whereIn('id', $selectedEmployeeIds)->pluck('name', 'id')->all(),
             'slideUrls' => $slideUrls]);
+    }
+
+    public function flashEmployees(Request $request)
+    {
+        $this->authorize('flash_view.manage');
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'birthday_company_id' => ['nullable', 'integer', 'min:1'],
+            'role_ids' => ['nullable', 'array'], 'role_ids.*' => ['integer', 'min:1'],
+            'branch_ids' => ['nullable', 'array'], 'branch_ids.*' => ['integer', 'min:1'],
+            'department_ids' => ['nullable', 'array'], 'department_ids.*' => ['integer', 'min:1'],
+        ]);
+        $audience = new FlashView(Arr::only($filters, ['birthday_company_id', 'role_ids', 'branch_ids', 'department_ids']));
+        $term = trim($filters['q'] ?? '');
+        $search = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $term).'%';
+        $employees = $audience->matchingRecipients($this->selectableFlashEmployees())
+            ->when($term !== '', fn ($query) => $query->where(fn ($query) => $query
+                ->whereRaw("name LIKE ? ESCAPE '!'", [$search])
+                ->orWhereRaw("employee_code LIKE ? ESCAPE '!'", [$search])))
+            ->orderBy('name')->orderBy('id')->simplePaginate(25, ['id', 'name', 'employee_code']);
+
+        return response()->json([
+            'data' => $employees->getCollection()->map(fn ($employee) => $employee->only(['id', 'name', 'employee_code'])),
+            'has_more' => $employees->hasMorePages(),
+        ]);
+    }
+
+    private function selectableFlashEmployees(): Builder
+    {
+        return User::withoutGlobalScopes()
+            ->whereNull('deleted_at')
+            ->where('status', 'verified')
+            ->where('is_active', 1)
+            ->when(!auth('admin')->check(), fn ($query) => $query->where('company_id', auth()->user()?->company_id ?? 0));
     }
 
     public function saveFlash(Request $request, CommunityMedia $media, FlashViewSlideshow $slideshow, ?FlashView $flashView = null)
     {
         $this->authorize('flash_view.manage');
         $this->authorizeBirthdayCompany($flashView);
-        $request->merge(['role_ids' => $request->input('role_ids', [])]);
+        $request->mergeIfMissing(['role_ids' => [], 'branch_ids' => [], 'department_ids' => [], 'employee_ids' => []]);
         $birthday = in_array($request->input('birthday_mode'), ['manual', 'automatic'], true);
         $settings = $request->validate([
             'title' => ['required', 'string', 'max:180'],
@@ -110,6 +153,7 @@ class CommunityController extends Controller
             'role_ids' => ['nullable', 'array'], 'role_ids.*' => ['integer', 'exists:roles,id'],
             'branch_ids' => ['nullable', 'array'], 'branch_ids.*' => ['integer', 'exists:branches,id'],
             'department_ids' => ['nullable', 'array'], 'department_ids.*' => ['integer', 'exists:departments,id'],
+            'employee_ids' => ['nullable', 'array', 'max:200'], 'employee_ids.*' => ['integer', 'min:1', 'distinct'],
             'starts_at' => ['nullable', 'date'], 'ends_at' => ['nullable', 'date', Rule::when($request->filled('starts_at'), 'after:starts_at')],
             'priority' => ['required', 'integer', 'between:-1000,1000'],
             'birthday_mode' => ['nullable', Rule::in(['standard', 'manual', 'automatic'])],
@@ -123,6 +167,13 @@ class CommunityController extends Controller
         $settings['role_ids'] = array_map('intval', $settings['role_ids'] ?? []);
         $settings['branch_ids'] = array_map('intval', $settings['branch_ids'] ?? []);
         $settings['department_ids'] = array_map('intval', $settings['department_ids'] ?? []);
+        $settings['employee_ids'] = array_values(array_map('intval', $settings['employee_ids'] ?? [])) ?: null;
+        if ($settings['employee_ids'] && (new FlashView($settings))
+            ->matchingRecipients($this->selectableFlashEmployees())->count() !== count($settings['employee_ids'])) {
+            throw ValidationException::withMessages([
+                'employee_ids' => 'Choose active employees who match the selected roles, branches, and departments.',
+            ]);
+        }
         $settings['is_active'] = $request->boolean('is_active');
         $settings['starts_at'] = $request->filled('starts_at') ? $request->starts_at : null;
         $settings['ends_at'] = $request->filled('ends_at') ? $request->ends_at : null;
@@ -262,7 +313,7 @@ class CommunityController extends Controller
         $access = (int) ($delivery['access_count'] ?? 0);
 
         if ($audience === 0) {
-            return 'No active employees match the selected roles, branches, and departments.';
+            return 'No active employees match the selected audience filters.';
         }
         if ($tokens === 0 && $access === 0) {
             return $audience.' active employee(s) match the audience, but none have both a push token and Flash View access ('.$tokens.' with tokens; '.$access.' with access). Register mobile push tokens and grant the Flash View menu and view permissions to the audience roles.';

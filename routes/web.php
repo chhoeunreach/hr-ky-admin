@@ -169,6 +169,7 @@ Route::group([
         Route::controller(\App\Http\Controllers\Web\CommunityController::class)->prefix('community')->name('community.')->group(function () {
             Route::get('flash-views', 'flashes')->name('flashes');
             Route::get('flash-views/create', 'editFlash')->name('flash-create');
+            Route::get('flash-views/employees', 'flashEmployees')->name('flash-employees');
             Route::get('flash-views/{flashView}/edit', 'editFlash')->name('flash-edit');
             Route::post('flash-views', 'saveFlash')->name('flash-store');
             Route::post('flash-views/{flashView}', 'saveFlash')->name('flash-update');

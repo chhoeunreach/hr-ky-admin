@@ -42,6 +42,7 @@ class CommunityFeatureTest extends TestCase
         Schema::create('users', function (Blueprint $t) {
             $t->id(); $t->softDeletes(); $t->string('name'); $t->string('avatar')->nullable(); $t->integer('company_id')->nullable(); $t->integer('role_id')->nullable(); $t->integer('branch_id')->nullable(); $t->integer('department_id')->nullable();
             $t->date('dob')->nullable(); $t->boolean('is_active')->default(true); $t->string('status')->default('verified');
+            $t->string('employee_code')->nullable(); $t->string('fcm_token')->nullable();
         });
         Schema::create('roles', function (Blueprint $t) { $t->id(); $t->string('name'); $t->string('slug'); });
         Schema::create('permission_group_types', function (Blueprint $t) { $t->id(); $t->string('name'); $t->string('slug'); });
@@ -59,6 +60,7 @@ class CommunityFeatureTest extends TestCase
         (require __DIR__.'/../../database/migrations/2026_11_11_000003_add_flash_view_targeting_and_alerts.php')->up();
         (require __DIR__.'/../../database/migrations/2026_12_06_180000_add_birthday_delivery_to_flash_views.php')->up();
         (require __DIR__.'/../../database/migrations/2026_12_06_190000_create_flash_view_slides.php')->up();
+        (require __DIR__.'/../../database/migrations/2026_12_06_200000_add_employee_audience_to_flash_views.php')->up();
         (require __DIR__.'/../../database/migrations/2026_11_11_000005_expand_social_feed_features.php')->up();
         (require __DIR__.'/../../database/migrations/2026_11_11_000006_add_social_polls.php')->up();
         (require __DIR__.'/../../database/migrations/2026_11_11_000007_add_social_post_preferences.php')->up();
@@ -72,6 +74,7 @@ class CommunityFeatureTest extends TestCase
         Route::middleware(\Illuminate\Routing\Middleware\SubstituteBindings::class)->group(function () {
         Route::post('/_test/community/flash',[CommunityController::class,'saveFlash']);
         Route::post('/_test/community/flash/{flashView}',[CommunityController::class,'saveFlash']);
+        Route::get('/_test/community/flash/employees',[CommunityController::class,'flashEmployees']);
         Route::delete('/_test/community/posts/{post}',[CommunityController::class,'deletePost']);
         });
     }
@@ -391,6 +394,51 @@ class CommunityFeatureTest extends TestCase
         $this->assertFalse($flash->fresh()->visibleTo(User::findOrFail(11)));
         $this->assertFalse($flash->fresh()->visibleTo(User::findOrFail(12)));
     }
+
+    public function test_flash_employee_picker_and_delivery_apply_the_same_audience_filters(): void
+    {
+        $lookup = '/_test/community/flash/employees';
+        $this->getJson($lookup)->assertForbidden();
+        $this->abilities = ['flash_view.manage', 'mobile.menu.flash-view', 'flash_view.view'];
+        Schema::create('branches', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+        });
+        DB::table('branches')->insert([['id' => 3, 'name' => 'Main'], ['id' => 9, 'name' => 'West']]);
+        DB::table('users')->where('id', 10)->update(['branch_id' => 3, 'employee_code' => 'EMP-010']);
+        DB::table('users')->where('id', 11)->update(['branch_id' => 9, 'employee_code' => 'EMP-011']);
+        DB::table('users')->where('id', 12)->update(['branch_id' => 3, 'employee_code' => 'EMP-012']);
+
+        $this->getJson($lookup.'?role_ids[]=2&branch_ids[]=3&q=EMP-01')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', 10);
+        $this->getJson($lookup.'?q=Colleague')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', 11);
+
+        $payload = [
+            'title' => 'Selected employee', 'body' => 'Team update', 'media_type' => 'text',
+            'display_policy' => 'session', 'priority' => 1, 'is_active' => true,
+            'role_ids' => [2], 'branch_ids' => [3],
+        ];
+        foreach ([11, 12] as $excluded) {
+            $this->postJson('/_test/community/flash', $payload + ['employee_ids' => [$excluded]])->assertUnprocessable();
+        }
+        $this->post('/_test/community/flash', $payload + ['employee_ids' => [10]])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $flash = FlashView::sole();
+        $this->assertSame([10], $flash->employee_ids);
+
+        $popup = '/api/flash-views?id='.$flash->id;
+        Passport::actingAs(User::findOrFail(10));
+        $this->getJson($popup)->assertOk()->assertJsonPath('data.0.id', $flash->id)
+            ->assertJsonMissingPath('data.0.employee_ids');
+        Passport::actingAs(User::findOrFail(11));
+        $this->getJson($popup)->assertOk()->assertJsonCount(0, 'data');
+
+        DB::table('users')->where('id', 11)->update(['branch_id' => 3]);
+        Passport::actingAs(User::findOrFail(11));
+        $this->getJson($popup)->assertOk()->assertJsonCount(0, 'data');
+        $this->assertSame(1, app(FlashViewAlert::class)->send($flash)['audience_count']);
+    }
     public function test_post_background_is_stored_validated_and_exposed(): void
     {
         $this->grantFeed();
@@ -518,6 +566,8 @@ class CommunityFeatureTest extends TestCase
                 'types'=>CommunityMedia::TYPES,'errors'=>$errors])->render();
             $this->assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt;',$html);
             $this->assertStringContainsString('name="role_ids[]"',$html);
+            $this->assertStringContainsString('id="employee-dropdown"', $html);
+            $this->assertStringContainsString('id="employee-search"', $html);
             $this->assertStringContainsString('name="show_again"',$html);
             $html = view('admin.community.flashes',['items'=>FlashView::paginate(20),'errors'=>$errors])->render();
             $this->assertStringContainsString('Flash View popups',$html);

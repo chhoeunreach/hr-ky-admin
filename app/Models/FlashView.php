@@ -38,12 +38,14 @@ class FlashView extends Model
     }
 
     protected $appends = ['playback_url'];
+    protected $hidden = ['employee_ids'];
 
     protected $guarded = ['id'];
     protected $casts = [
         'role_ids' => 'array',
         'branch_ids' => 'array',
         'department_ids' => 'array',
+        'employee_ids' => 'array',
         'is_active' => 'boolean',
         'is_birthday_template' => 'boolean',
         'starts_at' => 'datetime',
@@ -70,14 +72,44 @@ class FlashView extends Model
 
     public function visibleTo(User $user): bool
     {
-        $matches = static function ($value, $selected): bool {
-            $selected = array_values(array_filter(array_map('intval', (array) $selected)));
-            return !$selected || in_array((int) $value, $selected, true);
-        };
+        if ($this->birthday_company_id !== null && (int) $user->company_id !== (int) $this->birthday_company_id) {
+            return false;
+        }
 
-        return ($this->birthday_company_id === null || (int) $user->company_id === (int) $this->birthday_company_id)
-            && $matches($user->role_id, $this->role_ids)
-            && $matches($user->branch_id, $this->branch_ids)
-            && $matches($user->department_id, $this->department_ids);
+        foreach ($this->recipientFilters() as $column => $ids) {
+            if ($ids && !in_array((int) $user->{$column}, $ids, true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public function matchingRecipients(Builder $query): Builder
+    {
+        if ($this->birthday_company_id !== null) {
+            $query->where('company_id', $this->birthday_company_id);
+        }
+
+        foreach ($this->recipientFilters() as $column => $ids) {
+            if ($ids) {
+                $query->whereIn($column, $ids);
+            }
+        }
+
+        return $query;
+    }
+
+    private function recipientFilters(): array
+    {
+        return array_map(
+            fn ($ids) => array_values(array_filter(array_map('intval', (array) $ids))),
+            [
+                'role_id' => $this->role_ids,
+                'branch_id' => $this->branch_ids,
+                'department_id' => $this->department_ids,
+                'id' => $this->employee_ids,
+            ],
+        );
     }
 }

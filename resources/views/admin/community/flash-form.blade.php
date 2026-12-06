@@ -9,6 +9,7 @@
 @media(max-width:991px){.fv-preview{position:static}}
 @media(max-width:767px){.fv-audience-modal-grid{grid-template-columns:1fr}.fv-audience-dialog{max-height:94vh}.fv-audience-dialog-body{max-height:calc(94vh - 132px);padding:14px}.fv-audience-launcher{align-items:flex-start}.fv-audience-launcher .btn{flex:0 0 auto}}
 .fv-form .invalid-feedback{display:block;font-size:.78rem;margin-top:-9px;margin-bottom:12px}.fv-form .is-invalid{border-color:#dc3545}.fv-form .is-invalid:focus{border-color:#dc3545;box-shadow:0 0 0 .2rem rgba(220,53,69,.12)}.fv-example-box{border:1px solid #cfe8e5;border-radius:10px;background:#f3fbfa;color:#35656b;padding:10px 12px;font-size:.79rem;line-height:1.55;margin-bottom:15px}.fv-example-box strong{color:#1d5158}.fv-example-box code{color:#155e63;background:#e1f3f0;padding:1px 4px;border-radius:4px}
+.fv-audience-picker{margin-bottom:0}.fv-audience-picker summary{cursor:pointer;color:#334860;font-weight:650}.fv-audience-picker summary span{float:right;font-size:.76rem;font-weight:500;color:#64778b}.fv-audience-chips{max-height:120px;overflow:auto}.fv-audience-chips:empty,.fv-audience-options:empty{display:none}
 </style>
 @endsection
 @section('main-content')
@@ -69,17 +70,67 @@
 <div class="row"><div class="col-md-8"><label class="form-label" for="link_url">Button URL <span class="text-muted fw-normal">(optional, HTTPS)</span></label><input class="form-control mb-3 @error('link_url') is-invalid @enderror" id="link_url" type="url" name="link_url" value="{{ old('link_url', $item->link_url) }}" placeholder="https://hr.example.com/policy" aria-describedby="link-url-error">@error('link_url')<div id="link-url-error" class="invalid-feedback">{{ $message }}</div>@enderror</div><div class="col-md-4"><label class="form-label" for="link_label">Button label</label><input class="form-control mb-2 @error('link_label') is-invalid @enderror" id="link_label" name="link_label" maxlength="80" value="{{ old('link_label', $item->link_label) }}" placeholder="Learn more" aria-describedby="link-label-error">@error('link_label')<div id="link-label-error" class="invalid-feedback">{{ $message }}</div>@enderror</div></div>
 </div></div>
 <div class="card fv-section"><div class="card-body"><div class="fv-section-title"><span class="fv-step">3</span><div><h5>Audience</h5><p>Choose who receives the popup. Leave a filter empty to include everyone in that category.</p></div></div>
-@php($selectedRoleIds = array_map('intval', (array) old('role_ids', $item->role_ids ?? [])))
-@php($selectedBranchIds = array_map('intval', (array) old('branch_ids', $item->branch_ids ?? [])))
-@php($selectedDepartmentIds = array_map('intval', (array) old('department_ids', $item->department_ids ?? [])))
-@php($branchNameById = collect($branches ?? [])->mapWithKeys(fn ($branch) => [$branch->id => $branch->name]))
-<div class="fv-audience-launcher mb-3"><div><div class="fv-audience-launcher-title">Who should see this announcement?</div><div class="fv-audience-launcher-summary" id="audience-launcher-summary">All eligible employees</div><div class="fv-audience-launcher-count" id="audience-launcher-count">No filters selected</div></div><button class="btn btn-outline-primary" type="button" id="open-audience-dialog" aria-haspopup="dialog" aria-controls="audience-dialog"><i data-feather="users" class="me-1"></i>Select audience</button></div>
-<div class="fv-hint mb-0">Employees need both Flash View permissions. Within a filter, selections are alternatives; different selected filters are combined.</div>
-<dialog class="fv-audience-dialog" id="audience-dialog" aria-labelledby="audience-dialog-title"><div class="fv-audience-dialog-head"><div><h5 id="audience-dialog-title">Select announcement audience</h5><div class="small text-muted">Choose one or more options. Leave a group empty to include everyone in that group.</div></div><button class="btn btn-sm btn-light" type="button" data-close-audience aria-label="Close audience selector">&times;</button></div><div class="fv-audience-dialog-body"><div class="fv-audience-modal-grid">
-<div><label class="form-label" for="role-search">Roles</label><div class="fv-audience-picker {{ $errors->has('role_ids') || $errors->has('role_ids.*') ? 'border-danger' : '' }}" data-audience-picker data-group="Roles"><div class="fv-audience-tools"><input class="form-control" id="role-search" data-audience-search type="search" placeholder="Search roles…" autocomplete="off"><button class="btn btn-sm btn-outline-secondary" type="button" data-select-visible>Select visible</button></div><div class="fv-audience-summary"><span data-audience-count>0 selected · empty means all roles</span><button type="button" data-clear-audience>Clear all</button></div><div class="fv-audience-options">@foreach($roles as $role)<label class="fv-audience-option" data-audience-option data-label="{{ $role->name }}"><input type="checkbox" name="role_ids[]" value="{{ $role->id }}" data-audience-value @checked(in_array((int) $role->id, $selectedRoleIds, true))><span>{{ $role->name }}</span></label>@endforeach</div><div class="fv-audience-chips" data-audience-chips></div></div>@if($arrayError('role_ids'))<div class="fv-audience-error">{{ $arrayError('role_ids') }}</div>@endif</div>
-<div><label class="form-label" for="branch-search">Branches</label><div class="fv-audience-picker {{ $errors->has('branch_ids') || $errors->has('branch_ids.*') ? 'border-danger' : '' }}" data-audience-picker data-group="Branches"><div class="fv-audience-tools"><input class="form-control" id="branch-search" data-audience-search type="search" placeholder="Search branches…" autocomplete="off"><button class="btn btn-sm btn-outline-secondary" type="button" data-select-visible>Select visible</button></div><div class="fv-audience-summary"><span data-audience-count>0 selected · empty means all branches</span><button type="button" data-clear-audience>Clear all</button></div><div class="fv-audience-options">@foreach($branches ?? [] as $branch)<label class="fv-audience-option" data-audience-option data-label="{{ $branch->name }}"><input type="checkbox" name="branch_ids[]" value="{{ $branch->id }}" data-audience-value @checked(in_array((int) $branch->id, $selectedBranchIds, true))><span>{{ $branch->name }}</span></label>@endforeach</div><div class="fv-audience-chips" data-audience-chips></div></div>@if($arrayError('branch_ids'))<div class="fv-audience-error">{{ $arrayError('branch_ids') }}</div>@endif</div>
-<div><label class="form-label" for="department-search">Departments</label><div class="fv-audience-picker {{ $errors->has('department_ids') || $errors->has('department_ids.*') ? 'border-danger' : '' }}" data-audience-picker data-group="Departments"><div class="fv-audience-tools"><input class="form-control" id="department-search" data-audience-search type="search" placeholder="Search departments or branches…" autocomplete="off"><button class="btn btn-sm btn-outline-secondary" type="button" data-select-visible>Select visible</button></div><div class="fv-audience-summary"><span data-audience-count>0 selected · empty means all departments</span><button type="button" data-clear-audience>Clear all</button></div><div class="fv-audience-options">@foreach($departments ?? [] as $department)@php($departmentLabel = $department->dept_name.($branchNameById->has($department->branch_id) ? ' · '.$branchNameById[$department->branch_id] : ''))<label class="fv-audience-option" data-audience-option data-label="{{ $departmentLabel }}"><input type="checkbox" name="department_ids[]" value="{{ $department->id }}" data-audience-value @checked(in_array((int) $department->id, $selectedDepartmentIds, true))><span>{{ $departmentLabel }}</span></label>@endforeach</div><div class="fv-audience-chips" data-audience-chips></div></div>@if($arrayError('department_ids'))<div class="fv-audience-error">{{ $arrayError('department_ids') }}</div>@endif</div>
-</div><div class="fv-audience-target mt-3" aria-live="polite"><strong>Targeting summary:</strong> <span id="audience-preview">All roles, branches, and departments (employees still need Flash View access).</span></div><div class="small text-muted mt-2">If multiple filter groups are selected, an employee must match at least one selected option in every selected group.</div></div><div class="fv-audience-dialog-foot"><span class="small text-muted">Changes are included when you save the announcement.</span><button class="btn btn-primary" type="button" data-close-audience>Done</button></div></dialog>
+@php($branchOptions = collect($branches ?? [])->pluck('name', 'id'))
+@php($departmentOptions = collect($departments ?? [])->mapWithKeys(fn ($department) => [$department->id => $department->dept_name.($branchOptions->has($department->branch_id) ? ' · '.$branchOptions[$department->branch_id] : '')]))
+<div class="fv-audience-launcher mb-3">
+    <div id="audience-launcher-summary">All eligible employees</div>
+    <button class="btn btn-outline-primary" type="button" id="open-audience-dialog" aria-haspopup="dialog" aria-controls="audience-dialog">
+        <i data-feather="users" class="me-1"></i>Select audience
+    </button>
+</div>
+<dialog class="fv-audience-dialog" id="audience-dialog" aria-labelledby="audience-dialog-title"
+        data-employee-url="{{ route('admin.community.flash-employees') }}"
+        data-has-errors="{{ (bool) ($arrayError('role_ids') || $arrayError('branch_ids') || $arrayError('department_ids') || $arrayError('employee_ids')) }}">
+    <div class="fv-audience-dialog-head">
+        <div>
+            <h5 id="audience-dialog-title">Select announcement audience</h5>
+            <div class="small text-muted">Employees must match every filter you set. Leave a filter empty to include all options.</div>
+        </div>
+        <button class="btn btn-sm btn-light" type="button" data-close-audience aria-label="Close audience selector">&times;</button>
+    </div>
+    <div class="fv-audience-dialog-body">
+        <div class="fv-audience-modal-grid">
+            @include('admin.community.flash-audience-filter', [
+                'group' => 'Roles', 'name' => 'role_ids', 'options' => collect($roles)->pluck('name', 'id'),
+                'selectedIds' => array_map('intval', (array) old('role_ids', $item->role_ids ?? [])),
+            ])
+            @include('admin.community.flash-audience-filter', [
+                'group' => 'Branches', 'name' => 'branch_ids', 'options' => $branchOptions,
+                'selectedIds' => array_map('intval', (array) old('branch_ids', $item->branch_ids ?? [])),
+            ])
+            @include('admin.community.flash-audience-filter', [
+                'group' => 'Departments', 'name' => 'department_ids', 'options' => $departmentOptions,
+                'selectedIds' => array_map('intval', (array) old('department_ids', $item->department_ids ?? [])),
+            ])
+        </div>
+        <div class="mt-3" data-audience-picker data-group="Employees" data-field="employee_ids">
+            <details class="fv-audience-picker {{ $arrayError('employee_ids') ? 'border-danger' : '' }}" id="employee-dropdown">
+                <summary>Employees <span data-audience-count>All matching</span></summary>
+                <label class="form-label mt-2" for="employee-search">Search by name or employee code</label>
+                <input class="form-control" id="employee-search" data-audience-search type="search" maxlength="100" autocomplete="off">
+                <div class="fv-audience-options" id="employee-options"></div>
+                <p class="small text-muted mb-0 mt-2" id="employee-search-status" role="status"></p>
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                    <button class="btn btn-sm btn-outline-secondary" type="button" id="employee-more" hidden>Show more</button>
+                    <button class="btn btn-sm btn-link" type="button" data-clear-audience>Clear</button>
+                </div>
+            </details>
+            <div id="selected-employees">
+                @foreach($selectedEmployeeIds ?? [] as $employeeId)
+                    <input type="hidden" name="employee_ids[]" value="{{ $employeeId }}" data-audience-value
+                           data-label="{{ $employeeNames[$employeeId] ?? 'Employee #'.$employeeId }}">
+                @endforeach
+            </div>
+            <div class="fv-audience-chips" data-audience-chips></div>
+            @if($arrayError('employee_ids'))<div class="fv-audience-error">{{ $arrayError('employee_ids') }}</div>@endif
+        </div>
+        <div class="fv-audience-target mt-3" id="audience-preview" aria-live="polite">All eligible employees</div>
+        <p class="small text-muted mt-2 mb-0">Employees also need Flash View access in the app.</p>
+    </div>
+    <div class="fv-audience-dialog-foot">
+        <button class="btn btn-primary ms-auto" type="button" data-close-audience>Done</button>
+    </div>
+</dialog>
 </div></div>
 <div class="card fv-section"><div class="card-body"><div class="fv-section-title"><span class="fv-step">4</span><div><h5>Timing and delivery</h5><p>Set the active period and how often employees see it.</p></div></div>
 <div class="row"><div class="col-md-6"><label class="form-label" for="starts_at">Start date and time <span class="text-muted fw-normal">({{ config('app.timezone') }})</span></label><input class="form-control mb-3 @error('starts_at') is-invalid @enderror" type="datetime-local" id="starts_at" name="starts_at" value="{{ old('starts_at', $item->starts_at?->format('Y-m-d\TH:i')) }}" aria-describedby="starts-error"><div class="fv-hint">Leave blank to start immediately. Example: <code>2026-11-15 08:00</code>.</div>@error('starts_at')<div id="starts-error" class="invalid-feedback">{{ $message }}</div>@enderror</div><div class="col-md-6"><label class="form-label" for="ends_at">End date and time</label><input class="form-control mb-3 @error('ends_at') is-invalid @enderror" type="datetime-local" id="ends_at" name="ends_at" value="{{ old('ends_at', $item->ends_at?->format('Y-m-d\TH:i')) }}" aria-describedby="ends-error"><div class="fv-hint">Leave blank for no end date. End must be after the start.</div>@error('ends_at')<div id="ends-error" class="invalid-feedback">{{ $message }}</div>@enderror</div></div>
@@ -269,70 +320,8 @@
   start.addEventListener('change', () => { end.min = start.value; });
   if (start.value) end.min = start.value;
 
-  const audiencePickers = [...document.querySelectorAll('[data-audience-picker]')];
-  const renderAudience = picker => {
-    const checkboxes = [...picker.querySelectorAll('[data-audience-value]')];
-    const chosen = checkboxes.filter(input => input.checked);
-    const count = picker.querySelector('[data-audience-count]');
-    const emptyHint = picker.dataset.group === 'Roles' ? 'empty means all roles' : `empty means all ${picker.dataset.group.toLowerCase()}`;
-    count.textContent = chosen.length ? `${chosen.length} selected` : `0 selected · ${emptyHint}`;
-
-    const chips = picker.querySelector('[data-audience-chips]');
-    chips.replaceChildren();
-    chosen.forEach(input => {
-      const label = input.closest('[data-audience-option]').dataset.label;
-      const chip = document.createElement('span'); chip.className = 'fv-audience-chip';
-      const text = document.createElement('span'); text.textContent = label;
-      const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '×'; remove.setAttribute('aria-label', `Remove ${label}`);
-      remove.addEventListener('click', () => { input.checked = false; renderAudience(picker); renderAudiencePreview(); });
-      chip.append(text, remove); chips.append(chip);
-    });
-    renderAudiencePreview();
-  };
-  const renderAudiencePreview = () => {
-    const groupCounts = audiencePickers.map(picker => {
-      const names = [...picker.querySelectorAll('[data-audience-value]:checked')]
-        .map(input => input.closest('[data-audience-option]').dataset.label);
-      return {name: picker.dataset.group, names};
-    }).filter(group => group.names.length);
-    const selectedGroups = groupCounts.map(group => `${group.name}: ${group.names.slice(0, 3).join(', ')}${group.names.length > 3 ? ` +${group.names.length - 3} more` : ''}`);
-    field('audience-launcher-summary').textContent = groupCounts.length
-      ? groupCounts.map(group => `${group.names.length} ${group.name.toLowerCase().replace(/s$/, '')}${group.names.length === 1 ? '' : 's'}`).join(' · ')
-      : 'All eligible employees';
-    field('audience-launcher-count').textContent = groupCounts.length
-      ? `${groupCounts.length} filter group${groupCounts.length === 1 ? '' : 's'} selected`
-      : 'No filters selected';
-    field('audience-preview').textContent = selectedGroups.length
-      ? `${selectedGroups.join(' · ')}. Employees must match every selected filter and have Flash View access.`
-      : 'All roles, branches, and departments (employees still need Flash View access).';
-  };
-
-  audiencePickers.forEach(picker => {
-    const search = picker.querySelector('[data-audience-search]');
-    const options = [...picker.querySelectorAll('[data-audience-option]')];
-    const applySearch = () => {
-      const term = search.value.trim().toLocaleLowerCase();
-      options.forEach(option => { option.hidden = !option.dataset.label.toLocaleLowerCase().includes(term); });
-    };
-    search.addEventListener('input', applySearch);
-    picker.querySelectorAll('[data-audience-value]').forEach(input => input.addEventListener('change', () => renderAudience(picker)));
-    picker.querySelector('[data-select-visible]').addEventListener('click', () => {
-      options.filter(option => !option.hidden).forEach(option => { option.querySelector('[data-audience-value]').checked = true; });
-      renderAudience(picker);
-    });
-    picker.querySelector('[data-clear-audience]').addEventListener('click', () => {
-      picker.querySelectorAll('[data-audience-value]').forEach(input => { input.checked = false; });
-      renderAudience(picker);
-    });
-    renderAudience(picker);
-  });
-  const audienceDialog = field('audience-dialog');
-  field('open-audience-dialog').addEventListener('click', () => audienceDialog.showModal());
-  audienceDialog.querySelectorAll('[data-close-audience]').forEach(button => button.addEventListener('click', () => audienceDialog.close()));
-  audienceDialog.addEventListener('click', event => { if (event.target === audienceDialog) audienceDialog.close(); });
-  const audienceHasErrors = @json($errors->has('role_ids') || $errors->has('role_ids.*') || $errors->has('branch_ids') || $errors->has('branch_ids.*') || $errors->has('department_ids') || $errors->has('department_ids.*'));
-  if (audienceHasErrors) audienceDialog.showModal();
   syncMediaFields();
 })();
 </script>
+<script src="{{ asset('assets/js/flash-audience.js') }}" defer></script>
 @endsection
