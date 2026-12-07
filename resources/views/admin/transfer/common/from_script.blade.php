@@ -84,27 +84,37 @@
 
         const loadEmployeeData = async () => {
             const selectedEmployeeId = $('#employee_id').val();
+            const selectedEmployee = $('#employee_id').find(':selected');
+            const fields = [
+                { selector: '#old_post_id', id: 'post_id', label: 'post' },
+                { selector: '#old_supervisor_id', id: 'supervisor_id', label: 'supervisor' },
+                { selector: '#old_office_time_id', id: 'office_time_id', label: 'office_time' },
+            ];
+
+            fields.forEach(field => $(field.selector).empty());
+            if ($('#old_branch_display').length) {
+                $('#old_branch_id').val(selectedEmployee.data('branch-id') || '');
+                $('#old_branch_display').val(selectedEmployee.data('branch-name') || '');
+                $('#old_department_id').val(selectedEmployee.data('department-id') || '');
+                $('#old_department_display').val(selectedEmployee.data('department-name') || '');
+            }
             if (!selectedEmployeeId) return;
-            let oldPostId = "{{  $transferDetail->old_post_id ?? '' }}";
-            let oldOfficeTimeId = "{{  $transferDetail->old_office_time_id ?? '' }}";
-            let oldSupervisorId = "{{  $transferDetail->old_supervisor_id ?? '' }}";
 
             try {
-
-                $.ajax({
+                const data = await $.ajax({
                     type: 'GET',
                     url: "{{ url('admin/transfer/get-user-data') }}" + '/' + selectedEmployeeId,
-                }).done(function (data) {
-
-
-                    $('#old_post_id').append('<option ' + ((data.id == oldPostId) ? "selected" : '') + ' value="' + data.post_id + '" >' + data.post + '</option>');
-                    $('#old_supervisor_id').append('<option ' + ((data.id == oldSupervisorId) ? "selected" : '') + ' value="' + data.supervisor_id + '" >' + data.supervisor + '</option>');
-                    $('#old_office_time_id').append('<option ' + ((data.id == oldOfficeTimeId) ? "selected" : '') + ' value="' + data.office_time_id + '" >' + data.office_time + '</option>');
                 });
 
-
+                fields.forEach(field => {
+                    const value = data[field.id];
+                    const label = data[field.label];
+                    if (value && label) {
+                        $(field.selector).append(new Option(label, value, true, true));
+                    }
+                });
             } catch (error) {
-
+                console.error('Error loading employee transfer details:', error);
             }
         };
 
@@ -114,6 +124,10 @@
         // Load employees when department is selected
         $('#old_department_id').change(loadEmployees);
         $('#employee_id').change(loadEmployeeData);
+        if ($('#employee_id').length) {
+            $('#employee_id').select2();
+            $('#employee_id').trigger('change');
+        }
     });
 
     document.getElementById('withNotification').addEventListener('click', function (event) {

@@ -56,6 +56,13 @@
                        class="nav-link {{request()->routeIs('admin.attendance.export') ? 'active' : ''}}">{{ __('index.attendance_report') }}</a>
                 </li>
                 @endcanany
+                @can('attendance_setting')
+                <li class="nav-item">
+                    <a href="{{ route('admin.attendance.popup-videos.index') }}"
+                       data-href="{{ route('admin.attendance.popup-videos.index') }}"
+                       class="nav-link {{ request()->routeIs('admin.attendance.popup-videos.*') ? 'active' : '' }}">Popup Video វត្តមាន</a>
+                </li>
+                @endcan
 
             </ul>
         </div>

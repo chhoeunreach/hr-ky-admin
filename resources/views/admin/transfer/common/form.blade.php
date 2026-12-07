@@ -1,6 +1,35 @@
 @php use App\Helpers\AppHelper; @endphp
 <div class="row">
 
+    @if(!isset($transferDetail))
+        <div class="col-lg-4 mb-4">
+            <label for="employee_id" class="form-label">{{ __('index.employee') }} <span style="color: red">*</span></label>
+            <select class="form-select" id="employee_id" name="employee_id" required>
+                <option value="" selected disabled>{{ __('index.select_employee') }}</option>
+                @foreach($employees ?? [] as $user)
+                    <option value="{{ $user->id }}"
+                            data-branch-id="{{ $user->branch_id }}"
+                            data-branch-name="{{ $user->branch->name ?? '' }}"
+                            data-department-id="{{ $user->department_id }}"
+                            data-department-name="{{ $user->department->dept_name ?? '' }}"
+                            {{ old('employee_id') == $user->id ? 'selected' : '' }}>
+                        {{ ucfirst($user->name) }}{{ $user->username ? ' (' . $user->username . ')' : '' }}
+                    </option>
+                @endforeach
+            </select>
+        </div>
+        <div class="col-lg-4 col-md-6 mb-4">
+            <label for="old_branch_display" class="form-label">{{ __('index.branch') }} <span style="color: red">*</span></label>
+            <input type="text" class="form-control" id="old_branch_display" placeholder="{{ __('index.select_branch') }}" readonly>
+            <input type="hidden" id="old_branch_id" name="old_branch_id" value="{{ old('old_branch_id') }}">
+        </div>
+        <div class="col-lg-4 col-md-6 mb-4">
+            <label for="old_department_display" class="form-label">{{ __('index.department') }} <span style="color: red">*</span></label>
+            <input type="text" class="form-control" id="old_department_display" placeholder="{{ __('index.select_department') }}" readonly>
+            <input type="hidden" id="old_department_id" name="old_department_id" value="{{ old('old_department_id') }}">
+        </div>
+    @else
+
     <div class="col-lg-4 col-md-6 mb-4">
         <label for="old_branch_id" class="form-label">{{ __('index.branch') }} <span style="color: red">*</span></label>
         <select class="form-select" id="old_branch_id" name="old_branch_id">
@@ -46,6 +75,7 @@
             @endif
         </select>
     </div>
+    @endif
 
     <div class="col-lg-4 mb-4">
         <label for="old_post_id" class="form-label">{{ __('index.post') }} <span style="color: red">*</span></label>

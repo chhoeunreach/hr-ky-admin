@@ -83,9 +83,13 @@ class TransferController extends Controller
             $isBsEnabled = AppHelper::ifDateInBsEnabled();
             $selectBranch = ['id', 'name'];
             $branch = $this->branchRepository->getLoggedInUserCompanyBranches($companyId, $selectBranch);
+            $employees = $this->userRepository->getAllVerifiedEmployeesExceptAdminOfCompany(
+                ['id', 'name', 'username', 'branch_id', 'department_id'],
+                ['branch:id,name', 'department:id,dept_name']
+            );
             $status = HrSetupStatusEnum::cases();
 
-            return view($this->view . 'create', compact('branch', 'isBsEnabled', 'status'));
+            return view($this->view . 'create', compact('branch', 'employees', 'isBsEnabled', 'status'));
         } catch (Exception $exception) {
             return redirect()->back()->with('danger', $exception->getMessage());
         }

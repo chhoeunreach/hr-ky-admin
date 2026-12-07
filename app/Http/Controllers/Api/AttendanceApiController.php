@@ -8,6 +8,7 @@ use App\Helpers\AppHelper;
 use App\Helpers\AttendanceHelper;
 use App\Http\Controllers\Controller;
 use App\Models\Attendance;
+use App\Models\AttendancePopupVideo;
 use App\Models\AttendanceSetting;
 use App\Models\KioskDevice;
 use App\Models\LeaveRequestMaster;
@@ -20,6 +21,7 @@ use App\Resources\Attendance\TodayAttendanceResource;
 use App\Resources\Dashboard\EmployeeTodayAttendance;
 use App\Services\Attendance\AttendanceService;
 use App\Services\Attendance\AttendanceLogService;
+use App\Services\Attendance\AttendancePopupVideoMatcher;
 use App\Services\Attendance\AttendanceTelegramNotificationService;
 use App\Services\Nfc\NfcService;
 use App\Services\Qr\QrCodeService;
@@ -51,7 +53,8 @@ class AttendanceApiController extends Controller
     protected QrCodeService $qrCodeService,
     protected NfcService $nfcService,
     protected AttendanceLogService $attendanceLogService,
-    protected AttendanceTelegramNotificationService $attendanceTelegramNotificationService)
+    protected AttendanceTelegramNotificationService $attendanceTelegramNotificationService,
+    protected AttendancePopupVideoMatcher $attendancePopupVideoMatcher)
     {}
 
     public function getEmployeeAllAttendanceDetailOfTheMonth(Request $request): JsonResponse
@@ -590,11 +593,50 @@ class AttendanceApiController extends Controller
             report($exception);
         }
 
-        return AppHelper::sendSuccessResponse($this->displayMessage, array_replace(
+        $popupVideo = null;
+        if ($this->attendanceForTelegram instanceof Attendance) {
+            $popupVideo = $this->attendancePopupVideoMatcher->matchForScan(
+                $userDetail,
+                $this->attendanceForTelegram,
+                $type,
+                $receivedAt,
+                !empty($locationValidation['is_branch_route_attendance']),
+            );
+        }
+
+        $responsePayload = array_replace(
             $this->data,
             $locationValidation,
             $this->attendanceResponseFields($this->attendanceForTelegram, $receivedAt, false),
-        ));
+        );
+        if ($popupVideo !== null) {
+            $responsePayload['popup_video'] = $popupVideo;
+        }
+
+        return AppHelper::sendSuccessResponse($this->displayMessage, $responsePayload);
+    }
+
+    public function activePopupVideos(Request $request): JsonResponse
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasTable('attendance_popup_videos')) {
+            return response()->json(['status' => true, 'data' => []]);
+        }
+
+        $user = $request->user();
+        $rules = AttendancePopupVideo::query()
+            ->active()
+            ->orderByDesc('priority')
+            ->orderByDesc('id')
+            ->get()
+            ->filter(fn (AttendancePopupVideo $rule) => $rule->matchesUser($user))
+            ->take(40)
+            ->values()
+            ->map(fn (AttendancePopupVideo $rule) => $this->attendancePopupVideoMatcher->serializeRule($rule));
+
+        return response()->json([
+            'status' => true,
+            'data' => $rules,
+        ]);
     }
 
     private function enforceAttendanceMethod(string $attendanceType, bool $kioskFace): void

@@ -183,6 +183,7 @@ class CommunityMedia
         if (str_contains($relative, '..') || $value !== url(Storage::disk('public')->url($relative))) return;
         $suffix = '%/storage/'.$relative;
         if (\App\Models\FlashView::where('media_url', 'like', $suffix)->exists()
+            || (Schema::hasTable('attendance_popup_videos') && \App\Models\AttendancePopupVideo::where('media_url', 'like', $suffix)->exists())
             || (Schema::hasTable('flash_view_slides') && \App\Models\FlashViewSlide::where('media_url', 'like', $suffix)->exists())
             || (Schema::hasTable('home_highlights') && \App\Models\HomeHighlight::where('image_url', 'like', $suffix)->exists())
             || \App\Models\SocialPost::withTrashed()

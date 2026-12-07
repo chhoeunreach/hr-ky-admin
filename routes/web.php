@@ -9,6 +9,7 @@ use App\Http\Controllers\Web\AssetController;
 use App\Http\Controllers\Web\AssetTypeController;
 use App\Http\Controllers\Web\AttachmentController;
 use App\Http\Controllers\Web\AttendanceController;
+use App\Http\Controllers\Web\AttendancePopupVideoController;
 use App\Http\Controllers\Web\AttendanceMonthlyController;
 use App\Http\Controllers\Web\MonthlyPayrollController;
 use App\Http\Controllers\Web\PayrollQueueController;
@@ -598,6 +599,15 @@ Route::group([
         Route::get('attendance-monthly/filter-options', [AttendanceMonthlyController::class, 'filterOptions'])->name('attendance-monthly.filter-options');
         Route::get('attendance-monthly/controls', [AttendanceSettingController::class, 'monthlyControls'])->name('attendance-monthly.controls');
         Route::put('attendance-monthly/controls', [AttendanceSettingController::class, 'updateMonthlyControls'])->name('attendance-monthly.controls.update');
+        Route::prefix('attendance/popup-videos')->name('attendance.popup-videos.')->controller(AttendancePopupVideoController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('create', 'create')->name('create');
+            Route::post('/', 'store')->name('store');
+            Route::get('{popupVideo}/edit', 'edit')->name('edit');
+            Route::put('{popupVideo}', 'update')->name('update');
+            Route::post('{popupVideo}/toggle', 'toggle')->name('toggle');
+            Route::delete('{popupVideo}', 'destroy')->name('destroy');
+        });
         Route::resource('attendances', AttendanceController::class);
         Route::get('employees/attendance/check-in/{companyId}/{userId}', [AttendanceController::class, 'checkInEmployee'])->name('employees.check-in');
         Route::get('employees/attendance/check-out/{companyId}/{userId}', [AttendanceController::class, 'checkOutEmployee'])->name('employees.check-out');
