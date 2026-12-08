@@ -7,6 +7,7 @@ use App\Models\Branch;
 use App\Models\Department;
 use App\Models\TelegramGroup;
 use App\Models\TelegramNotificationRule;
+use App\Models\TelegramReportSchedule;
 use App\Repositories\TelegramGroupRepository;
 use App\Requests\Telegram\TelegramGroupRequest;
 use App\Services\TelegramService;
@@ -43,6 +44,7 @@ class TelegramGroupController extends Controller
             $actionOptions = TelegramGroup::actionOptions();
             $totalChannels = TelegramGroup::count();
             $totalRules = Schema::hasTable('telegram_notification_rules') ? TelegramNotificationRule::count() : 0;
+            $totalSchedules = Schema::hasTable('telegram_report_schedules') ? TelegramReportSchedule::count() : 0;
 
             // Map active notification rules count for each channel
             $rulesCountByChannel = [];
@@ -62,6 +64,7 @@ class TelegramGroupController extends Controller
                 'actionOptions',
                 'totalChannels',
                 'totalRules',
+                'totalSchedules',
                 'rulesCountByChannel'
             ));
         } catch (Exception $exception) {

@@ -103,6 +103,7 @@ use App\Http\Controllers\Web\TelegramEmployeeController;
 use App\Http\Controllers\Web\TelegramNotificationController;
 use App\Http\Controllers\Web\TelegramGroupController;
 use App\Http\Controllers\Web\TelegramNotificationRuleController;
+use App\Http\Controllers\Web\TelegramReportScheduleController;
 use App\Http\Controllers\Web\TelegramWebhookController;
 use App\Http\Controllers\Web\TrainerController;
 use App\Http\Controllers\Web\TrainingController;
@@ -294,6 +295,12 @@ Route::group([
         Route::get('telegram-rules/toggle-status/{id}', [TelegramNotificationRuleController::class, 'toggleStatus'])->name('telegram-rules.toggle-status');
         Route::get('telegram-rules/test/{id}', [TelegramNotificationRuleController::class, 'testRule'])->name('telegram-rules.test');
         Route::get('telegram-rules/delete/{id}', [TelegramNotificationRuleController::class, 'delete'])->name('telegram-rules.delete');
+
+        /** Telegram Dynamic Scheduled Reports */
+        Route::resource('telegram-schedules', TelegramReportScheduleController::class)->except(['show', 'destroy']);
+        Route::get('telegram-schedules/toggle-status/{id}', [TelegramReportScheduleController::class, 'toggleStatus'])->name('telegram-schedules.toggle-status');
+        Route::post('telegram-schedules/send-now/{id}', [TelegramReportScheduleController::class, 'sendNow'])->name('telegram-schedules.send-now');
+        Route::get('telegram-schedules/delete/{id}', [TelegramReportScheduleController::class, 'delete'])->name('telegram-schedules.delete');
 
         /** Staff & Budget Requests (បែបបទស្នើសុំ និងដោះស្រាយសំណើបុគ្គលិក / ស្នើសុំថវិកា) */
         Route::prefix('staff-requests')->name('staff-requests.')->group(function () {

@@ -346,7 +346,7 @@ class TelegramService
         return $this->getActionChatIds($actionKey, trim((string) $branchName), trim((string) $departmentName));
     }
 
-    public function sendMessage(string $chatId, string $messageText, ?string $parseMode = null, ?int $messageThreadId = null): bool
+    public function sendMessage(string $chatId, string $messageText, ?string $parseMode = null, ?int $messageThreadId = null, bool $disableNotification = false): bool
     {
         $payload = [
             'chat_id' => $chatId,
@@ -359,6 +359,11 @@ class TelegramService
 
         if ($messageThreadId !== null && $messageThreadId > 0) {
             $payload['message_thread_id'] = $messageThreadId;
+        }
+
+        // Deliver silently: recipients get the message without a sound/vibration.
+        if ($disableNotification) {
+            $payload['disable_notification'] = true;
         }
 
         $response = $this->post('sendMessage', $payload, ['chatId' => $chatId]);

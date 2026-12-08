@@ -79,6 +79,12 @@ class Kernel extends ConsoleKernel
             ->everyFifteenMinutes()
             ->withoutOverlapping();
 
+        // Dynamic Telegram scheduled reports (timing per row in telegram_report_schedules).
+        // Lock expires after 10 min so a crashed run cannot block reports for the default 24h.
+        $schedule->command('telegram:run-scheduled-reports')
+            ->everyMinute()
+            ->withoutOverlapping(10);
+
 
 
 

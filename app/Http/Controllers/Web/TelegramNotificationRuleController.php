@@ -7,6 +7,7 @@ use App\Models\Branch;
 use App\Models\Department;
 use App\Models\TelegramGroup;
 use App\Models\TelegramNotificationRule;
+use App\Models\TelegramReportSchedule;
 use App\Services\TelegramService;
 use Exception;
 use Illuminate\Http\RedirectResponse;
@@ -67,6 +68,7 @@ class TelegramNotificationRuleController extends Controller
         $totalRules = TelegramNotificationRule::count();
         $activeRules = TelegramNotificationRule::where('is_active', true)->count();
         $totalChannels = TelegramGroup::count();
+        $totalSchedules = Schema::hasTable('telegram_report_schedules') ? TelegramReportSchedule::count() : 0;
 
         return view('admin.telegramRule.index', compact(
             'rules',
@@ -79,7 +81,8 @@ class TelegramNotificationRuleController extends Controller
             'departmentsById',
             'totalRules',
             'activeRules',
-            'totalChannels'
+            'totalChannels',
+            'totalSchedules'
         ));
     }
 
