@@ -143,12 +143,8 @@ Route::get('staff-evaluations/ai-create', function () {
     return redirect()->route('admin.staff-evaluations.ai-create');
 });
 
-/** Telegram Notification (web) */
+/** Telegram webhook (verified by TELEGRAM_WEBHOOK_SECRET in the controller). */
 Route::post('telegram/webhook', TelegramWebhookController::class)->name('telegram.webhook');
-Route::post('telegram/notify', [TelegramNotificationController::class, 'send'])->name('telegram.notify');
-Route::get('telegram/test', function () {
-    return view('telegram-test');
-})->name('telegram.test');
 
 /** Payday Queue Employee Routes */
 Route::get('payroll-queue/join/{token}', [PayrollQueueController::class, 'joinQueue'])->name('payroll-queue.join');
@@ -282,6 +278,20 @@ Route::group([
         Route::put('d-card-print/employees/{employee}', [DCardPrintController::class, 'update'])->name('d-card-print.employees.update');
         Route::delete('d-card-print/employees/{employee}', [DCardPrintController::class, 'destroy'])->name('d-card-print.employees.destroy');
 
+        /** Employee status: inside / outside the work zone, offline, phones. */
+        Route::get('employee-presence', [\App\Http\Controllers\Web\EmployeePresenceController::class, 'index'])->name('employee-presence.index');
+        Route::post('employee-presence/settings', [\App\Http\Controllers\Web\EmployeePresenceController::class, 'updateSettings'])->name('employee-presence.settings');
+        /** Phone sessions: only an admin clears an employee's mobile sessions. */
+        Route::get('employee-sessions', [\App\Http\Controllers\Web\EmployeeSessionController::class, 'index'])->name('employee-sessions.index');
+        Route::post('employee-sessions/{user}/keep-latest', [\App\Http\Controllers\Web\EmployeeSessionController::class, 'keepLatest'])->name('employee-sessions.keep-latest');
+        Route::post('employee-sessions/{user}/clear-all', [\App\Http\Controllers\Web\EmployeeSessionController::class, 'clearAll'])->name('employee-sessions.clear-all');
+        /** Manual Telegram test sender: admin login + test_telegram_group permission only. */
+        Route::get('telegram/test', function () {
+            return view('telegram-test');
+        })->middleware('can:test_telegram_group')->name('telegram.test');
+        Route::post('telegram/notify', [TelegramNotificationController::class, 'send'])
+            ->middleware('can:test_telegram_group')
+            ->name('telegram.notify');
         /** Telegram group routes are controlled by their per-role permissions. */
         Route::resource('telegram-groups', TelegramGroupController::class)->except(['show', 'destroy']);
         Route::post('telegram-groups/send-test', [TelegramGroupController::class, 'sendTestMessage'])->name('telegram-groups.send-test');

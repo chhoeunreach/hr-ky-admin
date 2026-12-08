@@ -223,6 +223,9 @@ Route::group([
     Route::get('v1/employees/active-branch-route', [AttendanceApiController::class, 'activeBranchRoute']);
     Route::post('employees/attendance',[AttendanceApiController::class, 'employeeAttendance']);
     Route::get('employees/attendance/popup-videos', [AttendanceApiController::class, 'activePopupVideos']);
+    /** Work-hours presence (in/out of the branch zone while checked in). */
+    Route::get('employees/attendance/presence/config', [\App\Http\Controllers\Api\PresenceApiController::class, 'config']);
+    Route::post('employees/attendance/presence/ping', [\App\Http\Controllers\Api\PresenceApiController::class, 'ping'])->middleware('throttle:30,1');
 
     /** Employee 360 Profile Routes */
     Route::get('employees/{employee}/profile', [EmployeeProfileApiController::class, 'profile']);

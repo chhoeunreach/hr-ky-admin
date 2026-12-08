@@ -94,6 +94,21 @@
                     </li>
                 @endif
 
+                @if(AppHelper::checkSuperAdmin() || auth()->user()?->can('manage_employee_sessions'))
+                    <li class="nav-item">
+                        <a
+                            href="{{route('admin.employee-sessions.index')}}"
+                            data-href="{{route('admin.employee-sessions.index')}}"
+                            class="nav-link {{request()->routeIs('admin.employee-sessions.*') ? 'active' : ''}}">{{ __('employee_sessions.title') }}</a>
+                    </li>
+                    <li class="nav-item">
+                        <a
+                            href="{{route('admin.employee-presence.index')}}"
+                            data-href="{{route('admin.employee-presence.index')}}"
+                            class="nav-link {{request()->routeIs('admin.employee-presence.*') ? 'active' : ''}}">{{ __('employee_presence.title') }}</a>
+                    </li>
+                @endif
+
                 @if(AppHelper::checkSuperAdmin() || auth()->user()?->can('list_telegram_group'))
                     <li class="nav-item">
                         <a

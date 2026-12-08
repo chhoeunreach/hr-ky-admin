@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Schema;
 use App\Repositories\UserRepository;
 use App\Requests\User\UserLoginRequest;
 use App\Services\Auth\AuthService;
+use App\Services\Auth\EmployeeSessionService;
 use Exception;
 use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Http\JsonResponse;
@@ -35,8 +36,9 @@ class AuthApiController
      * @param Request $request
      * @return JsonResponse
      */
-    public function login(UserLoginRequest $request): JsonResponse
+    public function login(UserLoginRequest $request, EmployeeSessionService $sessions): JsonResponse
     {
+        $deviceSwitch = null;
         try {
             DB::beginTransaction();
             $validatedData = $request->validated();
@@ -52,6 +54,36 @@ class AuthApiController
                 throw new Exception(__('index.invalid_login_credentials'), 401);
             }
 
+
+            // "One phone per account": refuse a second phone until the first one
+            // logs out or an admin clears its session. Same-phone logins pass.
+            if ($sessions->isSingleDeviceEnabled()
+                && ($otherSession = $sessions->otherActiveDevice($user, $validatedData['uuid'] ?? null))) {
+                DB::rollBack();
+                $blocked = $sessions->recordBlockedLogin(
+                    $user,
+                    $otherSession,
+                    $validatedData['uuid'] ?? null,
+                    $this->loginDeviceName($validatedData, $user),
+                    $request->ip(),
+                    isset($validatedData['latitude']) ? (float) $validatedData['latitude'] : null,
+                    isset($validatedData['longitude']) ? (float) $validatedData['longitude'] : null,
+                );
+                if ($blocked?->is_suspicious) {
+                    app()->terminating(fn () => $sessions->notifySuspiciousSwitch($blocked));
+                }
+
+                return AppHelper::sendErrorResponse(
+                    __('employee_sessions.login_blocked', [
+                        'device' => $otherSession->device_name ?: __('employee_sessions.unknown_phone'),
+                    ]),
+                    403,
+                    ['error_code' => EmployeeSessionService::IN_USE_ERROR_CODE]
+                );
+            }
+
+            // Read the previous phone before this login overwrites it.
+            $previousDevice = $sessions->previousDevice($user);
 
             $tokens = $user->createToken($this->deviceTokenName($validatedData))->accessToken;
             $validatedData['id'] = $user->id;
@@ -104,7 +136,25 @@ class AuthApiController
                 );
             }
 
+            // Other phones stay signed in: only an admin clears sessions.
+            $deviceSwitch = $sessions->recordDeviceSwitch(
+                $user,
+                $previousDevice,
+                $validatedData['uuid'] ?? null,
+                $this->loginDeviceName($validatedData, $user),
+                $request->ip(),
+                isset($validatedData['latitude']) ? (float) $validatedData['latitude'] : null,
+                isset($validatedData['longitude']) ? (float) $validatedData['longitude'] : null,
+            );
+
             DB::commit();
+
+            if ($deviceSwitch?->is_suspicious) {
+                // Telegram must never slow down or fail the login itself.
+                $event = $deviceSwitch;
+                app()->terminating(fn () => $sessions->notifySuspiciousSwitch($event));
+            }
+
             return AppHelper::sendSuccessResponse(
                 __('index.authenticated'),
                 [
@@ -136,6 +186,18 @@ class AuthApiController
     protected function getAttempt(array $credentials): bool
     {
         return auth()->attempt($credentials);
+    }
+
+    private function loginDeviceName(array $loginData, User $user): string
+    {
+        if (!empty($loginData['device_name'])) {
+            return (string) $loginData['device_name'];
+        }
+        $rawUuid = (string) ($loginData['uuid'] ?? '');
+
+        return str_contains($rawUuid, ':')
+            ? trim(explode(':', $rawUuid, 2)[0])
+            : ucfirst((string) ($loginData['device_type'] ?? $user->device_type ?? 'mobile')) . ' Device';
     }
 
     private function deviceTokenName(array $loginData): string

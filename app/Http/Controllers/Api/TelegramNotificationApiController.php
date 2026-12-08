@@ -11,6 +11,10 @@ class TelegramNotificationApiController extends Controller
 {
     public function send(Request $request, TelegramService $telegramService): JsonResponse
     {
+        // Free-text broadcast into company Telegram groups: never open to every
+        // signed-in employee.
+        $this->authorize('test_telegram_group');
+
         $validated = $request->validate([
             'actionKey' => ['nullable', 'string', 'max:100', 'regex:/^[a-z0-9_\-]+$/'],
             'branchName' => ['nullable', 'string'],

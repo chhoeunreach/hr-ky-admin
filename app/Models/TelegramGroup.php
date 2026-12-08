@@ -29,12 +29,19 @@ class TelegramGroup extends Model
     public const ACTION_BRANCH_ROUTE = 'branch_route';
     public const ACTION_DELIVERY = 'delivery';
     public const ACTION_SYSTEM = 'system';
+    public const ACTION_ATTENDANCE_PRESENCE = 'attendance_presence';
 
     // Attendance Events
     public const EVENT_ATTENDANCE_CHECKIN = 'attendance_checkin';
     public const EVENT_ATTENDANCE_CHECKOUT = 'attendance_checkout';
     public const EVENT_ATTENDANCE_LATE = 'attendance_late';
     public const EVENT_ATTENDANCE_SUMMARY = 'attendance_summary';
+
+    // Work-hours presence events (ការតាមដានវត្តមានក្នុងម៉ោងការងារ)
+    public const EVENT_PRESENCE_DEVICE_SWITCH = 'presence_device_switch';
+    public const EVENT_PRESENCE_OUTSIDE_ZONE = 'presence_outside_zone';
+    public const EVENT_PRESENCE_RETURNED = 'presence_returned';
+    public const EVENT_PRESENCE_SIGNAL_LOST = 'presence_signal_lost';
 
     // Branch Route Events (ការងារចេញក្រៅ)
     public const EVENT_BRANCH_ROUTE_SUBMITTED = 'branch_route_submitted';
@@ -152,6 +159,7 @@ class TelegramGroup extends Model
             self::ACTION_BRANCH_ROUTE => 'Branch Route (ការងារចេញក្រៅ)',
             self::ACTION_DELIVERY => 'Delivery (ការដឹកជញ្ជូន)',
             self::ACTION_SYSTEM => 'System Alerts (ប្រព័ន្ធ/សុវត្ថិភាព)',
+            self::ACTION_ATTENDANCE_PRESENCE => 'Work-hours Presence (តាមដានវត្តមានក្នុងម៉ោងការងារ)',
         ];
     }
 
@@ -181,6 +189,17 @@ class TelegramGroup extends Model
                     self::EVENT_TIME_LEAVE_REQUEST => 'Time Leave Request (ស្នើសុំចេញក្រៅ/មកយឺត)',
                     self::EVENT_TIME_LEAVE_APPROVED => 'Time Leave Approved (អនុម័តចេញក្រៅ/មកយឺត)',
                     self::EVENT_TIME_LEAVE_REJECTED => 'Time Leave Rejected (បដិសេធចេញក្រៅ/មកយឺត)',
+                ],
+            ],
+            'presence' => [
+                'action_key' => self::ACTION_ATTENDANCE_PRESENCE,
+                'label' => 'តាមដានវត្តមានក្នុងម៉ោងការងារ (Work-hours Presence)',
+                'icon' => 'map-pin',
+                'events' => [
+                    self::EVENT_PRESENCE_DEVICE_SWITCH => 'Suspicious Phone Switch (ប្តូរទូរស័ព្ទគួរឲ្យសង្ស័យ)',
+                    self::EVENT_PRESENCE_OUTSIDE_ZONE => 'Left Work Zone Without Request (ចេញក្រៅរង្វង់ដោយគ្មានការស្នើ)',
+                    self::EVENT_PRESENCE_RETURNED => 'Returned To Work Zone (ត្រឡប់ចូលរង្វង់វិញ)',
+                    self::EVENT_PRESENCE_SIGNAL_LOST => 'Signal Lost During Work (បាត់សញ្ញាក្នុងម៉ោងការងារ)',
                 ],
             ],
             'payroll' => [
@@ -315,6 +334,11 @@ class TelegramGroup extends Model
 
             self::EVENT_PAYROLL_QUEUE_CALLED,
             self::EVENT_PAYROLL_QUEUE_SERVED => self::ACTION_PAYROLL_QUEUE,
+
+            self::EVENT_PRESENCE_DEVICE_SWITCH,
+            self::EVENT_PRESENCE_OUTSIDE_ZONE,
+            self::EVENT_PRESENCE_RETURNED,
+            self::EVENT_PRESENCE_SIGNAL_LOST => self::ACTION_ATTENDANCE_PRESENCE,
 
             self::EVENT_NEW_EMPLOYEE,
             self::EVENT_EMPLOYEE_STATUS_CHANGED => self::ACTION_NEW_EMPLOYEE,

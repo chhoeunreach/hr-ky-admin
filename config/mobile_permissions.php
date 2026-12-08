@@ -250,6 +250,9 @@ return [
         'AttendanceApiController@getEmployeeAllAttendanceDetailOfTheMonth' => ['attendance', 'mobile.function.Attendance.getEmployeeAllAttendanceDetailOfTheMonth'],
         'AttendanceApiController@employeeAttendance' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
         'AttendanceApiController@activeBranchRoute' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
+        'AttendanceApiController@activePopupVideos' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
+        'PresenceApiController@config' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
+        'PresenceApiController@ping' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
         'HrQueueApiController@generateQrPass' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
         'HrQueueApiController@scanToQueue' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
         'HrQueueApiController@callNext' => ['payroll-management', 'edit_payroll'],
@@ -350,6 +353,8 @@ return [
         'GroupChatController@updateMemberRole' => ['groups', 'mobile.function.GroupChat.updateMemberRole'],
         'GroupChatController@leaveGroup' => ['groups', 'mobile.function.GroupChat.leaveGroup'],
         'GroupChatController@messages' => ['groups', 'mobile.function.GroupChat.messages'],
+        // Marking read is part of viewing messages.
+        'GroupChatController@markMessagesRead' => ['groups', 'mobile.function.GroupChat.messages'],
         'GroupChatController@sendMessage' => ['groups', 'mobile.function.GroupChat.sendMessage'],
         'GroupChatController@updateMessage' => ['groups', 'mobile.function.GroupChat.updateMessage'],
         'GroupChatController@deleteMessage' => ['groups', 'mobile.function.GroupChat.deleteMessage'],

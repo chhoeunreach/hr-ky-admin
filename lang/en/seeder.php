@@ -6,6 +6,7 @@ return [
     /** App Setting */
 
     'authorize-login' => 'Authorize Login',
+    'single-device-login' => 'One phone per account (log out first to use another phone)',
     'override-bssid' => 'Override BSSID',
     '24-hour-format' => '24-Hour Format',
     'bs' => 'Date In BS',

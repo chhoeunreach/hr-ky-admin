@@ -62,7 +62,17 @@ class Handler extends ExceptionHandler
     protected function unauthenticated($request, AuthenticationException $exception)
     {
         if ($this->shouldReturnJson($request, $exception)) {
-           return AppHelper::sendErrorResponse(__('auth.unauthenticated'), 401);
+            $sessions = app(\App\Services\Auth\EmployeeSessionService::class);
+            if ($request->bearerToken() && $sessions->wasClearedByAdmin($request)) {
+                // An admin signed this phone out from Admin › Phone Sessions.
+                return AppHelper::sendErrorResponse(
+                    'Your session on this phone was ended by an administrator. Please sign in again.',
+                    401,
+                    ['error_code' => \App\Services\Auth\EmployeeSessionService::CLEARED_ERROR_CODE]
+                )->header(\App\Services\Auth\EmployeeSessionService::CLEARED_HEADER, '1');
+            }
+
+            return AppHelper::sendErrorResponse(__('auth.unauthenticated'), 401);
         }
 
         return parent::unauthenticated($request, $exception);

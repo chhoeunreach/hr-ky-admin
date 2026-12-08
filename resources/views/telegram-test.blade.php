@@ -33,7 +33,7 @@
         </div>
     @endif
 
-    <form method="POST" action="{{ route('telegram.notify') }}">
+    <form method="POST" action="{{ route('admin.telegram.notify') }}">
         @csrf
 
         <label>branchName</label>
@@ -55,7 +55,7 @@
     </form>
 
     <p class="hint">
-        This posts to <code>/telegram/notify</code> and uses your routing + default chat logic.
+        This posts to <code>/admin/telegram/notify</code> and uses your routing + default chat logic.
     </p>
 </body>
 </html>

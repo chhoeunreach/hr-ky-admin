@@ -6,6 +6,7 @@ return [
     /** App Setting */
 
     'authorize-login' => 'អនុញ្ញាតការចូល',
+    'single-device-login' => 'គណនីមួយ ទូរស័ព្ទមួយ (ត្រូវ logout ជាមុនទើបប្រើទូរស័ព្ទផ្សេងបាន)',
     'override-bssid' => 'បដិសេធ BSSID',
     '24-hour-format' => 'ទម្រង់ 24 ម៉ោង',
     'bs' => 'កាលបរិច្ឆេទ BS',
