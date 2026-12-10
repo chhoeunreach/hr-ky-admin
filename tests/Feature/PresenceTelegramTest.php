@@ -3,6 +3,9 @@
 namespace Tests\Feature;
 
 use App\Events\PresenceLocationUpdated;
+use App\Http\Middleware\MobileFunctionPermission;
+use App\Http\Middleware\SPAuthGateMW;
+use App\Http\Middleware\VerifyAppSecurityAccess;
 use App\Models\EmployeePresenceEvent;
 use App\Models\EmployeePresenceState;
 use App\Models\TelegramGroup;
@@ -196,5 +199,39 @@ class PresenceTelegramTest extends TestCase
         $this->assertTrue($this->presence->configFor($this->employee)['tracking']);
         $this->travelTo(now()->setTime(5, 0));
         $this->assertFalse($this->presence->configFor($this->employee)['tracking']);
+    }
+
+    public function test_mobile_presence_endpoints_exchange_a_work_window_and_enforce_it_on_every_report(): void
+    {
+        $this->withoutMiddleware([VerifyAppSecurityAccess::class, SPAuthGateMW::class, MobileFunctionPermission::class]);
+        $endpoint = '/api/employees/attendance/presence';
+        $this->getJson($endpoint . '/config')->assertUnauthorized();
+        $this->actingAs($this->employee, 'api');
+        $this->travelTo(now()->setTime(16, 59));
+
+        $this->getJson($endpoint . '/config')->assertOk()
+            ->assertJsonPath('data.checked_in', true)
+            ->assertJsonPath('data.tracking', true)
+            ->assertJsonPath('data.tracking_valid_for_seconds', 60);
+
+        $report = ['latitude' => '11.55', 'longitude' => '104.92', 'accuracy' => '10.0'];
+        $this->postJson($endpoint . '/ping', $report + ['captured_at' => now()->subMinutes(3)->utc()->toIso8601String()])
+            ->assertOk()->assertJsonPath('data.status', 'unknown');
+        $this->assertDatabaseCount('employee_presence_locations', 0);
+
+        $freshReport = $report + ['captured_at' => now()->utc()->toIso8601String()];
+        $this->postJson($endpoint . '/ping', $freshReport)->assertOk()->assertJsonPath('data.status', 'inside');
+
+        $this->travel(1)->minutes();
+        $this->getJson($endpoint . '/config')->assertOk()->assertJsonPath('data.checked_in', true)
+            ->assertJsonPath('data.tracking', false)->assertJsonPath('data.tracking_valid_for_seconds', 0);
+        $this->postJson($endpoint . '/ping', $freshReport)->assertOk()->assertJsonPath('data.tracking', false);
+        DB::table('attendances')->where('id', 10)->update(['check_out_at' => '16:59:00']);
+        $this->getJson($endpoint . '/config')->assertOk()->assertJsonPath('data.checked_in', false)
+            ->assertJsonPath('data.tracking_valid_for_seconds', 0);
+        $this->postJson($endpoint . '/ping', $freshReport)->assertOk()->assertJsonPath('data.tracking', false);
+        $this->postJson('/api/location/update', $report + ['user_id' => $this->employee->id])->assertForbidden();
+        $this->postJson('/api/users/location', $report)->assertForbidden();
+        $this->assertDatabaseCount('employee_presence_locations', 1);
     }
 }
