@@ -163,12 +163,23 @@
             </form>
         </div>
 
+        <div class="row row-cols-2 row-cols-md-4 g-3 mb-3" id="staffStatusFilters" role="group" aria-label="{{ __('employee_presence.status') }}" hidden>
+            @foreach (['online' => 'success', 'offline' => 'secondary', 'inside' => 'primary', 'outside' => 'danger'] as $status => $color)
+                <div class="col">
+                    <button type="button" class="btn btn-outline-{{ $color }} w-100 text-start h-100" data-staff-status="{{ $status }}" aria-pressed="false">
+                        <span>{{ __('employee_presence.'.$status) }}</span>
+                        <strong class="d-block fs-4" data-status-count>—</strong>
+                    </button>
+                </div>
+            @endforeach
+        </div>
+
         <div class="live-map-shell">
             <div class="card mb-0">
                 <div class="card-header d-flex flex-wrap gap-2 align-items-center justify-content-between">
                     <div>
-                        <h6 class="card-title mb-1">{{ __('index.staff_scan_in_map') }}</h6>
-                        <small class="text-muted">{{ __('index.staff_scan_in_map_subtitle') }}</small>
+                        <h6 class="card-title mb-1">{{ __('index.live_map') }}</h6>
+                        <small class="text-muted" id="staffMapDescription">{{ __('employee_presence.live_map_description') }}</small>
                     </div>
                     <button type="button" class="btn btn-primary btn-sm" id="refreshLiveMap">
                         <i class="link-icon" data-feather="refresh-cw"></i>
@@ -183,10 +194,12 @@
             <div class="card live-map-panel mb-0">
                 <div class="card-header">
                     <div class="d-flex align-items-center justify-content-between mb-3">
-                        <h6 class="card-title mb-0">{{ __('index.staff_scan_in_list') }}</h6>
+                        <h6 class="card-title mb-0">{{ __('employee_presence.live_map_staff') }}</h6>
                         <span class="badge bg-primary" id="staffLocationCount">0</span>
                     </div>
                     <input type="search" class="form-control" id="staffLocationSearch" placeholder="{{ __('index.search_staff_branch_dept') }}">
+                    <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="resetStaffStatus" hidden>{{ __('employee_presence.show_all_staff') }}</button>
+                    <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="stopFollowingStaff" hidden>{{ __('employee_presence.stop_following') }}</button>
                     <small class="text-muted d-block mt-2" id="liveMapUpdatedAt">{{ __('index.loading_scan_in_pins') }}</small>
                 </div>
                 <div class="card-body p-0">
@@ -194,8 +207,7 @@
                     <div class="live-map-empty d-none align-items-center justify-content-center text-center p-4" id="staffLocationEmpty">
                         <div>
                             <i class="link-icon text-muted mb-2" data-feather="map-pin"></i>
-                            <p class="mb-0 fw-bold">{{ __('index.no_scan_ins_found') }}</p>
-                            <small class="text-muted">{{ __('index.pins_appear_when_staff_checkin') }}</small>
+                            <p class="mb-0 fw-bold">{{ __('employee_presence.no_matching_staff') }}</p>
                         </div>
                     </div>
                 </div>
@@ -223,20 +235,27 @@
     <script>
         const locationsUrl = @json(route('admin.live-map.locations'));
         const broadcastConfig = @json($broadcastConfig);
+        const labels = {{ Illuminate\Support\Js::from(__('employee_presence')) }};
         const initialDate = @json($filterData['date'] ?? date('Y-m-d'));
-        const initialBranchId = @json($filterData['branch_id'] ?? null);
-        const initialDepartmentId = @json($filterData['department_id'] ?? null);
+        const todayDate = @json($todayDate);
         const initialEmployeeId = @json($filterData['employee_id'] ?? null);
         const presenceBranchIds = @json($presenceBranchIds);
-        const isAdmin = {{ auth('admin')->check() ? 'true' : 'false' }};
-        const defaultBranchId = {{ auth()->user()->branch_id ?? 'null' }};
         const isBsEnabled = {{ \App\Helpers\AppHelper::ifDateInBsEnabled() ? 'true' : 'false' }};
         const fallbackCenter = [11.5564, 104.9282];
         const hasLeaflet = typeof L !== 'undefined';
         const map = hasLeaflet ? L.map('staffLiveMap', {zoomControl: true}).setView(fallbackCenter, 12) : null;
         const markers = new Map();
+        const statusFilters = document.getElementById('staffStatusFilters');
+        const staffList = document.getElementById('staffLocationList');
+        const resetStatus = document.getElementById('resetStaffStatus');
+        const stopFollowing = document.getElementById('stopFollowingStaff');
         let allLocations = [];
-        let activeEmployeeId = null;
+        let activeMarkerId = null;
+        let followingEmployeeId = null;
+        let statusFilter = null;
+        let isLive = false;
+        let fitMapOnRender = true;
+        let currentRequest;
         let employeeFilterFallback = initialEmployeeId;
         let realtimeConnected = false;
         let pollCount = 0;
@@ -260,7 +279,7 @@
 
         function selectedFilters() {
             return {
-                branch_id: isAdmin ? $('#branch_id').val() : defaultBranchId,
+                branch_id: $('#branch_id').val() || null,
                 department_id: $('#department_id').val(),
                 employee_id: $('#employee_id').val() || employeeFilterFallback,
                 date: $('#date').val() || initialDate
@@ -289,7 +308,7 @@
         }
 
         function escapeHtml(value) {
-            return String(value || '').replace(/[&<>"']/g, character => ({
+            return String(value ?? '').replace(/[&<>"']/g, character => ({
                 '&': '&amp;',
                 '<': '&lt;',
                 '>': '&gt;',
@@ -305,7 +324,7 @@
 
             return L.divIcon({
                 className: '',
-                html: `<div class="live-map-marker ${location.presence_status === 'outside' ? 'outside-zone' : ''}">${initials(location.name)}</div>`,
+                html: `<div class="live-map-marker ${location.presence_status === 'outside' ? 'outside-zone' : ''}">${escapeHtml(initials(location.name))}</div>`,
                 iconSize: [34, 34],
                 iconAnchor: [17, 17],
                 popupAnchor: [0, -18]
@@ -316,15 +335,15 @@
             const meta = [location.department, location.branch].filter(Boolean).join(' / ');
             return `
                 <div class="d-flex gap-2 align-items-center">
-                    <img src="${location.avatar}" class="rounded-circle" style="width:36px;height:36px;object-fit:cover" alt="">
+                    <img src="${escapeHtml(location.avatar)}" class="rounded-circle" style="width:36px;height:36px;object-fit:cover" alt="">
                     <div>
                         <strong>${escapeHtml(location.name)}</strong>
                         <div class="text-muted small">${escapeHtml(meta || 'No department')}</div>
                     </div>
                 </div>
-                <div class="small mt-2">${location.presence_status ? 'Last GPS update ' : 'Check-in '}${escapeHtml(location.last_seen_human || '-')}</div>
-                ${location.presence_status ? `<div class="small">Work zone: ${escapeHtml(location.presence_status)}${location.distance_m != null ? ` · ${escapeHtml(location.distance_m)}m / ${escapeHtml(location.allowed_radius_m)}m` : ''}</div>` : ''}
-                <a class="small" target="_blank" rel="noopener" href="${location.map_url}">Open in Google Maps</a>
+                <div class="small mt-2">${escapeHtml(location.presence_status ? labels.last_seen : labels.map_check_in)} · ${escapeHtml(location.last_seen_human || '—')}</div>
+                ${location.presence_status ? `<div class="small">${escapeHtml(labels[location.presence_status])}${location.distance_m != null ? ` · ${escapeHtml(location.distance_m)}m / ${escapeHtml(location.allowed_radius_m)}m` : ''}</div>` : ''}
+                <a class="small" target="_blank" rel="noopener" href="${escapeHtml(location.map_url)}">Google Maps</a>
             `;
         }
 
@@ -334,7 +353,7 @@
             }
 
             const mappableLocations = locations.filter(location => location.has_location);
-            const visibleIds = new Set(mappableLocations.map(location => String(location.attendance_id || `${location.employee_id}-${location.check_in_at}`)));
+            const visibleIds = new Set(mappableLocations.map(markerIdFor));
 
             markers.forEach((marker, markerId) => {
                 if (!visibleIds.has(String(markerId))) {
@@ -346,7 +365,7 @@
             const bounds = [];
             mappableLocations.forEach(location => {
                 const position = [location.latitude, location.longitude];
-                const markerId = String(location.attendance_id || `${location.employee_id}-${location.check_in_at}`);
+                const markerId = markerIdFor(location);
                 bounds.push(position);
 
                 if (markers.has(markerId)) {
@@ -363,38 +382,57 @@
                 markers.set(markerId, marker);
             });
 
-            if (bounds.length === 1) {
+            const followed = mappableLocations.find(location => String(location.employee_id) === followingEmployeeId && location.presence_status === 'outside');
+            if (followed) {
+                map.panTo(markers.get(markerIdFor(followed)).getLatLng());
+            } else if (fitMapOnRender && bounds.length === 1) {
                 map.setView(bounds[0], 15);
-            } else if (bounds.length > 1) {
+            } else if (fitMapOnRender && bounds.length > 1) {
                 map.fitBounds(bounds, {padding: [40, 40], maxZoom: 16});
             }
+            if (bounds.length) fitMapOnRender = false;
+        }
+
+        function markerIdFor(location) {
+            return isLive ? `employee-${location.employee_id}` : `attendance-${location.attendance_id}`;
+        }
+
+        function matchesStatus(location, status) {
+            if (status === 'online') return location.is_online;
+            if (status === 'offline') return !location.is_online;
+            return location.presence_status === status;
         }
 
         function staffItem(location) {
             const meta = [location.department, location.branch].filter(Boolean).join(' / ');
-            const itemId = String(location.attendance_id || `${location.employee_id}-${location.check_in_at}`);
-            const activeClass = String(activeEmployeeId) === itemId ? ' active' : '';
+            const itemId = markerIdFor(location);
+            const activeClass = activeMarkerId === itemId ? ' active' : '';
             const locationText = location.has_location
                 ? `${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`
-                : 'Waiting for GPS location from app';
+                : labels.map_no_gps;
             const badgeClass = location.has_location ? 'bg-light text-dark' : 'bg-warning text-dark';
-            const statusClass = location.is_online ? 'bg-success text-white' : 'bg-secondary text-white';
+            const connectionBadge = location.is_online ? 'bg-success' : 'bg-secondary';
+            const zoneBadge = location.presence_status === 'outside' ? 'bg-danger' : 'bg-light text-dark';
+            const isFollowed = String(location.employee_id) === followingEmployeeId;
 
             return `
                 <div class="staff-location-item p-3${activeClass}" data-attendance-id="${itemId}">
                     <div class="d-flex gap-3">
-                        <img src="${location.avatar}" class="rounded-circle staff-location-avatar" alt="">
+                        <img src="${escapeHtml(location.avatar)}" class="rounded-circle staff-location-avatar" alt="">
                         <div class="min-w-0 flex-grow-1">
                             <div class="d-flex align-items-start justify-content-between gap-2">
-                                <div class="d-flex align-items-center gap-2">
+                                <div class="d-flex flex-wrap align-items-center gap-2">
                                     <strong class="text-truncate">${escapeHtml(location.name)}</strong>
-                                    <span class="badge ${statusClass}">${escapeHtml(location.status_label || 'Offline')}</span>
+                                    ${isLive ? `<span class="badge ${connectionBadge}">${escapeHtml(labels[location.is_online ? 'online' : 'offline'])}</span>
+                                    <span class="badge ${zoneBadge}">${escapeHtml(labels[location.presence_status || 'map_no_gps'])}</span>` : ''}
                                 </div>
                                 <span class="badge ${badgeClass}">${escapeHtml(location.last_seen_human || '-')}</span>
                             </div>
                             <div class="text-muted small text-truncate">${escapeHtml(meta || 'No department')}</div>
-                            <div class="text-muted small">Date: ${escapeHtml(location.attendance_date || '-')}</div>
+                            ${!isLive ? `<div class="text-muted small">${escapeHtml(location.attendance_date || '—')}</div>` : ''}
                             <div class="text-muted small">${escapeHtml(locationText)}</div>
+                            ${map && location.presence_status === 'outside' && location.has_location
+                                ? `<button class="btn btn-sm btn-outline-danger mt-2" type="button" data-follow-employee="${location.employee_id}" aria-pressed="${isFollowed}">${escapeHtml(labels[isFollowed ? 'following' : 'follow_live'])}</button>` : ''}
                         </div>
                     </div>
                 </div>
@@ -403,15 +441,28 @@
 
         function renderList() {
             const search = document.getElementById('staffLocationSearch').value.toLowerCase().trim();
-            const filtered = allLocations.filter(location => {
+            const matching = allLocations.filter(location => {
                 return [location.name, location.branch, location.department, location.email, location.phone]
                     .filter(Boolean)
                     .join(' ')
                     .toLowerCase()
                     .includes(search);
             });
+            if (followingEmployeeId && !allLocations.some(location => String(location.employee_id) === followingEmployeeId && location.presence_status === 'outside')) {
+                followingEmployeeId = null;
+            }
+            statusFilters.hidden = !isLive;
+            statusFilters.querySelectorAll('[data-staff-status]').forEach(button => {
+                const status = button.dataset.staffStatus;
+                button.setAttribute('aria-pressed', String(status === statusFilter));
+                button.classList.toggle('active', status === statusFilter);
+                button.querySelector('[data-status-count]').textContent = matching.filter(location => matchesStatus(location, status)).length;
+            });
+            resetStatus.hidden = !statusFilter;
+            stopFollowing.hidden = !followingEmployeeId;
+            const filtered = statusFilter ? matching.filter(location => matchesStatus(location, statusFilter)) : matching;
 
-            document.getElementById('staffLocationList').innerHTML = filtered.map(staffItem).join('');
+            staffList.innerHTML = filtered.map(staffItem).join('');
             document.getElementById('staffLocationCount').textContent = filtered.length;
             document.getElementById('staffLocationEmpty').classList.toggle('d-none', filtered.length !== 0);
             document.getElementById('staffLocationEmpty').classList.toggle('d-flex', filtered.length === 0);
@@ -419,83 +470,106 @@
         }
 
         function mergeLocation(location) {
-            const incomingKey = String(location.attendance_id || `${location.employee_id || location.user_id}-${location.check_in_at || location.last_seen_at}`);
-            const index = allLocations.findIndex(item => String(item.attendance_id || `${item.employee_id || item.user_id}-${item.check_in_at || item.last_seen_at}`) === incomingKey);
-            const normalized = {
+            const index = allLocations.findIndex(item => String(item.employee_id) === String(location.employee_id));
+            if (index < 0) return;
+
+            const current = allLocations[index];
+            if (Date.parse(location.last_seen_at) < Date.parse(current.last_seen_at)) return;
+            allLocations[index] = {
+                ...current,
                 ...location,
-                employee_id: location.employee_id || location.user_id,
-                user_id: location.user_id || location.employee_id,
-                last_seen_at: location.last_seen_at || location.last_updated_at,
-                last_seen_human: location.last_seen_human || location.last_updated_human,
-                has_location: true,
-                map_url: location.map_url || `https://www.google.com/maps?q=${location.latitude},${location.longitude}`
+                presence_status: ['inside', 'outside'].includes(location.presence_status) ? location.presence_status : null,
             };
-
-            if (index >= 0) {
-                allLocations[index] = {...allLocations[index], ...normalized};
-            } else {
-                allLocations.unshift(normalized);
-            }
-
             renderList();
         }
 
         async function loadLocations() {
+            currentRequest?.abort();
+            const request = new AbortController();
+            currentRequest = request;
             try {
                 const response = await fetch(buildLocationsUrl(), {
-                    headers: {'X-Requested-With': 'XMLHttpRequest'},
-                    credentials: 'same-origin'
+                    headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
+                    credentials: 'same-origin',
+                    signal: request.signal,
                 });
                 const payload = await response.json();
+                if (request.signal.aborted) return;
 
                 if (!payload.success) {
                     throw new Error(payload.message || 'Unable to load live employee locations.');
                 }
 
+                isLive = payload.is_live;
+                if (!isLive) statusFilter = null;
                 allLocations = payload.locations || [];
+                document.getElementById('staffMapDescription').textContent = isLive ? labels.live_map_description : labels.map_history_description;
                 document.getElementById('liveMapUpdatedAt').textContent = `Updated ${new Date(payload.updated_at).toLocaleString()} for ${selectedFilters().date}`;
                 renderList();
             } catch (error) {
-                document.getElementById('liveMapUpdatedAt').textContent = error.message;
+                if (!request.signal.aborted) document.getElementById('liveMapUpdatedAt').textContent = error.message;
             }
         }
 
-        document.getElementById('staffLocationList').addEventListener('click', function (event) {
+        staffList.addEventListener('click', function (event) {
             const item = event.target.closest('.staff-location-item');
             if (!item) {
                 return;
             }
 
-            activeEmployeeId = item.dataset.attendanceId;
-            const marker = markers.get(activeEmployeeId);
+            const followButton = event.target.closest('[data-follow-employee]');
+            const requestedEmployee = followButton?.dataset.followEmployee;
+            followingEmployeeId = requestedEmployee && requestedEmployee !== followingEmployeeId ? requestedEmployee : null;
+            activeMarkerId = item.dataset.attendanceId;
+            const marker = markers.get(activeMarkerId);
             if (marker && map) {
                 map.setView(marker.getLatLng(), 16);
                 marker.openPopup();
             } else {
-                document.getElementById('liveMapUpdatedAt').textContent = hasLeaflet
-                    ? 'Selected staff is online, but the app has not sent GPS yet.'
-                    : 'Map library did not load, but staff GPS data is listed here.';
+                document.getElementById('liveMapUpdatedAt').textContent = labels.map_no_gps;
             }
-
-            document.querySelectorAll('.staff-location-item').forEach(listItem => {
-                listItem.classList.toggle('active', listItem.dataset.attendanceId === activeEmployeeId);
-            });
+            renderList();
         });
 
-        document.getElementById('staffLocationSearch').addEventListener('input', renderList);
+        function filterByStatus(status) {
+            statusFilter = status;
+            followingEmployeeId = null;
+            fitMapOnRender = true;
+            renderList();
+        }
+
+        statusFilters.addEventListener('click', event => {
+            const button = event.target.closest('[data-staff-status]');
+            if (button) filterByStatus(button.dataset.staffStatus === statusFilter ? null : button.dataset.staffStatus);
+        });
+        resetStatus.addEventListener('click', () => filterByStatus(null));
+        stopFollowing.addEventListener('click', () => {
+            followingEmployeeId = null;
+            renderList();
+        });
+
+        document.getElementById('staffLocationSearch').addEventListener('input', () => {
+            fitMapOnRender = !followingEmployeeId;
+            renderList();
+        });
         document.getElementById('refreshLiveMap').addEventListener('click', loadLocations);
         $('#branch_id').on('change', function () {
             employeeFilterFallback = null;
         });
         $('#department_id').on('change', function () {
             employeeFilterFallback = null;
+            fitMapOnRender = true;
             loadLocations();
         });
         $('#employee_id').on('change', function () {
             employeeFilterFallback = null;
+            fitMapOnRender = true;
             loadLocations();
         });
-        $('#date').on('change', loadLocations);
+        $('#date').on('change', () => {
+            fitMapOnRender = true;
+            loadLocations();
+        });
 
         if (isBsEnabled) {
             $('.nepaliDate').nepaliDatePicker({
@@ -538,13 +612,11 @@
                 if (realtimeConnected) loadLocations();
             });
 
-            pusher.subscribe('private-admin.locations').bind('LocationUpdated', function (location) {
-                mergeLocation(location);
-            });
             presenceBranchIds.forEach(branchId => {
                 pusher.subscribe(`private-presence.locations.${branchId}`)
                     .bind('PresenceLocationUpdated', function (location) {
                         const filters = selectedFilters();
+                        if (!isLive || filters.date !== todayDate) return;
                         if (filters.employee_id && String(filters.employee_id) !== String(location.employee_id)) return;
                         if (filters.branch_id && String(filters.branch_id) !== String(location.branch_id)) return;
                         if (filters.department_id && String(filters.department_id) !== String(location.department_id)) return;

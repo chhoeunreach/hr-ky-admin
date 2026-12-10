@@ -17,8 +17,6 @@ class LiveMapController extends Controller
 {
     use CustomAuthorizesRequests;
 
-    private string $view = 'admin.employees.';
-
     public function __construct(protected CompanyRepository $companyRepo, protected PresenceService $presence)
     {
     }
@@ -27,83 +25,89 @@ class LiveMapController extends Controller
     {
         $this->authorize('list_employee');
 
+        $bsEnabled = AppHelper::ifDateInBsEnabled();
+        $todayDate = $bsEnabled ? AppHelper::getCurrentDateInBS() : now()->toDateString();
         $filterData = [
-            'branch_id' => $request->branch_id ?? null,
-            'department_id' => $request->department_id ?? null,
-            'employee_id' => $request->employee_id ?? null,
-            'date' => $request->date ?? (AppHelper::ifDateInBsEnabled() ? AppHelper::getCurrentDateInBS() : date('Y-m-d')),
+            'branch_id' => $request->input('branch_id'),
+            'department_id' => $request->input('department_id'),
+            'employee_id' => $request->input('employee_id'),
+            'date' => $request->input('date') ?: $todayDate,
         ];
-
-        if (!auth('admin')->check() && auth()->check() && !AppHelper::canAccessAllBranches()) {
-            $filterData['branch_id'] = AppHelper::employeeBranchFilter($request->input('branch_id'));
-        }
-
         $companyDetail = $this->companyRepo->getCompanyDetail(['id', 'name'], ['branches:id,name']);
-        $presenceBranchIds = auth('admin')->check()
+        $presenceBranchIds = AppHelper::canAccessAllBranches()
             ? ($companyDetail?->branches?->pluck('id')->map(fn ($id) => (int) $id)->values() ?? collect())
             : AppHelper::accessibleBranchIds();
-        $bsEnabled = AppHelper::ifDateInBsEnabled();
 
-        return view($this->view . 'live-map', compact('companyDetail', 'filterData', 'bsEnabled', 'presenceBranchIds'));
+        return view('admin.employees.live-map', compact('companyDetail', 'filterData', 'bsEnabled', 'todayDate', 'presenceBranchIds'));
     }
 
     public function locations(Request $request): JsonResponse
     {
         $this->authorize('list_employee');
 
-        $filterData = [
-            'branch_id' => $request->branch_id ?? null,
-            'department_id' => $request->department_id ?? null,
-            'employee_id' => $request->employee_id ?? null,
-            'date' => $request->date ?? (AppHelper::ifDateInBsEnabled() ? AppHelper::getCurrentDateInBS() : date('Y-m-d')),
-        ];
+        $bsEnabled = AppHelper::ifDateInBsEnabled();
+        $filters = $request->validate([
+            'branch_id' => ['nullable', 'integer'],
+            'department_id' => ['nullable', 'integer'],
+            'employee_id' => ['nullable', 'integer'],
+            'date' => ['nullable', $bsEnabled ? 'regex:/^\d{4}-\d{2}-\d{2}$/' : 'date_format:Y-m-d'],
+        ]);
+        $now = now();
+        $date = $filters['date'] ?? null;
+        if ($date !== null && $bsEnabled) {
+            $date = AppHelper::dateInYmdFormatNepToEng($date);
+        }
+        $date ??= $now->toDateString();
+        $isToday = $date === $now->toDateString();
+        $branches = AppHelper::branchIdsForFilter($filters['branch_id'] ?? null);
 
-        if (!auth('admin')->check() && auth()->check() && !AppHelper::canAccessAllBranches()) {
-            $filterData['branch_id'] = AppHelper::employeeBranchFilter($request->input('branch_id'));
+        $employees = User::query()
+            ->when($branches !== null, fn ($query) => $query->whereIn('branch_id', $branches))
+            ->when(isset($filters['department_id']), fn ($query) => $query->where('department_id', $filters['department_id']))
+            ->when(isset($filters['employee_id']), fn ($query) => $query->whereKey($filters['employee_id']));
+        if ($isToday) {
+            $employees->where('is_active', 1)->where('status', 'verified');
         }
 
-        if (AppHelper::ifDateInBsEnabled()) {
-            $filterData['date'] = AppHelper::dateInYmdFormatNepToEng($filterData['date']);
+        $attendances = Attendance::whereIn('user_id', (clone $employees)->select('users.id'))
+            ->where(function ($query) use ($date, $isToday, $now) {
+                $query->whereDate('attendance_date', $date);
+                if ($isToday) {
+                    $query->orWhere(function ($overnight) use ($now) {
+                        $overnight->whereDate('attendance_date', $now->copy()->subDay()->toDateString())
+                            ->whereNotNull('check_in_at')->whereNull('check_out_at');
+                    });
+                }
+            })
+            ->orderByDesc('attendance_date')->orderByDesc('check_in_at')->orderByDesc('id')->get();
+
+        if ($isToday) {
+            $settings = $this->presence->settings();
+            $freshSince = $now->copy()->subMinutes($settings['signal_lost_minutes']);
+            $states = $settings['enabled']
+                ? EmployeePresenceState::whereIn('attendance_id', $attendances->pluck('id'))
+                    ->where('last_ping_at', '>', $freshSince)->get()->keyBy('attendance_id')
+                : collect();
+            $latestAttendance = $attendances->filter(function (Attendance $attendance) use ($date, $states) {
+                return substr((string) $attendance->attendance_date, 0, 10) === $date || $states->has($attendance->id);
+            })->unique('user_id')->keyBy('user_id');
+            $locations = $employees->with(['branch:id,name', 'department:id,dept_name'])->orderBy('name')->get()
+                ->map(function (User $employee) use ($latestAttendance, $states) {
+                    $attendance = $latestAttendance->get($employee->id);
+                    return $this->formatLocation($employee, $attendance, $states->get($attendance?->id), true);
+                });
+        } else {
+            $staff = $employees->whereIn('id', $attendances->pluck('user_id'))
+                ->with(['branch:id,name', 'department:id,dept_name'])->get()->keyBy('id');
+            $locations = $attendances->filter(fn (Attendance $attendance) => $staff->has($attendance->user_id))
+                ->map(fn (Attendance $attendance) => $this->formatLocation($staff->get($attendance->user_id), $attendance))
+                ->values();
         }
-
-        $locations = Attendance::with([
-                'employee:id,name,email,phone,avatar,branch_id,department_id',
-                'employee.branch:id,name',
-                'employee.department:id,dept_name',
-            ])
-            ->whereDate('attendance_date', $filterData['date'])
-            ->when(!empty($filterData['branch_id']), function ($query) use ($filterData) {
-                $query->whereHas('employee', function ($employeeQuery) use ($filterData) {
-                    $employeeQuery->where('branch_id', $filterData['branch_id']);
-                });
-            })
-            ->when(!empty($filterData['department_id']), function ($query) use ($filterData) {
-                $query->whereHas('employee', function ($employeeQuery) use ($filterData) {
-                    $employeeQuery->where('department_id', $filterData['department_id']);
-                });
-            })
-            ->when(!empty($filterData['employee_id']), function ($query) use ($filterData) {
-                $query->where('user_id', $filterData['employee_id']);
-            })
-            ->orderByDesc('attendance_date')
-            ->orderByDesc('check_in_at')
-            ->get();
-
-        $presenceStates = EmployeePresenceState::whereIn('attendance_id', $locations->pluck('id'))
-            ->whereNotNull('last_ping_at')->get()->keyBy('attendance_id');
-        $signalLostMinutes = $this->presence->settings()['signal_lost_minutes'];
-
-        $locations = $locations
-            ->map(fn (Attendance $attendance) => $this->formatLocation(
-                $attendance,
-                $presenceStates->get($attendance->id),
-                $signalLostMinutes,
-            ))
-            ->values();
 
         return response()->json([
             'success' => true,
-            'updated_at' => now()->toIso8601String(),
+            'updated_at' => $now->toIso8601String(),
+            'is_live' => $isToday,
             'total' => $locations->count(),
             'locations' => $locations,
             'broadcast' => [
@@ -117,54 +121,44 @@ class LiveMapController extends Controller
         ]);
     }
 
-    private function formatLocation(Attendance $attendance, ?EmployeePresenceState $presence = null, int $signalLostMinutes = 30): array
+    private function formatLocation(User $user, ?Attendance $attendance, ?EmployeePresenceState $presence = null, bool $isToday = false): array
     {
-        $user = $attendance->employee;
-        $attendanceDateTime = $attendance->attendance_date . ' ' . ($attendance->check_in_at ?? '00:00:00');
-
-        $presenceIsFresh = empty($attendance->check_out_at)
-            && ($presence?->last_ping_at?->gte(now()->subMinutes($signalLostMinutes)) ?? false);
+        $presenceIsFresh = $presence && $attendance?->check_in_at && !$attendance->check_out_at;
         $hasPresenceCoordinates = $presenceIsFresh && $presence->last_latitude !== null && $presence->last_longitude !== null;
-        $hasCheckInCoordinates = $attendance->check_in_latitude !== null && $attendance->check_in_longitude !== null;
-        $hasLocation = $hasPresenceCoordinates || $hasCheckInCoordinates;
-        $latitude = $hasPresenceCoordinates ? $presence->last_latitude : $attendance->check_in_latitude;
-        $longitude = $hasPresenceCoordinates ? $presence->last_longitude : $attendance->check_in_longitude;
-        $appOnline = (bool) (
-            $user?->online_status == User::ONLINE ||
-            (!empty($user?->uuid) && (int) $user?->logout_status === (int) User::LOGOUT_STATUS['approve'])
-        );
+        $latitude = $hasPresenceCoordinates ? $presence->last_latitude : $attendance?->check_in_latitude;
+        $longitude = $hasPresenceCoordinates ? $presence->last_longitude : $attendance?->check_in_longitude;
+        $hasLocation = $latitude !== null && $longitude !== null;
+        $isOnline = $isToday && ($presenceIsFresh || (int) $user->online_status === User::ONLINE);
+        $zone = $hasPresenceCoordinates && in_array($presence->status, ['inside', 'outside'], true) ? $presence->status : null;
+        $updatedAt = $presenceIsFresh ? $presence->last_ping_at : $attendance?->updated_at;
 
         return [
-            'attendance_id' => $attendance->id,
+            'attendance_id' => $attendance?->id,
             'user_id' => $user->id,
             'employee_id' => $user->id,
-            'name' => ucfirst($user?->name ?? 'User'),
-            'email' => $user?->email,
-            'phone' => $user?->phone,
-            'avatar' => $user?->avatar
-                ? asset(User::AVATAR_UPLOAD_PATH . $user->avatar)
-                : asset('assets/images/img.png'),
-            'branch' => $user?->branch?->name,
-            'department' => $user?->department?->dept_name,
-            'is_online' => $presenceIsFresh || $appOnline,
-            'status_label' => $presenceIsFresh
-                ? ($presence->status === 'outside' ? 'Outside work zone' : 'Tracking')
-                : ($appOnline ? 'Online' : 'Offline'),
-            'attendance_date' => $attendance->attendance_date,
-            'check_in_at' => $attendance->check_in_at,
-            'check_in_datetime' => $attendanceDateTime,
+            'name' => ucfirst($user->name),
+            'email' => $user->email,
+            'phone' => $user->phone,
+            'avatar' => $user->avatar ? asset(User::AVATAR_UPLOAD_PATH . $user->avatar) : asset('assets/images/img.png'),
+            'branch' => $user->branch?->name,
+            'department' => $user->department?->dept_name,
+            'is_online' => $isOnline,
+            'status_label' => $zone === 'outside' ? 'Outside work zone' : ($isOnline ? 'Online' : 'Offline'),
+            'attendance_date' => $attendance?->attendance_date,
+            'check_in_at' => $attendance?->check_in_at,
+            'check_in_datetime' => $attendance ? $attendance->attendance_date . ' ' . ($attendance->check_in_at ?? '00:00:00') : null,
             'latitude' => $hasLocation ? (float) $latitude : null,
             'longitude' => $hasLocation ? (float) $longitude : null,
             'accuracy' => null,
-            'presence_status' => $presenceIsFresh ? $presence->status : null,
-            'distance_m' => $presenceIsFresh ? $presence->last_distance_m : null,
-            'allowed_radius_m' => $presenceIsFresh ? $presence->allowed_radius_m : null,
+            'presence_status' => $zone,
+            'distance_m' => $zone ? $presence->last_distance_m : null,
+            'allowed_radius_m' => $zone ? $presence->allowed_radius_m : null,
             'battery_level' => null,
             'device_name' => null,
-            'last_seen_at' => ($presenceIsFresh ? $presence->last_ping_at : $attendance->updated_at)?->toIso8601String(),
-            'last_seen_human' => $presenceIsFresh ? $presence->last_ping_at->diffForHumans() : ($attendance->check_in_at ? date('h:i A', strtotime($attendance->check_in_at)) : '-'),
-            'last_updated_at' => ($presenceIsFresh ? $presence->last_ping_at : $attendance->updated_at)?->toIso8601String(),
-            'last_updated_human' => ($presenceIsFresh ? $presence->last_ping_at : $attendance->updated_at)?->diffForHumans() ?? '-',
+            'last_seen_at' => $updatedAt?->toIso8601String(),
+            'last_seen_human' => $presenceIsFresh ? $updatedAt->diffForHumans() : ($attendance?->check_in_at ? date('h:i A', strtotime($attendance->check_in_at)) : null),
+            'last_updated_at' => $updatedAt?->toIso8601String(),
+            'last_updated_human' => $updatedAt?->diffForHumans(),
             'has_location' => $hasLocation,
             'map_url' => $hasLocation ? 'https://www.google.com/maps?q=' . $latitude . ',' . $longitude : null,
         ];

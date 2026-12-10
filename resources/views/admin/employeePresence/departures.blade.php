@@ -7,9 +7,12 @@
 
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
         <h4 class="mb-0">{{ __('employee_presence.departures') }}</h4>
-        <a class="btn btn-sm btn-outline-secondary" href="{{ route('admin.employee-presence.index') }}">
-            {{ __('employee_presence.title') }}
-        </a>
+        <div class="d-flex flex-wrap gap-2">
+            @can('list_employee')
+                <a class="btn btn-sm btn-outline-primary" href="{{ route('admin.live-map') }}">{{ __('index.live_map') }}</a>
+            @endcan
+            <a class="btn btn-sm btn-outline-secondary" href="{{ route('admin.employee-presence.index') }}">{{ __('employee_presence.title') }}</a>
+        </div>
     </div>
     <p class="text-muted">{{ __('employee_presence.departure_review_help') }}</p>
 

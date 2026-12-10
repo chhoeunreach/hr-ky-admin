@@ -35,4 +35,4 @@ Broadcast::channel('presence.locations.{branchId}', function ($user, $branchId) 
         && $user?->can('list_employee')
         && (AppHelper::canAccessAllBranches()
             || in_array((int) $branchId, AppHelper::accessibleBranchIds(), true));
-});
+}, ['guards' => ['admin', 'web']]);
