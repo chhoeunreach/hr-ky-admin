@@ -29,6 +29,7 @@ class TelegramGroup extends Model
     public const ACTION_BRANCH_ROUTE = 'branch_route';
     public const ACTION_DELIVERY = 'delivery';
     public const ACTION_SYSTEM = 'system';
+    public const ACTION_ATTENDANCE_PRESENCE = 'attendance_presence';
 
     // Attendance Events
     public const EVENT_ATTENDANCE_CHECKIN = 'attendance_checkin';
@@ -89,6 +90,9 @@ class TelegramGroup extends Model
 
     // System Alert Event
     public const EVENT_SYSTEM_ALERT = 'system_alert';
+    public const EVENT_PRESENCE_OUTSIDE_ZONE = 'presence_outside_zone';
+    public const EVENT_PRESENCE_RETURNED = 'presence_returned';
+    public const EVENT_PRESENCE_SIGNAL_LOST = 'presence_signal_lost';
 
     protected $fillable = [
         'name',
@@ -152,6 +156,7 @@ class TelegramGroup extends Model
             self::ACTION_BRANCH_ROUTE => 'Branch Route (ការងារចេញក្រៅ)',
             self::ACTION_DELIVERY => 'Delivery (ការដឹកជញ្ជូន)',
             self::ACTION_SYSTEM => 'System Alerts (ប្រព័ន្ធ/សុវត្ថិភាព)',
+            self::ACTION_ATTENDANCE_PRESENCE => 'Work Presence (តាមដានវត្តមានការងារ)',
         ];
     }
 
@@ -167,6 +172,16 @@ class TelegramGroup extends Model
                     self::EVENT_ATTENDANCE_CHECKOUT => 'Check Out (ចេញពីការងារ)',
                     self::EVENT_ATTENDANCE_LATE => 'Late In (ចូលយឺត)',
                     self::EVENT_ATTENDANCE_SUMMARY => 'Daily Summary (របាយការណ៍សង្ខេបប្រចាំថ្ងៃ)',
+                ],
+            ],
+            'presence' => [
+                'action_key' => self::ACTION_ATTENDANCE_PRESENCE,
+                'label' => 'តាមដានវត្តមាន (Work Presence)',
+                'icon' => 'map-pin',
+                'events' => [
+                    self::EVENT_PRESENCE_OUTSIDE_ZONE => 'Left Work Zone (ចេញក្រៅរង្វង់ការងារ)',
+                    self::EVENT_PRESENCE_RETURNED => 'Returned to Work Zone (ត្រឡប់ចូលរង្វង់)',
+                    self::EVENT_PRESENCE_SIGNAL_LOST => 'Location Signal Lost (បាត់សញ្ញាទីតាំង)',
                 ],
             ],
             'leave' => [
@@ -349,6 +364,10 @@ class TelegramGroup extends Model
             self::EVENT_DELIVERY_CUSTOMER => self::ACTION_DELIVERY,
 
             self::EVENT_SYSTEM_ALERT => self::ACTION_SYSTEM,
+
+            self::EVENT_PRESENCE_OUTSIDE_ZONE,
+            self::EVENT_PRESENCE_RETURNED,
+            self::EVENT_PRESENCE_SIGNAL_LOST => self::ACTION_ATTENDANCE_PRESENCE,
 
             default => null,
         };

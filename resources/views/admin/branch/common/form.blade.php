@@ -107,6 +107,12 @@
         <input type="text" class="form-control" id="branch_location_longitude" required name="branch_location_longitude" value="{{ isset($branch) ? $branch->branch_location_longitude : old('branch_location_longitude') }}" autocomplete="off" placeholder="{{ __('index.enter_branch_location_longitude') }}">
     </div>
 
+    <div class="col-lg-4 col-md-6 mb-4">
+        <label for="presence_radius_meters" class="form-label">{{ __('index.presence_radius_meters') }}</label>
+        <input type="number" min="10" max="5000" class="form-control" id="presence_radius_meters" name="presence_radius_meters" value="{{ old('presence_radius_meters', isset($branch) ? $branch->presence_radius_meters : '') }}" placeholder="{{ __('index.presence_radius_fallback') }}">
+        <small class="text-muted">{{ __('index.presence_radius_help') }}</small>
+    </div>
+
     <div class="col-lg-4 col-md-6 mb-4 d-flex align-items-end">
         <button type="button" class="btn btn-outline-primary getBranchCurrentLocation">
             <i class="link-icon" data-feather="map-pin"></i> {{ __('index.get_current_location') }}

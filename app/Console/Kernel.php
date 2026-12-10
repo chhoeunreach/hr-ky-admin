@@ -17,6 +17,7 @@ class Kernel extends ConsoleKernel
     protected function schedule(Schedule $schedule)
     {
         $schedule->command('daily-records:process')->everyMinute()->withoutOverlapping(10);
+        $schedule->command('presence:sweep')->everyMinute()->withoutOverlapping(5);
 
         $schedule->command('app-security:refresh-attestation-status')->everySixHours()->withoutOverlapping();
         $schedule->command('app-security:cleanup')->dailyAt('02:20')->withoutOverlapping();

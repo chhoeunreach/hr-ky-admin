@@ -1,0 +1,172 @@
+<?php
+
+namespace App\Services\Attendance;
+
+use App\Helpers\AppHelper;
+use App\Models\EmployeePresenceEvent;
+use App\Models\EmployeePresenceState;
+use App\Models\TelegramGroup;
+use App\Models\User;
+use App\Services\TelegramService;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+class PresenceService
+{
+    public const SETTING_SLUG = 'presence-tracking';
+    public const DEFAULTS = [
+        'grace_minutes' => 10, 'signal_lost_minutes' => 15,
+        'ping_interval_seconds' => 60, 'heartbeat_seconds' => 300,
+        'min_distance_meters' => 50, 'respect_approved_leave' => true,
+        'respect_days_off' => true, 'working_hours_only' => true,
+    ];
+
+    public function __construct(private readonly TelegramService $telegram) {}
+
+    public function settings(): array
+    {
+        $row = DB::table('app_settings')->where('slug', self::SETTING_SLUG)->first(['status', 'value']);
+        $value = $row?->value ? (json_decode($row->value, true) ?: []) : [];
+        $settings = array_merge(self::DEFAULTS, $value);
+        foreach (['grace_minutes' => [1,240], 'signal_lost_minutes' => [5,240], 'ping_interval_seconds' => [15,600], 'heartbeat_seconds' => [30,1800], 'min_distance_meters' => [5,500]] as $key => [$min,$max]) {
+            $settings[$key] = max($min, min($max, (int) $settings[$key]));
+        }
+        $settings['enabled'] = (int) ($row?->status ?? 0) === 1;
+        foreach (['respect_approved_leave','respect_days_off','working_hours_only'] as $key) $settings[$key] = (bool) $settings[$key];
+        return $settings;
+    }
+
+    public function configFor(User $user, ?Carbon $now = null): array
+    {
+        $now ??= now(); $settings = $this->settings(); $attendance = $this->openAttendance($user, $now);
+        $branch = $this->homeBranch($user); $pause = $attendance ? $this->pauseReason($user, $attendance, $now, $settings) : null;
+        $eligible = $settings['enabled'] && (int) $user->workspace_type === User::OFFICE && $branch !== null && $pause === null;
+        return ['enabled' => $eligible, 'tracking' => $eligible && $attendance !== null,
+            'tracking_paused_reason' => $pause, 'ping_interval_seconds' => $settings['ping_interval_seconds'],
+            'heartbeat_seconds' => $settings['heartbeat_seconds'], 'min_distance_meters' => $settings['min_distance_meters'],
+            'allowed_radius_meters' => $this->radius($branch)];
+    }
+
+    public function openAttendance(User $user, Carbon $now): ?object
+    {
+        $rows = DB::table('attendances')->where('user_id',$user->id)->whereNotNull('check_in_at')->whereNull('check_out_at')
+            ->whereDate('attendance_date','>=',$now->copy()->subDay()->toDateString())->whereDate('attendance_date','<=',$now->toDateString())
+            ->orderByDesc('attendance_date')->orderByDesc('id')->get(['id','attendance_date','check_in_at','office_time_id']);
+        foreach ($rows as $row) {
+            $checkin = Carbon::parse(substr((string)$row->attendance_date,0,10).' '.$row->check_in_at);
+            if ($checkin->lte($now) && $checkin->gte($now->copy()->subHours(16))) return $row;
+        }
+        return null;
+    }
+
+    public function handlePing(User $user, float $latitude, float $longitude, ?float $accuracy): array
+    {
+        $now = now(); $config = $this->configFor($user,$now);
+        if (!$config['tracking']) { $this->reset($user); return ['tracking'=>false]; }
+        $attendance = $this->openAttendance($user,$now); $branch = $this->homeBranch($user);
+        $distance = (int) round($this->distance($latitude,$longitude,$branch->latitude,$branch->longitude));
+        $state = EmployeePresenceState::firstOrNew(['user_id'=>$user->id]);
+        if ((int)$state->attendance_id !== (int)$attendance->id) {
+            $state->fill(['attendance_id'=>$attendance->id,'status'=>'unknown','outside_since'=>null,'outside_alerted_at'=>null,'signal_lost_alerted_at'=>null]);
+        }
+        $state->fill(['last_ping_at'=>$now,'last_latitude'=>$latitude,'last_longitude'=>$longitude,'last_distance_m'=>$distance,'allowed_radius_m'=>$config['allowed_radius_meters'],'signal_lost_alerted_at'=>null]);
+        $reliable = $accuracy === null || $accuracy <= 100;
+        $inside = $distance <= $config['allowed_radius_meters'] + min(50,(int)ceil($accuracy ?? 0));
+        if ($reliable && $inside) {
+            if ($state->status === 'outside' && $state->outside_alerted_at) {
+                $minutes = (int)$state->outside_since->diffInMinutes($now);
+                $event = $this->event($user,$attendance->id,'presence_returned',$now,$latitude,$longitude,$distance,$minutes);
+                $this->notify($event,$user,TelegramGroup::EVENT_PRESENCE_RETURNED,'✅ ត្រឡប់ចូលរង្វង់ការងារ​វិញ');
+            }
+            $state->status='inside'; $state->outside_since=null; $state->outside_alerted_at=null;
+        } elseif ($reliable && $state->status !== 'outside') {
+            $state->status='outside'; $state->outside_since=$now; $state->outside_alerted_at=null;
+        }
+        $state->save();
+        if ($state->status === 'outside' && !$state->outside_alerted_at && $state->outside_since->lte($now->copy()->subMinutes($this->settings()['grace_minutes']))) {
+            $state->outside_alerted_at=$now; $state->save();
+            $event=$this->event($user,$attendance->id,'presence_outside_zone',$state->outside_since,$latitude,$longitude,$distance);
+            $message='⚠️ <b>ចេញក្រៅរង្វង់ការងារ</b>' . "\n👤 ".e($user->name)."\n📏 ចម្ងាយ {$distance}m / រង្វង់ {$config['allowed_radius_meters']}m";
+            $this->notify($event,$user,TelegramGroup::EVENT_PRESENCE_OUTSIDE_ZONE,$message);
+        }
+        return ['tracking'=>true,'status'=>$state->status,'distance_meters'=>$distance,'allowed_radius_meters'=>$config['allowed_radius_meters']];
+    }
+
+    public function sweep(): array
+    {
+        $settings=$this->settings(); $counts=['outside_alerts'=>0,'signal_lost_alerts'=>0];
+        if (!$settings['enabled']) return $counts;
+        foreach (EmployeePresenceState::query()->whereNotNull('attendance_id')->with('user')->get() as $state) {
+            if (!$state->user || !$this->openAttendance($state->user,now())) continue;
+            if ($state->status==='outside' && $state->outside_since && !$state->outside_alerted_at && $state->outside_since->lte(now()->subMinutes($settings['grace_minutes']))) {
+                $state->outside_alerted_at=now(); $state->save();
+                $event=$this->event($state->user,$state->attendance_id,'presence_outside_zone',$state->outside_since,$state->last_latitude,$state->last_longitude,$state->last_distance_m);
+                $message='⚠️ <b>ចេញក្រៅរង្វង់ការងារ</b>' . "\n👤 ".e($state->user->name)."\n📏 ចម្ងាយ {$state->last_distance_m}m / រង្វង់ {$state->allowed_radius_m}m";
+                $this->notify($event,$state->user,TelegramGroup::EVENT_PRESENCE_OUTSIDE_ZONE,$message);
+                $counts['outside_alerts']++;
+            }
+            if (!$state->last_ping_at || $state->signal_lost_alerted_at || $state->last_ping_at->gt(now()->subMinutes($settings['signal_lost_minutes']))) continue;
+            $state->signal_lost_alerted_at=now(); $state->save();
+            $event=$this->event($state->user,$state->attendance_id,'presence_signal_lost',now(),$state->last_latitude,$state->last_longitude,$state->last_distance_m);
+            $this->notify($event,$state->user,TelegramGroup::EVENT_PRESENCE_SIGNAL_LOST,'📵 <b>បាត់សញ្ញាទីតាំងក្នុងម៉ោងការងារ</b>' . "\n👤 ".e($state->user->name));
+            $counts['signal_lost_alerts']++;
+        }
+        return $counts;
+    }
+
+    protected function pauseReason(User $user, object $attendance, Carbon $now, array $settings): ?string
+    {
+        if ($settings['respect_approved_leave']) {
+            if (Schema::hasTable('leave_requests_master') && DB::table('leave_requests_master')->where('requested_by',$user->id)->where('status','approved')->whereDate('leave_from','<=',$now->toDateString())->whereDate('leave_to','>=',$now->toDateString())->exists()) return 'approved_leave';
+            if (Schema::hasTable('time_leaves') && DB::table('time_leaves')->where('requested_by',$user->id)->where('status','approved')->whereDate('issue_date',$now->toDateString())->where('start_time','<=',$now->format('H:i:s'))->where('end_time','>=',$now->format('H:i:s'))->exists()) return 'approved_leave';
+        }
+        if ($settings['respect_days_off'] && $user->company_id) {
+            $weekend=json_decode((string)DB::table('companies')->where('id',$user->company_id)->value('weekend'),true) ?: [];
+            if (in_array($now->dayOfWeek,array_map('intval',$weekend),true) || DB::table('holidays')->where('company_id',$user->company_id)->where('event_date',$now->toDateString())->where('is_active',1)->exists()) return 'day_off';
+        }
+        if ($settings['working_hours_only']) {
+            $schedule=DB::table('office_times')->where('id',$attendance->office_time_id ?? $user->office_time_id)->first(['opening_time','closing_time']);
+            if (!$schedule) return 'outside_working_hours';
+            $time=$now->format('H:i:s'); $open=(string)$schedule->opening_time; $close=(string)$schedule->closing_time;
+            if ($open <= $close ? ($time < $open || $time > $close) : ($time < $open && $time > $close)) return 'outside_working_hours';
+        }
+        return null;
+    }
+
+    protected function homeBranch(User $user): ?object
+    {
+        if (!$user->branch_id) return null;
+        $b=DB::table('branches')->where('id',$user->branch_id)->first(['name','branch_location_latitude','branch_location_longitude','presence_radius_meters']);
+        if (!$b || $b->branch_location_latitude === null || $b->branch_location_longitude === null) return null;
+        return (object)['name'=>$b->name,'latitude'=>(float)$b->branch_location_latitude,'longitude'=>(float)$b->branch_location_longitude,'presence_radius_meters'=>$b->presence_radius_meters];
+    }
+
+    protected function radius(?object $branch): int
+    {
+        return max(10,(int)($branch?->presence_radius_meters ?: AppHelper::getAttendanceLocationRadius()));
+    }
+
+    protected function reset(User $user): void
+    {
+        EmployeePresenceState::where('user_id',$user->id)->update(['attendance_id'=>null,'status'=>'unknown','outside_since'=>null,'outside_alerted_at'=>null,'signal_lost_alerted_at'=>null]);
+    }
+
+    protected function event(User $user, ?int $attendanceId, string $type, Carbon $at, ?float $lat, ?float $lon, ?int $distance, ?int $minutes=null): EmployeePresenceEvent
+    {
+        return EmployeePresenceEvent::create(['user_id'=>$user->id,'attendance_id'=>$attendanceId,'event_type'=>$type,'occurred_at'=>$at,'latitude'=>$lat,'longitude'=>$lon,'distance_m'=>$distance,'outside_minutes'=>$minutes]);
+    }
+
+    protected function notify(EmployeePresenceEvent $event, User $user, string $key, string $message): void
+    {
+        $sent=$this->telegram->sendToAction($key,$message,'HTML',$user->branch?->name,$user->department?->dept_name,$event->latitude,$event->longitude);
+        if ($sent) $event->forceFill(['telegram_sent_at'=>now()])->save();
+    }
+
+    protected function distance(float $lat1,float $lon1,float $lat2,float $lon2): float
+    {
+        $r=6371000; $dlat=deg2rad($lat2-$lat1); $dlon=deg2rad($lon2-$lon1);
+        $a=sin($dlat/2)**2+cos(deg2rad($lat1))*cos(deg2rad($lat2))*sin($dlon/2)**2;
+        return $r*2*atan2(sqrt($a),sqrt(1-$a));
+    }
+}

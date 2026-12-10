@@ -39,6 +39,7 @@ class BranchRequest extends FormRequest
             'company_id' => 'required|exists:companies,id',
             'branch_location_latitude' => 'required|numeric',
             'branch_location_longitude' => 'required|numeric',
+            'presence_radius_meters' => ['nullable', 'integer', 'min:10', 'max:5000'],
             'is_active' => ['nullable', 'boolean', Rule::in([1, 0])],
         ];
 

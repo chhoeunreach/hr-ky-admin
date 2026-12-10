@@ -27,6 +27,7 @@ class Branch extends Model
         'company_id',
         'branch_location_latitude',
         'branch_location_longitude',
+        'presence_radius_meters',
         'is_active',
         'created_by',
         'updated_by'
@@ -40,6 +41,7 @@ class Branch extends Model
 
     protected $casts = [
         'payment_qr_codes' => 'array',
+        'presence_radius_meters' => 'integer',
     ];
 
     public static function boot()

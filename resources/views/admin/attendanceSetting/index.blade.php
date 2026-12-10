@@ -23,6 +23,7 @@
             <div class="card-header">
 
                 <h5>{{ __('index.attendance_settings') }}</h5>
+                <a class="btn btn-sm btn-outline-primary" href="{{ route('admin.employee-presence.index') }}">{{ __('employee_presence.title') }}</a>
 
             </div>
             <div class="card-body">

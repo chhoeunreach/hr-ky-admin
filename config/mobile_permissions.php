@@ -249,6 +249,8 @@ return [
         'AttendanceApiController@employeeCheckOut' => ['attendance', 'check_out'],
         'AttendanceApiController@getEmployeeAllAttendanceDetailOfTheMonth' => ['attendance', 'mobile.function.Attendance.getEmployeeAllAttendanceDetailOfTheMonth'],
         'AttendanceApiController@employeeAttendance' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
+        'PresenceApiController@config' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
+        'PresenceApiController@ping' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
         'AttendanceApiController@activeBranchRoute' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
         'HrQueueApiController@generateQrPass' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
         'HrQueueApiController@scanToQueue' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
