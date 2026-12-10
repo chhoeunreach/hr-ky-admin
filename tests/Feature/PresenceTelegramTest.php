@@ -214,6 +214,7 @@ class PresenceTelegramTest extends TestCase
 
         $this->getJson($endpoint . '/config')->assertOk()
             ->assertJsonPath('data.checked_in', true)
+            ->assertJsonPath('data.attendance_id', 10)
             ->assertJsonPath('data.tracking', true)
             ->assertJsonPath('data.tracking_valid_for_seconds', 60);
 

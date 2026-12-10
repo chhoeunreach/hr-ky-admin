@@ -43,7 +43,7 @@ class PresenceService
         $now ??= now();
         [$eligible, $attendance, $branch, $pause, $endsAt] = $this->trackingContext($user, $now, $settings);
         return ['enabled' => $eligible, 'tracking' => $eligible && $attendance !== null,
-            'checked_in' => $attendance !== null,
+            'checked_in' => $attendance !== null, 'attendance_id' => $attendance?->id,
             'tracking_valid_for_seconds' => $eligible && $endsAt ? min(120, max(0, (int) $now->diffInSeconds($endsAt, false))) : 0,
             'tracking_window_ends_at' => $eligible ? $endsAt?->toIso8601String() : null,
             'tracking_paused_reason' => $pause, 'ping_interval_seconds' => $settings['ping_interval_seconds'],
