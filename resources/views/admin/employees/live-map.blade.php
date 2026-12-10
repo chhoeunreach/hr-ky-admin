@@ -76,6 +76,10 @@
             font-size: 13px;
         }
 
+        .live-map-marker.outside-zone {
+            background: #dc2626;
+        }
+
         @media (max-width: 991.98px) {
             .live-map-shell {
                 grid-template-columns: 1fr;
@@ -223,6 +227,7 @@
         const initialBranchId = @json($filterData['branch_id'] ?? null);
         const initialDepartmentId = @json($filterData['department_id'] ?? null);
         const initialEmployeeId = @json($filterData['employee_id'] ?? null);
+        const presenceBranchIds = @json($presenceBranchIds);
         const isAdmin = {{ auth('admin')->check() ? 'true' : 'false' }};
         const defaultBranchId = {{ auth()->user()->branch_id ?? 'null' }};
         const isBsEnabled = {{ \App\Helpers\AppHelper::ifDateInBsEnabled() ? 'true' : 'false' }};
@@ -233,6 +238,8 @@
         let allLocations = [];
         let activeEmployeeId = null;
         let employeeFilterFallback = initialEmployeeId;
+        let realtimeConnected = false;
+        let pollCount = 0;
 
         if (hasLeaflet) {
             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -298,7 +305,7 @@
 
             return L.divIcon({
                 className: '',
-                html: `<div class="live-map-marker">${initials(location.name)}</div>`,
+                html: `<div class="live-map-marker ${location.presence_status === 'outside' ? 'outside-zone' : ''}">${initials(location.name)}</div>`,
                 iconSize: [34, 34],
                 iconAnchor: [17, 17],
                 popupAnchor: [0, -18]
@@ -315,7 +322,8 @@
                         <div class="text-muted small">${escapeHtml(meta || 'No department')}</div>
                     </div>
                 </div>
-                <div class="small mt-2">Check-in ${escapeHtml(location.last_seen_human || '-')}</div>
+                <div class="small mt-2">${location.presence_status ? 'Last GPS update ' : 'Check-in '}${escapeHtml(location.last_seen_human || '-')}</div>
+                ${location.presence_status ? `<div class="small">Work zone: ${escapeHtml(location.presence_status)}${location.distance_m != null ? ` · ${escapeHtml(location.distance_m)}m / ${escapeHtml(location.allowed_radius_m)}m` : ''}</div>` : ''}
                 <a class="small" target="_blank" rel="noopener" href="${location.map_url}">Open in Google Maps</a>
             `;
         }
@@ -525,15 +533,36 @@
             }
 
             const pusher = new Pusher(broadcastConfig.key, options);
+            pusher.connection.bind('state_change', function (state) {
+                realtimeConnected = state.current === 'connected';
+                if (realtimeConnected) loadLocations();
+            });
 
-            pusher.subscribe('private-admin.locations')
-                .bind('LocationUpdated', function (location) {
-                    mergeLocation(location);
-                });
+            pusher.subscribe('private-admin.locations').bind('LocationUpdated', function (location) {
+                mergeLocation(location);
+            });
+            presenceBranchIds.forEach(branchId => {
+                pusher.subscribe(`private-presence.locations.${branchId}`)
+                    .bind('PresenceLocationUpdated', function (location) {
+                        const filters = selectedFilters();
+                        if (filters.employee_id && String(filters.employee_id) !== String(location.employee_id)) return;
+                        if (filters.branch_id && String(filters.branch_id) !== String(location.branch_id)) return;
+                        if (filters.department_id && String(filters.department_id) !== String(location.department_id)) return;
+                        mergeLocation(location);
+                    });
+            });
         }
 
         setTimeout(loadLocations, 300);
         initializeRealtime();
-        setInterval(loadLocations, 15000);
+        setInterval(() => {
+            if (document.visibilityState !== 'visible') return;
+            pollCount++;
+            if (realtimeConnected && pollCount % 2 !== 0) return;
+            loadLocations();
+        }, 30000);
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') loadLocations();
+        });
     </script>
 @endsection

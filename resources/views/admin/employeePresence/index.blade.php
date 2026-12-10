@@ -10,7 +10,7 @@
         <div class="alert alert-warning">Telegram rule for “Left Work Zone” is not active. <a class="alert-link" href="{{ route('admin.telegram-rules.create') }}">Create Telegram Rule</a> and enable “Send Location”.</div>
     @endunless
     <nav class="page-breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="{{ route('admin.dashboard') }}">{{ __('index.dashboard') }}</a></li><li class="breadcrumb-item active">{{ __('employee_presence.title') }}</li></ol></nav>
-    <div class="card mb-4"><div class="card-header d-flex justify-content-between align-items-center"><h5>{{ __('employee_presence.title') }}</h5><a class="btn btn-sm btn-outline-primary" href="{{ route('admin.employee-presence.history') }}">View location history on map</a></div><div class="card-body table-responsive">
+    <div class="card mb-4"><div class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center"><h5>{{ __('employee_presence.title') }}</h5><div class="d-flex flex-wrap gap-2"><a class="btn btn-sm btn-primary" href="{{ route('admin.live-map') }}">Live employee map</a><a class="btn btn-sm btn-outline-primary" href="{{ route('admin.employee-presence.history') }}">View location history</a></div></div><div class="card-body table-responsive">
         <table class="table align-middle"><thead><tr><th>{{ __('index.employee') }}</th><th>{{ __('employee_presence.status') }}</th><th>{{ __('employee_presence.distance') }}</th><th>{{ __('employee_presence.last_seen') }}</th></tr></thead><tbody>
         @forelse($rows as $row)
             <tr><td><strong>{{ $row->user->name }}</strong>@if($row->user->branch)<div class="small text-muted">{{ $row->user->branch->name }}</div>@endif</td>

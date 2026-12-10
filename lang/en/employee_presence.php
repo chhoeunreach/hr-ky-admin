@@ -6,5 +6,5 @@ return [
     'min_distance_meters'=>'Minimum movement (meters)','history_retention_days'=>'Keep map history for (days)','respect_approved_leave'=>'Pause during approved leave',
     'respect_days_off'=>'Pause on weekly days off and holidays','working_hours_only'=>'Track only during assigned work hours',
     'save'=>'Save','events'=>'Today’s events','distance'=>'Distance / radius','last_seen'=>'Last location','map'=>'Map','none'=>'No data yet',
-    'hint'=>'Set the radius in Branch. Defaults: report every 3 minutes while moving and send a stationary heartbeat every 15 minutes. Adjust both above. Tell employees before enabling. Configure Telegram under Telegram Rules.',
+    'hint'=>'Set the radius in Branch. Live-map defaults: report about every minute after 25m of movement and send a stationary heartbeat every 5 minutes. Adjust these above to balance freshness and battery use. Tell employees before enabling. Configure Telegram under Telegram Rules.',
 ];

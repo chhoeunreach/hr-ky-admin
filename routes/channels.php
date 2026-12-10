@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Broadcast;
+use App\Helpers\AppHelper;
 
 /*
 |--------------------------------------------------------------------------
@@ -23,4 +24,15 @@ Broadcast::channel('admin.locations', function ($user = null) {
     }
 
     return auth()->check() && auth()->user()?->can('list_employee');
+});
+
+Broadcast::channel('presence.locations.{branchId}', function ($user, $branchId) {
+    if (auth('admin')->check()) {
+        return true;
+    }
+
+    return auth()->check()
+        && $user?->can('list_employee')
+        && (AppHelper::canAccessAllBranches()
+            || in_array((int) $branchId, AppHelper::accessibleBranchIds(), true));
 });

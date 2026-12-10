@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Web;
 use App\Helpers\AppHelper;
 use App\Http\Controllers\Controller;
 use App\Models\Attendance;
+use App\Models\EmployeePresenceState;
 use App\Models\User;
 use App\Repositories\CompanyRepository;
+use App\Services\Attendance\PresenceService;
 use App\Traits\CustomAuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,7 +19,7 @@ class LiveMapController extends Controller
 
     private string $view = 'admin.employees.';
 
-    public function __construct(protected CompanyRepository $companyRepo)
+    public function __construct(protected CompanyRepository $companyRepo, protected PresenceService $presence)
     {
     }
 
@@ -37,9 +39,12 @@ class LiveMapController extends Controller
         }
 
         $companyDetail = $this->companyRepo->getCompanyDetail(['id', 'name'], ['branches:id,name']);
+        $presenceBranchIds = auth('admin')->check()
+            ? ($companyDetail?->branches?->pluck('id')->map(fn ($id) => (int) $id)->values() ?? collect())
+            : AppHelper::accessibleBranchIds();
         $bsEnabled = AppHelper::ifDateInBsEnabled();
 
-        return view($this->view . 'live-map', compact('companyDetail', 'filterData', 'bsEnabled'));
+        return view($this->view . 'live-map', compact('companyDetail', 'filterData', 'bsEnabled', 'presenceBranchIds'));
     }
 
     public function locations(Request $request): JsonResponse
@@ -66,8 +71,6 @@ class LiveMapController extends Controller
                 'employee.branch:id,name',
                 'employee.department:id,dept_name',
             ])
-            ->whereNotNull('check_in_latitude')
-            ->whereNotNull('check_in_longitude')
             ->whereDate('attendance_date', $filterData['date'])
             ->when(!empty($filterData['branch_id']), function ($query) use ($filterData) {
                 $query->whereHas('employee', function ($employeeQuery) use ($filterData) {
@@ -80,12 +83,22 @@ class LiveMapController extends Controller
                 });
             })
             ->when(!empty($filterData['employee_id']), function ($query) use ($filterData) {
-                $query->where('employee_id', $filterData['employee_id']);
+                $query->where('user_id', $filterData['employee_id']);
             })
             ->orderByDesc('attendance_date')
             ->orderByDesc('check_in_at')
-            ->get()
-            ->map(fn (Attendance $attendance) => $this->formatLocation($attendance))
+            ->get();
+
+        $presenceStates = EmployeePresenceState::whereIn('attendance_id', $locations->pluck('id'))
+            ->whereNotNull('last_ping_at')->get()->keyBy('attendance_id');
+        $signalLostMinutes = $this->presence->settings()['signal_lost_minutes'];
+
+        $locations = $locations
+            ->map(fn (Attendance $attendance) => $this->formatLocation(
+                $attendance,
+                $presenceStates->get($attendance->id),
+                $signalLostMinutes,
+            ))
             ->values();
 
         return response()->json([
@@ -104,10 +117,22 @@ class LiveMapController extends Controller
         ]);
     }
 
-    private function formatLocation(Attendance $attendance): array
+    private function formatLocation(Attendance $attendance, ?EmployeePresenceState $presence = null, int $signalLostMinutes = 30): array
     {
         $user = $attendance->employee;
         $attendanceDateTime = $attendance->attendance_date . ' ' . ($attendance->check_in_at ?? '00:00:00');
+
+        $presenceIsFresh = empty($attendance->check_out_at)
+            && ($presence?->last_ping_at?->gte(now()->subMinutes($signalLostMinutes)) ?? false);
+        $hasPresenceCoordinates = $presenceIsFresh && $presence->last_latitude !== null && $presence->last_longitude !== null;
+        $hasCheckInCoordinates = $attendance->check_in_latitude !== null && $attendance->check_in_longitude !== null;
+        $hasLocation = $hasPresenceCoordinates || $hasCheckInCoordinates;
+        $latitude = $hasPresenceCoordinates ? $presence->last_latitude : $attendance->check_in_latitude;
+        $longitude = $hasPresenceCoordinates ? $presence->last_longitude : $attendance->check_in_longitude;
+        $appOnline = (bool) (
+            $user?->online_status == User::ONLINE ||
+            (!empty($user?->uuid) && (int) $user?->logout_status === (int) User::LOGOUT_STATUS['approve'])
+        );
 
         return [
             'attendance_id' => $attendance->id,
@@ -121,28 +146,27 @@ class LiveMapController extends Controller
                 : asset('assets/images/img.png'),
             'branch' => $user?->branch?->name,
             'department' => $user?->department?->dept_name,
-            'is_online' => (bool) (
-                $user?->online_status == User::ONLINE ||
-                (!empty($user?->uuid) && (int) $user?->logout_status === (int) User::LOGOUT_STATUS['approve'])
-            ),
-            'status_label' => (
-                $user?->online_status == User::ONLINE ||
-                (!empty($user?->uuid) && (int) $user?->logout_status === (int) User::LOGOUT_STATUS['approve'])
-            ) ? 'Online' : 'Offline',
+            'is_online' => $presenceIsFresh || $appOnline,
+            'status_label' => $presenceIsFresh
+                ? ($presence->status === 'outside' ? 'Outside work zone' : 'Tracking')
+                : ($appOnline ? 'Online' : 'Offline'),
             'attendance_date' => $attendance->attendance_date,
             'check_in_at' => $attendance->check_in_at,
             'check_in_datetime' => $attendanceDateTime,
-            'latitude' => (float) $attendance->check_in_latitude,
-            'longitude' => (float) $attendance->check_in_longitude,
+            'latitude' => $hasLocation ? (float) $latitude : null,
+            'longitude' => $hasLocation ? (float) $longitude : null,
             'accuracy' => null,
+            'presence_status' => $presenceIsFresh ? $presence->status : null,
+            'distance_m' => $presenceIsFresh ? $presence->last_distance_m : null,
+            'allowed_radius_m' => $presenceIsFresh ? $presence->allowed_radius_m : null,
             'battery_level' => null,
             'device_name' => null,
-            'last_seen_at' => $attendance->updated_at?->toIso8601String(),
-            'last_seen_human' => $attendance->check_in_at ? date('h:i A', strtotime($attendance->check_in_at)) : '-',
-            'last_updated_at' => $attendance->updated_at?->toIso8601String(),
-            'last_updated_human' => $attendance->updated_at?->diffForHumans() ?? '-',
-            'has_location' => true,
-            'map_url' => 'https://www.google.com/maps?q=' . $attendance->check_in_latitude . ',' . $attendance->check_in_longitude,
+            'last_seen_at' => ($presenceIsFresh ? $presence->last_ping_at : $attendance->updated_at)?->toIso8601String(),
+            'last_seen_human' => $presenceIsFresh ? $presence->last_ping_at->diffForHumans() : ($attendance->check_in_at ? date('h:i A', strtotime($attendance->check_in_at)) : '-'),
+            'last_updated_at' => ($presenceIsFresh ? $presence->last_ping_at : $attendance->updated_at)?->toIso8601String(),
+            'last_updated_human' => ($presenceIsFresh ? $presence->last_ping_at : $attendance->updated_at)?->diffForHumans() ?? '-',
+            'has_location' => $hasLocation,
+            'map_url' => $hasLocation ? 'https://www.google.com/maps?q=' . $latitude . ',' . $longitude : null,
         ];
     }
 }

@@ -18,8 +18,8 @@ class PresenceService
     public const SETTING_SLUG = 'presence-tracking';
     public const DEFAULTS = [
         'grace_minutes' => 0, 'signal_lost_minutes' => 30,
-        'ping_interval_seconds' => 180, 'heartbeat_seconds' => 900,
-        'min_distance_meters' => 100, 'history_retention_days' => 90, 'respect_approved_leave' => true,
+        'ping_interval_seconds' => 60, 'heartbeat_seconds' => 300,
+        'min_distance_meters' => 25, 'history_retention_days' => 90, 'respect_approved_leave' => true,
         'respect_days_off' => true, 'working_hours_only' => true,
     ];
 
@@ -95,6 +95,14 @@ class PresenceService
             'distance_m' => $distance,
             'status' => $state->status,
         ]);
+        try {
+            event(new \App\Events\PresenceLocationUpdated($user, $attendance, $state));
+        } catch (\Throwable $exception) {
+            logger()->warning('Presence live-map broadcast failed.', [
+                'user_id' => $user->id,
+                'exception' => class_basename($exception),
+            ]);
+        }
         if ($state->status === 'outside' && !$state->outside_alerted_at && $state->outside_since->lte($now->copy()->subMinutes($this->settings()['grace_minutes']))) {
             $state->outside_alerted_at=$now; $state->save();
             $event=$this->event($user,$attendance->id,'presence_outside_zone',$state->outside_since,$latitude,$longitude,$distance);

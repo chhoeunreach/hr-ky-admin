@@ -48,8 +48,8 @@ return new class extends Migration
                 ['slug' => 'presence-tracking'],
                 ['name' => 'Work-hours presence tracking', 'status' => 0,
                  'value' => json_encode(['grace_minutes' => 0, 'signal_lost_minutes' => 30,
-                     'ping_interval_seconds' => 180, 'heartbeat_seconds' => 900,
-                     'min_distance_meters' => 100, 'respect_approved_leave' => true,
+                     'ping_interval_seconds' => 60, 'heartbeat_seconds' => 300,
+                     'min_distance_meters' => 25, 'respect_approved_leave' => true,
                      'respect_days_off' => true, 'working_hours_only' => true]),
                  'updated_at' => now(), 'created_at' => now()]
             );
