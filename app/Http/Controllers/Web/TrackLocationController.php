@@ -6,6 +6,7 @@ use App\Events\LocationUpdated;
 use App\Http\Controllers\Controller;
 use App\Models\EmployeeLocation;
 use App\Models\UserLocation;
+use App\Services\Attendance\PresenceService;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,12 +16,14 @@ use Illuminate\Support\Facades\Validator;
 
 class TrackLocationController extends Controller
 {
-    public function index()
+    public function index(Request $request, PresenceService $presence)
     {
-        return view('track-location');
+        $config = $presence->configFor($request->user());
+        abort_unless($config['tracking'], 403);
+        return view('track-location', ['trackingEndsAt' => $config['tracking_window_ends_at']]);
     }
 
-    public function update(Request $request): JsonResponse
+    public function update(Request $request, PresenceService $presence): JsonResponse
     {
         $validator = Validator::make($request->all(), [
             'user_id' => ['required', 'integer'],
@@ -48,6 +51,7 @@ class TrackLocationController extends Controller
                 'message' => 'You can only update your own location.',
             ], 403);
         }
+        abort_unless($presence->configFor($authUser)['tracking'], 403, __('employee_presence.required_work_window'));
 
         try {
             DB::beginTransaction();

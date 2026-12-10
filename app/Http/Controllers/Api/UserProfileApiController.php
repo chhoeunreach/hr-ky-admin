@@ -518,7 +518,7 @@ class UserProfileApiController extends Controller
     }
 
 
-    public function storeLocation(Request $request)
+    public function storeLocation(Request $request, \App\Services\Attendance\PresenceService $presence)
     {
         try {
 
@@ -546,6 +546,9 @@ class UserProfileApiController extends Controller
 
 
             $userDetail = auth()->user();
+            if (!$presence->configFor($userDetail)['tracking']) {
+                return AppHelper::sendErrorResponse(__('employee_presence.required_work_window'), 403);
+            }
 
             $validatedData['employee_id'] = $userDetail['id'];
 

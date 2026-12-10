@@ -61,6 +61,8 @@
 
 <script>
     const updateUrl = @json(route('track-location.update'));
+    const trackingEndsAt = Date.parse(@json($trackingEndsAt));
+    const workWindowMessage = {{ Illuminate\Support\Js::from(__('employee_presence.required_work_window')) }};
     const userId = @json(auth()->id());
     const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
     const minimumSendInterval = 5000;
@@ -138,6 +140,10 @@
     }
 
     async function sendLocation(position) {
+        if (watchId === null || Date.now() >= trackingEndsAt) {
+            stopTracking();
+            return;
+        }
         updateText(position);
 
         if (!shouldSend(position)) {
@@ -168,6 +174,10 @@
                 })
             });
 
+            if (response.status === 401 || response.status === 403) {
+                stopTracking();
+                return;
+            }
             const payload = await response.json();
             if (!response.ok || !payload.success) {
                 throw new Error(payload.message || 'Unable to update location.');
@@ -192,6 +202,13 @@
         detail.textContent = error.message || 'Please allow location permission in your browser settings.';
     }
 
+    function stopTracking() {
+        if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+        state.textContent = 'Location sharing paused';
+        detail.textContent = workWindowMessage;
+    }
+
     if (!navigator.geolocation) {
         handleError({message: 'Geolocation is not supported by this browser.'});
     } else {
@@ -200,10 +217,11 @@
             maximumAge: 5000,
             timeout: 10000
         });
+        setTimeout(stopTracking, Math.max(0, trackingEndsAt - Date.now()));
     }
 
     document.addEventListener('visibilitychange', function () {
-        if (document.visibilityState !== 'visible' || !navigator.geolocation) {
+        if (document.visibilityState !== 'visible' || watchId === null || Date.now() >= trackingEndsAt) {
             return;
         }
 

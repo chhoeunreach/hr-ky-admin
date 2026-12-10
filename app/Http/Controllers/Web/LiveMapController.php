@@ -92,9 +92,14 @@ class LiveMapController extends Controller
                 return substr((string) $attendance->attendance_date, 0, 10) === $date || $states->has($attendance->id);
             })->unique('user_id')->keyBy('user_id');
             $locations = $employees->with(['branch:id,name', 'department:id,dept_name'])->orderBy('name')->get()
-                ->map(function (User $employee) use ($latestAttendance, $states) {
+                ->map(function (User $employee) use ($latestAttendance, $states, $now) {
                     $attendance = $latestAttendance->get($employee->id);
-                    return $this->formatLocation($employee, $attendance, $states->get($attendance?->id), true);
+                    $state = $states->get($attendance?->id);
+                    if ($state && ((int) $employee->workspace_type !== User::OFFICE || !$this->presence->workingWindow($employee, $attendance, $now)[1])) {
+                        $state = null;
+                    }
+
+                    return $this->formatLocation($employee, $attendance, $state, true);
                 });
         } else {
             $staff = $employees->whereIn('id', $attendances->pluck('user_id'))

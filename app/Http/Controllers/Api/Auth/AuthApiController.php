@@ -57,14 +57,6 @@ class AuthApiController
             $validatedData['id'] = $user->id;
             $this->authService->updateUserLoginDetail($validatedData);
 
-            if (isset($validatedData['latitude'], $validatedData['longitude'])) {
-                $this->userRepo->setEmployeeLocation([
-                    'employee_id' => $user->id,
-                    'latitude' => $validatedData['latitude'],
-                    'longitude' => $validatedData['longitude'],
-                ]);
-            }
-
             if (Schema::hasTable('user_locations')) {
                 $rawUuid = (string) ($validatedData['uuid'] ?? ($user->uuid ?? ''));
                 $deviceKey = hash('sha256', $rawUuid);
@@ -80,11 +72,6 @@ class AuthApiController
                     'device_name' => $deviceName,
                 ];
 
-                if (isset($validatedData['latitude'], $validatedData['longitude'])) {
-                    $locationData['latitude'] = $validatedData['latitude'];
-                    $locationData['longitude'] = $validatedData['longitude'];
-                    $locationData['accuracy'] = $validatedData['accuracy'] ?? 0;
-                }
                 if (isset($validatedData['battery_level'])) {
                     $locationData['battery_level'] = $validatedData['battery_level'];
                 }

@@ -25,10 +25,12 @@ class LiveMapStatusTest extends TestCase
         DB::unprepared(<<<'SQL'
             CREATE TABLE app_settings (slug TEXT PRIMARY KEY, name TEXT, status INTEGER, value TEXT, created_at TEXT, updated_at TEXT);
             CREATE TABLE branches (id INTEGER PRIMARY KEY, name TEXT);
-            CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, branch_id INTEGER, department_id INTEGER, is_active INTEGER, status TEXT, online_status INTEGER, deleted_at TEXT);
+            CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, branch_id INTEGER, department_id INTEGER, is_active INTEGER, status TEXT, online_status INTEGER, deleted_at TEXT, office_time_id INTEGER DEFAULT 1, workspace_type INTEGER DEFAULT 1);
             CREATE TABLE attendances (id INTEGER PRIMARY KEY, user_id INTEGER, attendance_date TEXT, check_in_at TEXT, check_out_at TEXT, check_in_latitude REAL, check_in_longitude REAL, updated_at TEXT);
+            CREATE TABLE office_times (id INTEGER PRIMARY KEY, opening_time TEXT, closing_time TEXT);
+            INSERT INTO office_times VALUES (1, '21:00:00', '05:00:00');
             INSERT INTO branches VALUES (1, 'HQ'), (2, 'Branch B');
-            INSERT INTO users VALUES
+            INSERT INTO users (id, name, branch_id, department_id, is_active, status, online_status, deleted_at) VALUES
                 (1, 'Outside', 1, NULL, 1, 'verified', 0, NULL),
                 (2, 'Inside', 1, NULL, 1, 'verified', 0, NULL),
                 (3, 'Stale', 1, NULL, 1, 'verified', 0, NULL),

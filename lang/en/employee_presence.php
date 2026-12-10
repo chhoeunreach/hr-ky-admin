@@ -31,6 +31,7 @@ return [
     'zone_radius' => 'Work-zone radius',
     'zone_accuracy' => 'GPS accuracy',
     'gps_report_at' => 'Latest GPS report',
+    'required_work_window' => 'Tracking requires check-in and an active assigned shift. It pauses during approved leave, weekly days off, and holidays.',
     'no_matching_staff' => 'No employees match these filters.',
     'show_all_staff' => 'Show all statuses',
     'follow_live' => 'Follow live',

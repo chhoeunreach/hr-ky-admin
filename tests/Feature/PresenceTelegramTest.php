@@ -36,7 +36,7 @@ class PresenceTelegramTest extends TestCase
 
         DB::unprepared(<<<'SQL'
             CREATE TABLE app_settings (slug TEXT PRIMARY KEY, name TEXT, status INTEGER, value TEXT, created_at TEXT, updated_at TEXT);
-            CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, workspace_type INTEGER, branch_id INTEGER, deleted_at TEXT);
+            CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, workspace_type INTEGER, branch_id INTEGER, deleted_at TEXT, is_active INTEGER DEFAULT 1);
             CREATE TABLE branches (id INTEGER PRIMARY KEY, name TEXT, branch_location_latitude REAL, branch_location_longitude REAL, presence_radius_meters INTEGER);
             CREATE TABLE attendances (id INTEGER PRIMARY KEY, user_id INTEGER, attendance_date TEXT, check_in_at TEXT, check_out_at TEXT, office_time_id INTEGER);
             CREATE TABLE office_times (id INTEGER PRIMARY KEY, opening_time TEXT, closing_time TEXT);
@@ -146,5 +146,55 @@ class PresenceTelegramTest extends TestCase
         $this->assertSame('unknown', $ping(105, 10)['status']);
         $this->assertSame('unknown', EmployeePresenceState::sole()->zoneStatus());
         $this->assertSame(1, EmployeePresenceEvent::count());
+    }
+
+    public function test_tracking_window_is_mandatory_and_stale_or_out_of_shift_locations_are_not_stored(): void
+    {
+        Http::fake();
+        DB::table('app_settings')->where('slug', PresenceService::SETTING_SLUG)
+            ->update(['value' => json_encode(['working_hours_only' => false, 'respect_approved_leave' => false])]);
+        $this->assertSame(120, $this->presence->configFor($this->employee)['tracking_valid_for_seconds']);
+
+        $result = $this->presence->handlePing($this->employee, 11.56, 104.92, 10, now()->subMinutes(3));
+        $this->assertSame('unknown', $result['status']);
+        $this->assertSame(0, DB::table('employee_presence_locations')->count());
+
+        DB::unprepared("CREATE TABLE time_leaves (requested_by INTEGER, status TEXT, issue_date TEXT, start_time TEXT, end_time TEXT)");
+        DB::table('time_leaves')->insert(['requested_by' => 9, 'status' => 'approved', 'issue_date' => now()->toDateString(), 'start_time' => '10:01:00', 'end_time' => '10:02:00']);
+        $this->assertSame(60, $this->presence->configFor($this->employee)['tracking_valid_for_seconds']);
+        $this->travel(1)->minutes();
+        $this->assertFalse($this->presence->configFor($this->employee)['tracking']);
+        $this->assertFalse($this->presence->handlePing($this->employee, 11.56, 104.92, 10)['tracking']);
+        $this->travel(1)->minutes();
+        $this->assertTrue($this->presence->configFor($this->employee)['tracking']);
+
+        $this->travelTo(now()->setTime(17, 0));
+        $this->assertFalse($this->presence->configFor($this->employee)['tracking']);
+        $this->assertFalse($this->presence->handlePing($this->employee, 11.56, 104.92, 10)['tracking']);
+        $this->assertSame(0, DB::table('employee_presence_locations')->count());
+        Http::assertNothingSent();
+    }
+
+    public function test_overnight_shift_stops_on_a_holiday_and_at_the_scheduled_end(): void
+    {
+        $this->employee->company_id = 1;
+        DB::unprepared(<<<'SQL'
+            CREATE TABLE companies (id INTEGER PRIMARY KEY, weekend TEXT);
+            CREATE TABLE holidays (company_id INTEGER, event_date TEXT, is_active INTEGER);
+            INSERT INTO companies VALUES (1, '[]');
+            INSERT INTO holidays VALUES (1, '2026-12-11', 1);
+            SQL);
+        DB::table('office_times')->where('id', 1)->update(['opening_time' => '21:00:00', 'closing_time' => '05:00:00']);
+        DB::table('attendances')->where('id', 10)->update(['check_in_at' => '21:00:00']);
+
+        $this->travelTo(now()->setTime(23, 59));
+        $this->assertSame(60, $this->presence->configFor($this->employee)['tracking_valid_for_seconds']);
+        $this->travel(1)->minutes();
+        $this->assertSame('day_off', $this->presence->configFor($this->employee)['tracking_paused_reason']);
+
+        DB::table('holidays')->update(['is_active' => 0]);
+        $this->assertTrue($this->presence->configFor($this->employee)['tracking']);
+        $this->travelTo(now()->setTime(5, 0));
+        $this->assertFalse($this->presence->configFor($this->employee)['tracking']);
     }
 }

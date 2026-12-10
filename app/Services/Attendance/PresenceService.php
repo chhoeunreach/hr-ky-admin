@@ -20,8 +20,7 @@ class PresenceService
     public const DEFAULTS = [
         'grace_minutes' => 0, 'signal_lost_minutes' => 30,
         'ping_interval_seconds' => 60, 'heartbeat_seconds' => 300,
-        'min_distance_meters' => 25, 'history_retention_days' => 90, 'respect_approved_leave' => true,
-        'respect_days_off' => true, 'working_hours_only' => true,
+        'min_distance_meters' => 25, 'history_retention_days' => 90,
     ];
 
     public function __construct(private readonly TelegramService $telegram) {}
@@ -35,15 +34,18 @@ class PresenceService
             $settings[$key] = max($min, min($max, (int) $settings[$key]));
         }
         $settings['enabled'] = (int) ($row?->status ?? 0) === 1;
-        foreach (['respect_approved_leave','respect_days_off','working_hours_only'] as $key) $settings[$key] = (bool) $settings[$key];
         return $settings;
     }
 
     public function configFor(User $user, ?Carbon $now = null): array
     {
         $settings = $this->settings();
-        [$eligible, $attendance, $branch, $pause] = $this->trackingContext($user, $now ?? now(), $settings);
+        $now ??= now();
+        [$eligible, $attendance, $branch, $pause, $endsAt] = $this->trackingContext($user, $now, $settings);
         return ['enabled' => $eligible, 'tracking' => $eligible && $attendance !== null,
+            'checked_in' => $attendance !== null,
+            'tracking_valid_for_seconds' => $eligible && $endsAt ? min(120, max(0, (int) $now->diffInSeconds($endsAt, false))) : 0,
+            'tracking_window_ends_at' => $eligible ? $endsAt?->toIso8601String() : null,
             'tracking_paused_reason' => $pause, 'ping_interval_seconds' => $settings['ping_interval_seconds'],
             'heartbeat_seconds' => $settings['heartbeat_seconds'], 'min_distance_meters' => $settings['min_distance_meters'],
             'allowed_radius_meters' => $this->radius($branch)];
@@ -53,10 +55,11 @@ class PresenceService
     {
         $attendance = $this->openAttendance($user, $now);
         $branch = $this->homeBranch($user);
-        $pause = $attendance ? $this->pauseReason($user, $attendance, $now, $settings) : null;
-        $eligible = $settings['enabled'] && (int) $user->workspace_type === User::OFFICE && $branch !== null && $pause === null;
+        [$pause, $endsAt] = $attendance ? $this->workingWindow($user, $attendance, $now) : [null, null];
+        $eligible = $settings['enabled'] && (int) $user->is_active === 1
+            && (int) $user->workspace_type === User::OFFICE && $branch !== null && $pause === null;
 
-        return [$eligible, $attendance, $branch, $pause];
+        return [$eligible, $attendance, $branch, $pause, $endsAt];
     }
 
     public function openAttendance(User $user, Carbon $now): ?object
@@ -71,12 +74,16 @@ class PresenceService
         return null;
     }
 
-    public function handlePing(User $user, float $latitude, float $longitude, ?float $accuracy): array
+    public function handlePing(User $user, float $latitude, float $longitude, ?float $accuracy, ?Carbon $capturedAt = null): array
     {
         $now = now();
         $settings = $this->settings();
         [$eligible, $attendance, $branch] = $this->trackingContext($user, $now, $settings);
         if (!$eligible || !$attendance) { $this->reset($user); return ['tracking'=>false]; }
+        if ($capturedAt && ($capturedAt->lt($now->copy()->subMinutes(2)) || $capturedAt->gt($now->copy()->addSeconds(15))
+            || !$this->workingWindow($user, $attendance, $capturedAt)[1])) {
+            return ['tracking' => true, 'status' => 'unknown'];
+        }
         $radius = $this->radius($branch);
         $measuredDistance = $this->distance($latitude, $longitude, $branch->latitude, $branch->longitude);
         $distance = (int) round($measuredDistance);
@@ -223,23 +230,54 @@ class PresenceService
         }
     }
 
-    protected function pauseReason(User $user, object $attendance, Carbon $now, array $settings): ?string
+    public function workingWindow(User $user, object $attendance, Carbon $now): array
     {
-        if ($settings['respect_approved_leave']) {
-            if (Schema::hasTable('leave_requests_master') && DB::table('leave_requests_master')->where('requested_by',$user->id)->where('status','approved')->whereDate('leave_from','<=',$now->toDateString())->whereDate('leave_to','>=',$now->toDateString())->exists()) return 'approved_leave';
-            if (Schema::hasTable('time_leaves') && DB::table('time_leaves')->where('requested_by',$user->id)->where('status','approved')->whereDate('issue_date',$now->toDateString())->where('start_time','<=',$now->format('H:i:s'))->where('end_time','>=',$now->format('H:i:s'))->exists()) return 'approved_leave';
+        $schedule = DB::table('office_times')->where('id', $attendance->office_time_id ?? $user->office_time_id)
+            ->first(['opening_time', 'closing_time']);
+        if (!$schedule?->opening_time || !$schedule->closing_time || $schedule->opening_time === $schedule->closing_time) {
+            return ['outside_working_hours', null];
         }
-        if ($settings['respect_days_off'] && $user->company_id) {
-            $weekend=json_decode((string)DB::table('companies')->where('id',$user->company_id)->value('weekend'),true) ?: [];
-            if (in_array($now->dayOfWeek,array_map('intval',$weekend),true) || DB::table('holidays')->where('company_id',$user->company_id)->where('event_date',$now->toDateString())->where('is_active',1)->exists()) return 'day_off';
+        $attendanceDay = substr((string) $attendance->attendance_date, 0, 10);
+        $checkIn = Carbon::parse($attendanceDay . ' ' . $attendance->check_in_at, $now->timezone);
+        $start = Carbon::parse($attendanceDay . ' ' . $schedule->opening_time, $now->timezone);
+        $end = Carbon::parse($attendanceDay . ' ' . $schedule->closing_time, $now->timezone);
+        if ($end->lt($start)) {
+            if ($checkIn->lt($end)) {
+                $start->subDay();
+            } else {
+                $end->addDay();
+            }
         }
-        if ($settings['working_hours_only']) {
-            $schedule=DB::table('office_times')->where('id',$attendance->office_time_id ?? $user->office_time_id)->first(['opening_time','closing_time']);
-            if (!$schedule) return 'outside_working_hours';
-            $time=$now->format('H:i:s'); $open=(string)$schedule->opening_time; $close=(string)$schedule->closing_time;
-            if ($open <= $close ? ($time < $open || $time > $close) : ($time < $open && $time > $close)) return 'outside_working_hours';
+        $end = $end->min($checkIn->copy()->addHours(16));
+        if ($now->lt($start) || $now->lt($checkIn) || $now->gte($end)) {
+            return ['outside_working_hours', null];
         }
-        return null;
+        $day = $now->toDateString();
+        if ($user->company_id) {
+            $weekend = json_decode((string) DB::table('companies')->where('id', $user->company_id)->value('weekend'), true) ?: [];
+            if (in_array($now->dayOfWeek, array_map('intval', $weekend), true)
+                || DB::table('holidays')->where('company_id', $user->company_id)->where('event_date', $day)->where('is_active', 1)->exists()) {
+                return ['day_off', null];
+            }
+        }
+        if (Schema::hasTable('leave_requests_master') && DB::table('leave_requests_master')->where('requested_by', $user->id)
+            ->where('status', 'approved')->whereDate('leave_from', '<=', $day)->whereDate('leave_to', '>=', $day)->exists()) {
+            return ['approved_leave', null];
+        }
+        $end = $end->min($now->copy()->startOfDay()->addDay());
+        if (Schema::hasTable('time_leaves')) {
+            $leave = DB::table('time_leaves')->where('requested_by', $user->id)->where('status', 'approved')
+                ->whereDate('issue_date', $day)->where('end_time', '>', $now->format('H:i:s'))->min('start_time');
+            if ($leave !== null) {
+                $startOfLeave = Carbon::parse($day . ' ' . $leave, $now->timezone);
+                if ($startOfLeave->lte($now)) {
+                    return ['approved_leave', null];
+                }
+                $end = $end->min($startOfLeave);
+            }
+        }
+
+        return [null, $end];
     }
 
     protected function homeBranch(User $user): ?object

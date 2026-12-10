@@ -7,6 +7,7 @@ use App\Helpers\AppHelper;
 use App\Http\Controllers\Controller;
 use App\Models\EmployeeLocation;
 use App\Models\UserLocation;
+use App\Services\Attendance\PresenceService;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,7 +18,7 @@ use Illuminate\Validation\Rule;
 
 class LocationController extends Controller
 {
-    public function update(Request $request): JsonResponse
+    public function update(Request $request, PresenceService $presence): JsonResponse
     {
         $validator = Validator::make($request->all(), [
             'user_id' => ['required', 'integer', Rule::exists('users', 'id')],
@@ -46,6 +47,9 @@ class LocationController extends Controller
 
         if ((int) $validated['user_id'] !== (int) $authUser->id) {
             return AppHelper::sendErrorResponse('You can only update your own location.', 403);
+        }
+        if (!$presence->configFor($authUser)['tracking']) {
+            return AppHelper::sendErrorResponse(__('employee_presence.required_work_window'), 403);
         }
 
         try {
