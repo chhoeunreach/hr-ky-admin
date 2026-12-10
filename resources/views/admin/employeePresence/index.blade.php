@@ -9,6 +9,7 @@
         'exempt' => ['bg-info text-dark', '🔵'],
         'offline' => ['bg-secondary', '⚪'],
         'not_reporting' => ['bg-light text-dark border', '⚫'],
+        'paused' => ['bg-info text-dark', '⏸️'],
     ];
     $tz = config('app.timezone');
 @endphp
@@ -73,6 +74,9 @@
                                     @endif
                                     @if($row->state?->exempt_reason)
                                         <div class="small text-muted">{{ __('employee_presence.exempt_'.$row->state->exempt_reason) }}</div>
+                                    @endif
+                                    @if($row->status === 'paused' && $row->pause_reason)
+                                        <div class="small text-muted">{{ __('employee_presence.paused_'.$row->pause_reason) }}</div>
                                     @endif
                                 </td>
                                 <td>
@@ -160,6 +164,39 @@
                     <div class="col-md-3">
                         <label class="form-label" for="signalLostMinutes">{{ __('employee_presence.signal_lost_minutes') }}</label>
                         <input type="number" min="5" max="240" class="form-control" id="signalLostMinutes" name="signal_lost_minutes" value="{{ $settings['signal_lost_minutes'] }}" required>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="pingInterval">{{ __('employee_presence.ping_interval_seconds') }}</label>
+                        <input type="number" min="15" max="600" class="form-control" id="pingInterval" name="ping_interval_seconds" value="{{ $settings['ping_interval_seconds'] }}" required>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="heartbeatInterval">{{ __('employee_presence.heartbeat_seconds') }}</label>
+                        <input type="number" min="30" max="1800" class="form-control" id="heartbeatInterval" name="heartbeat_seconds" value="{{ $settings['heartbeat_seconds'] }}" required>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="minDistance">{{ __('employee_presence.min_distance_meters') }}</label>
+                        <input type="number" min="5" max="500" class="form-control" id="minDistance" name="min_distance_meters" value="{{ $settings['min_distance_meters'] }}" required>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-check form-switch">
+                            <input type="hidden" name="respect_approved_leave" value="0">
+                            <input class="form-check-input" type="checkbox" id="respectApprovedLeave" name="respect_approved_leave" value="1" {{ $settings['respect_approved_leave'] ? 'checked' : '' }}>
+                            <label class="form-check-label" for="respectApprovedLeave">{{ __('employee_presence.respect_approved_leave') }}</label>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-check form-switch">
+                            <input type="hidden" name="respect_days_off" value="0">
+                            <input class="form-check-input" type="checkbox" id="respectDaysOff" name="respect_days_off" value="1" {{ $settings['respect_days_off'] ? 'checked' : '' }}>
+                            <label class="form-check-label" for="respectDaysOff">{{ __('employee_presence.respect_days_off') }}</label>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-check form-switch">
+                            <input type="hidden" name="working_hours_only" value="0">
+                            <input class="form-check-input" type="checkbox" id="workingHoursOnly" name="working_hours_only" value="1" {{ $settings['working_hours_only'] ? 'checked' : '' }}>
+                            <label class="form-check-label" for="workingHoursOnly">{{ __('employee_presence.working_hours_only') }}</label>
+                        </div>
                     </div>
                     <div class="col-md-3">
                         <button type="submit" class="btn btn-primary">{{ __('employee_presence.save') }}</button>

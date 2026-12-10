@@ -29,6 +29,7 @@ class EmployeePresenceController extends Controller
     public const STATUS_EXEMPT = 'exempt';
     public const STATUS_OFFLINE = 'offline';
     public const STATUS_NOT_REPORTING = 'not_reporting';
+    public const STATUS_PAUSED = 'paused';
 
     public function __construct(
         private readonly PresenceService $presence,
@@ -75,10 +76,12 @@ class EmployeePresenceController extends Controller
                     continue;
                 }
                 $state = $states->get($user->id);
+                $presenceConfig = $this->presence->configFor($user, $now);
                 $rows->push((object) [
                     'user' => $user,
                     'state' => $state,
-                    'status' => $this->statusFor($state, $attendance, $settings, $now),
+                    'status' => $this->statusFor($state, $attendance, $settings, $now, $presenceConfig),
+                    'pause_reason' => $presenceConfig['tracking_paused_reason'] ?? null,
                     'phone_count' => $this->sessions->activeSessions($user)->count(),
                     'switched_today' => $switchedToday->has($user->id),
                 ]);
@@ -105,6 +108,12 @@ class EmployeePresenceController extends Controller
             'enabled' => ['nullable', 'boolean'],
             'grace_minutes' => ['required', 'integer', 'min:1', 'max:240'],
             'signal_lost_minutes' => ['required', 'integer', 'min:5', 'max:240'],
+            'ping_interval_seconds' => ['required', 'integer', 'min:15', 'max:600'],
+            'heartbeat_seconds' => ['required', 'integer', 'min:30', 'max:1800'],
+            'min_distance_meters' => ['required', 'integer', 'min:5', 'max:500'],
+            'respect_approved_leave' => ['nullable', 'boolean'],
+            'respect_days_off' => ['nullable', 'boolean'],
+            'working_hours_only' => ['nullable', 'boolean'],
         ]);
 
         AppSetting::query()->updateOrCreate(
@@ -115,6 +124,12 @@ class EmployeePresenceController extends Controller
                 'value' => json_encode([
                     'grace_minutes' => (int) $validated['grace_minutes'],
                     'signal_lost_minutes' => (int) $validated['signal_lost_minutes'],
+                    'ping_interval_seconds' => (int) $validated['ping_interval_seconds'],
+                    'heartbeat_seconds' => (int) $validated['heartbeat_seconds'],
+                    'min_distance_meters' => (int) $validated['min_distance_meters'],
+                    'respect_approved_leave' => $request->boolean('respect_approved_leave'),
+                    'respect_days_off' => $request->boolean('respect_days_off'),
+                    'working_hours_only' => $request->boolean('working_hours_only'),
                 ]),
             ]
         );
@@ -122,8 +137,11 @@ class EmployeePresenceController extends Controller
         return back()->with('success', __('employee_presence.settings_saved'));
     }
 
-    private function statusFor(?EmployeePresenceState $state, object $attendance, array $settings, $now): string
+    private function statusFor(?EmployeePresenceState $state, object $attendance, array $settings, $now, array $presenceConfig): string
     {
+        if (! empty($presenceConfig['tracking_paused_reason'])) {
+            return self::STATUS_PAUSED;
+        }
         if (! $state || $state->last_ping_at === null || (int) $state->attendance_id !== (int) $attendance->id) {
             return self::STATUS_NOT_REPORTING;
         }

@@ -48,7 +48,7 @@ class PresenceService
     {
     }
 
-    /** @return array{enabled: bool, grace_minutes: int, signal_lost_minutes: int} */
+    /** @return array{enabled: bool, grace_minutes: int, signal_lost_minutes: int, ping_interval_seconds: int, heartbeat_seconds: int, min_distance_meters: int} */
     public function settings(): array
     {
         $row = Schema::hasTable('app_settings')
@@ -60,6 +60,12 @@ class PresenceService
             'enabled' => $row !== null && (int) $row->status === 1,
             'grace_minutes' => max(1, min(240, (int) ($value['grace_minutes'] ?? self::DEFAULT_GRACE_MINUTES))),
             'signal_lost_minutes' => max(5, min(240, (int) ($value['signal_lost_minutes'] ?? self::DEFAULT_SIGNAL_LOST_MINUTES))),
+            'ping_interval_seconds' => max(15, min(600, (int) ($value['ping_interval_seconds'] ?? self::PING_INTERVAL_SECONDS))),
+            'heartbeat_seconds' => max(30, min(1800, (int) ($value['heartbeat_seconds'] ?? self::HEARTBEAT_SECONDS))),
+            'min_distance_meters' => max(5, min(500, (int) ($value['min_distance_meters'] ?? 50))),
+            'respect_approved_leave' => (bool) ($value['respect_approved_leave'] ?? true),
+            'respect_days_off' => (bool) ($value['respect_days_off'] ?? true),
+            'working_hours_only' => (bool) ($value['working_hours_only'] ?? true),
         ];
     }
 
@@ -69,16 +75,20 @@ class PresenceService
         $now ??= now();
         $settings = $this->settings();
         $attendance = $this->openAttendance($user, $now);
+        $blockedBySchedule = $attendance && $this->trackingExclusionReason($user, $attendance, $now, $settings);
         $trackable = $settings['enabled']
             && (int) $user->workspace_type !== User::FIELD
-            && $this->homeBranch($user) !== null;
+            && $this->homeBranch($user) !== null
+            && ! $blockedBySchedule;
 
         return [
             'enabled' => $settings['enabled'] && $trackable,
             'tracking' => $settings['enabled'] && $trackable && $attendance !== null,
-            'ping_interval_seconds' => self::PING_INTERVAL_SECONDS,
-            'heartbeat_seconds' => self::HEARTBEAT_SECONDS,
-            'min_distance_meters' => 50,
+            'ping_interval_seconds' => $settings['ping_interval_seconds'],
+            'heartbeat_seconds' => $settings['heartbeat_seconds'],
+            'min_distance_meters' => $settings['min_distance_meters'],
+            'allowed_radius_meters' => $this->radius($this->homeBranch($user)),
+            'tracking_paused_reason' => $blockedBySchedule ?: null,
         ];
     }
 
@@ -98,7 +108,7 @@ class PresenceService
 
         $attendance = $this->openAttendance($user, $now);
         $branch = $this->homeBranch($user);
-        $radius = $this->radius();
+        $radius = $this->radius($branch);
         $distance = (int) round($this->distanceMeters($latitude, $longitude, $branch->latitude, $branch->longitude));
 
         $state = EmployeePresenceState::firstOrNew(['user_id' => $user->id]);
@@ -168,6 +178,12 @@ class PresenceService
             $attendance = $user ? $this->openAttendance($user, $now) : null;
             if (! $user || ! $attendance || (int) $attendance->id !== (int) $state->attendance_id) {
                 $this->resetState($user ?? new User(['id' => $state->user_id]), $state);
+                $counts['closed']++;
+                continue;
+            }
+
+            if ($this->trackingExclusionReason($user, $attendance, $now, $settings) !== null) {
+                $this->resetState($user, $state);
                 $counts['closed']++;
                 continue;
             }
@@ -303,7 +319,7 @@ class PresenceService
             ->whereDate('attendance_date', '<=', $now->toDateString())
             ->orderByDesc('attendance_date')
             ->orderByDesc('id')
-            ->get(['id', 'attendance_date', 'check_in_at']);
+            ->get(['id', 'attendance_date', 'check_in_at', 'office_time_id']);
 
         foreach ($rows as $row) {
             $checkIn = Carbon::parse(substr((string) $row->attendance_date, 0, 10).' '.$row->check_in_at);
@@ -313,6 +329,99 @@ class PresenceService
         }
 
         return null;
+    }
+
+    /** Return a pause reason when the admin enabled a non-working-time exclusion. */
+    protected function trackingExclusionReason(User $user, object $attendance, Carbon $now, array $settings): ?string
+    {
+        if ($settings['respect_approved_leave'] && $this->hasApprovedLeaveNow($user, $now)) {
+            return 'approved_leave';
+        }
+
+        if ($settings['respect_days_off'] && $this->isCompanyDayOff($user, $now)) {
+            return 'day_off';
+        }
+
+        if ($settings['working_hours_only'] && ! $this->isWithinWorkingHours($user, $attendance, $now)) {
+            return 'outside_working_hours';
+        }
+
+        return null;
+    }
+
+    protected function hasApprovedLeaveNow(User $user, Carbon $now): bool
+    {
+        if (Schema::hasTable('time_leaves') && DB::table('time_leaves')
+            ->where('requested_by', $user->id)
+            ->whereDate('issue_date', $now->toDateString())
+            ->where('status', 'approved')
+            ->where('start_time', '<=', $now->format('H:i:s'))
+            ->where('end_time', '>=', $now->format('H:i:s'))
+            ->exists()) {
+            return true;
+        }
+
+        if (! Schema::hasTable('leave_requests_master')) {
+            return false;
+        }
+
+        $requests = DB::table('leave_requests_master')
+            ->where('requested_by', $user->id)
+            ->where('status', 'approved')
+            ->whereDate('leave_from', '<=', $now->toDateString())
+            ->whereDate('leave_to', '>=', $now->toDateString())
+            ->get(['leave_from', 'leave_to', 'start_time', 'end_time']);
+
+        foreach ($requests as $request) {
+            $fromDate = Carbon::parse($request->leave_from)->toDateString();
+            $toDate = Carbon::parse($request->leave_to)->toDateString();
+            if ($fromDate !== $toDate || ! $request->start_time || ! $request->end_time) {
+                return true;
+            }
+            $time = $now->format('H:i:s');
+            if ($time >= (string) $request->start_time && $time <= (string) $request->end_time) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    protected function isCompanyDayOff(User $user, Carbon $now): bool
+    {
+        if ($user->company_id && Schema::hasTable('companies')) {
+            $weekend = DB::table('companies')->where('id', $user->company_id)->value('weekend');
+            $weekendDays = is_array($weekend) ? $weekend : (json_decode((string) $weekend, true) ?: []);
+            if (in_array($now->dayOfWeek, array_map('intval', $weekendDays), true)) {
+                return true;
+            }
+        }
+
+        return $user->company_id && Schema::hasTable('holidays')
+            && DB::table('holidays')->where('company_id', $user->company_id)
+                ->where('event_date', $now->toDateString())->where('is_active', 1)->exists();
+    }
+
+    protected function isWithinWorkingHours(User $user, object $attendance, Carbon $now): bool
+    {
+        $officeTimeId = $attendance->office_time_id ?? $user->office_time_id;
+        if (! $officeTimeId || ! Schema::hasTable('office_times')) {
+            return false;
+        }
+
+        $schedule = DB::table('office_times')->where('id', $officeTimeId)->first(['opening_time', 'closing_time', 'is_active']);
+        if (! $schedule || (isset($schedule->is_active) && ! (bool) $schedule->is_active)) {
+            return false;
+        }
+
+        $time = $now->format('H:i:s');
+        $opens = (string) $schedule->opening_time;
+        $closes = (string) $schedule->closing_time;
+
+        // Support overnight shifts where the closing time falls on the next day.
+        return $opens <= $closes
+            ? $time >= $opens && $time <= $closes
+            : $time >= $opens || $time <= $closes;
     }
 
     /** Approved request or mission that explains being outside right now. */
@@ -368,7 +477,7 @@ class PresenceService
         }
         $branch = DB::table('branches')
             ->where('id', $user->branch_id)
-            ->first(['name', 'branch_location_latitude', 'branch_location_longitude']);
+            ->first(['name', 'branch_location_latitude', 'branch_location_longitude', 'presence_radius_meters']);
         if (! $branch || $branch->branch_location_latitude === null || $branch->branch_location_longitude === null) {
             return null;
         }
@@ -377,11 +486,16 @@ class PresenceService
             'name' => $branch->name,
             'latitude' => (float) $branch->branch_location_latitude,
             'longitude' => (float) $branch->branch_location_longitude,
+            'presence_radius_meters' => $branch->presence_radius_meters,
         ];
     }
 
-    protected function radius(): int
+    protected function radius(?object $branch = null): int
     {
+        if ($branch && isset($branch->presence_radius_meters) && (int) $branch->presence_radius_meters > 0) {
+            return (int) $branch->presence_radius_meters;
+        }
+
         try {
             return max(10, AppHelper::getAttendanceLocationRadius());
         } catch (\Throwable) {
