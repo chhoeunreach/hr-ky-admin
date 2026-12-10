@@ -1138,6 +1138,7 @@ Route::group([
         Route::put('attendance-settings', [AttendanceSettingController::class, 'update'])->name('attendance-settings.update');
         Route::get('attendance-settings/toggle-status/{id}', [AttendanceSettingController::class, 'toggleStatus'])->name('attendance-settings.toggle-status');
         Route::get('employee-presence', [\App\Http\Controllers\Web\EmployeePresenceController::class, 'index'])->name('employee-presence.index');
+        Route::get('employee-presence/history', [\App\Http\Controllers\Web\EmployeePresenceController::class, 'history'])->name('employee-presence.history');
         Route::post('employee-presence/settings', [\App\Http\Controllers\Web\EmployeePresenceController::class, 'updateSettings'])->name('employee-presence.settings');
 
     });

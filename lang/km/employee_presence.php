@@ -5,7 +5,7 @@ return [
     'inside'=>'ក្នុងរង្វង់','outside'=>'ក្រៅរង្វង់','not_reporting'=>'មិនទាន់ផ្ញើទីតាំង',
     'settings'=>'ការកំណត់តាមដាន','grace_minutes'=>'រយៈពេលមុនផ្ញើដំណឹង (នាទី)',
     'signal_lost_minutes'=>'ជូនដំណឹងពេលបាត់សញ្ញា (នាទី)','signal_lost'=>'បាត់សញ្ញាទីតាំង','ping_interval_seconds'=>'ចន្លោះផ្ញើពេលផ្លាស់ទី (វិនាទី)',
-    'heartbeat_seconds'=>'ចន្លោះបញ្ជាក់ទីតាំង (វិនាទី)','min_distance_meters'=>'ចម្ងាយផ្លាស់ទីអប្បបរមា (ម៉ែត្រ)',
+    'heartbeat_seconds'=>'ចន្លោះបញ្ជាក់ទីតាំង (វិនាទី)','min_distance_meters'=>'ចម្ងាយផ្លាស់ទីអប្បបរមា (ម៉ែត្រ)','history_retention_days'=>'រក្សាប្រវត្តិផែនទីចំនួន (ថ្ងៃ)',
     'respect_approved_leave'=>'ផ្អាកពេលមាន Leave ដែលបានអនុម័ត','respect_days_off'=>'ផ្អាកថ្ងៃឈប់ និងថ្ងៃបុណ្យ',
     'working_hours_only'=>'តាមដានតែក្នុងម៉ោងវេន','save'=>'រក្សាទុក','events'=>'ព្រឹត្តិការណ៍ថ្ងៃនេះ',
     'distance'=>'ចម្ងាយ / កាំ','last_seen'=>'ទីតាំងចុងក្រោយ','map'=>'ផែនទី','none'=>'មិនទាន់មានទិន្នន័យ',

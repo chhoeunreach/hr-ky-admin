@@ -4,6 +4,7 @@ namespace App\Services\Attendance;
 
 use App\Helpers\AppHelper;
 use App\Models\EmployeePresenceEvent;
+use App\Models\EmployeePresenceLocation;
 use App\Models\EmployeePresenceState;
 use App\Models\TelegramGroup;
 use App\Models\User;
@@ -18,7 +19,7 @@ class PresenceService
     public const DEFAULTS = [
         'grace_minutes' => 0, 'signal_lost_minutes' => 30,
         'ping_interval_seconds' => 180, 'heartbeat_seconds' => 900,
-        'min_distance_meters' => 100, 'respect_approved_leave' => true,
+        'min_distance_meters' => 100, 'history_retention_days' => 90, 'respect_approved_leave' => true,
         'respect_days_off' => true, 'working_hours_only' => true,
     ];
 
@@ -29,7 +30,7 @@ class PresenceService
         $row = DB::table('app_settings')->where('slug', self::SETTING_SLUG)->first(['status', 'value']);
         $value = $row?->value ? (json_decode($row->value, true) ?: []) : [];
         $settings = array_merge(self::DEFAULTS, $value);
-        foreach (['grace_minutes' => [0,240], 'signal_lost_minutes' => [5,240], 'ping_interval_seconds' => [15,600], 'heartbeat_seconds' => [30,1800], 'min_distance_meters' => [5,500]] as $key => [$min,$max]) {
+        foreach (['grace_minutes' => [0,240], 'signal_lost_minutes' => [5,240], 'ping_interval_seconds' => [15,600], 'heartbeat_seconds' => [30,1800], 'min_distance_meters' => [5,500], 'history_retention_days' => [1,365]] as $key => [$min,$max]) {
             $settings[$key] = max($min, min($max, (int) $settings[$key]));
         }
         $settings['enabled'] = (int) ($row?->status ?? 0) === 1;
@@ -84,6 +85,16 @@ class PresenceService
             $state->status='outside'; $state->outside_since=$now; $state->outside_alerted_at=null;
         }
         $state->save();
+        EmployeePresenceLocation::create([
+            'user_id' => $user->id,
+            'attendance_id' => $attendance->id,
+            'recorded_at' => $now,
+            'latitude' => $latitude,
+            'longitude' => $longitude,
+            'accuracy_m' => $accuracy === null ? null : (int) round($accuracy),
+            'distance_m' => $distance,
+            'status' => $state->status,
+        ]);
         if ($state->status === 'outside' && !$state->outside_alerted_at && $state->outside_since->lte($now->copy()->subMinutes($this->settings()['grace_minutes']))) {
             $state->outside_alerted_at=$now; $state->save();
             $event=$this->event($user,$attendance->id,'presence_outside_zone',$state->outside_since,$latitude,$longitude,$distance);
