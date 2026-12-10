@@ -19,8 +19,8 @@ class PresenceService
     public const SETTING_SLUG = 'presence-tracking';
     public const DEFAULTS = [
         'grace_minutes' => 0, 'signal_lost_minutes' => 30,
-        'ping_interval_seconds' => 60, 'heartbeat_seconds' => 300,
-        'min_distance_meters' => 25, 'history_retention_days' => 90,
+        'ping_interval_seconds' => 120, 'heartbeat_seconds' => 300,
+        'min_distance_meters' => 50, 'history_retention_days' => 90,
     ];
 
     public function __construct(private readonly TelegramService $telegram) {}
@@ -72,6 +72,34 @@ class PresenceService
             if ($checkin->lte($now) && $checkin->gte($now->copy()->subHours(16))) return $row;
         }
         return null;
+    }
+
+    public function handleHeartbeat(User $user): array
+    {
+        $now = now();
+        $settings = $this->settings();
+        [$eligible, $attendance] = $this->trackingContext($user, $now, $settings);
+        if (!$eligible || !$attendance) {
+            $this->reset($user);
+
+            return ['tracking' => false];
+        }
+
+        $state = EmployeePresenceState::firstOrNew(['user_id' => $user->id]);
+        if ((int) $state->attendance_id !== (int) $attendance->id) {
+            $state->fill([
+                'attendance_id' => $attendance->id,
+                'status' => 'unknown',
+                'outside_since' => null,
+                'outside_alerted_at' => null,
+                'signal_lost_alerted_at' => null,
+            ]);
+        }
+        $state->last_ping_at = $now;
+        $state->signal_lost_alerted_at = null;
+        $state->save();
+
+        return ['tracking' => true];
     }
 
     public function handlePing(User $user, float $latitude, float $longitude, ?float $accuracy, ?Carbon $capturedAt = null): array

@@ -224,6 +224,7 @@ Route::group([
     Route::post('employees/attendance',[AttendanceApiController::class, 'employeeAttendance']);
     Route::get('employees/attendance/presence/config', [\App\Http\Controllers\Api\PresenceApiController::class, 'config']);
     Route::post('employees/attendance/presence/ping', [\App\Http\Controllers\Api\PresenceApiController::class, 'ping'])->middleware('throttle:30,1');
+    Route::post('employees/attendance/presence/heartbeat', [\App\Http\Controllers\Api\PresenceApiController::class, 'heartbeat'])->middleware('throttle:30,1');
     Route::get('employees/attendance/popup-videos', [AttendanceApiController::class, 'activePopupVideos']);
 
     /** Employee 360 Profile Routes */

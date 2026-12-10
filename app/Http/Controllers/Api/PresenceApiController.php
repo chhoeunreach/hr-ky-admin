@@ -19,6 +19,11 @@ class PresenceApiController extends Controller
         return AppHelper::sendSuccessResponse('Presence tracking config', $this->presence->configFor(Auth::user()));
     }
 
+    public function heartbeat(): JsonResponse
+    {
+        return AppHelper::sendSuccessResponse('Presence heartbeat', $this->presence->handleHeartbeat(Auth::user()));
+    }
+
     public function ping(Request $request): JsonResponse
     {
         $data=$request->validate([
