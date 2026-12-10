@@ -1,0 +1,122 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Events\PresenceLocationUpdated;
+use App\Models\EmployeePresenceEvent;
+use App\Models\EmployeePresenceState;
+use App\Models\TelegramGroup;
+use App\Models\User;
+use App\Services\Attendance\PresenceService;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class PresenceTelegramTest extends TestCase
+{
+    private PresenceService $presence;
+    private User $employee;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config([
+            'database.connections.sqlite.database' => ':memory:',
+            'cache.default' => 'array',
+            'logging.default' => 'null',
+            'services.telegram.bot_token' => 'fixture-bot-token',
+        ]);
+        DB::purge('sqlite');
+        $this->travelTo(now()->setDate(2026, 12, 10)->setTime(10, 0));
+        Event::fake([PresenceLocationUpdated::class]);
+        Http::preventStrayRequests();
+
+        DB::unprepared(<<<'SQL'
+            CREATE TABLE app_settings (slug TEXT PRIMARY KEY, name TEXT, status INTEGER, value TEXT, created_at TEXT, updated_at TEXT);
+            CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, workspace_type INTEGER, branch_id INTEGER, deleted_at TEXT);
+            CREATE TABLE branches (id INTEGER PRIMARY KEY, name TEXT, branch_location_latitude REAL, branch_location_longitude REAL, presence_radius_meters INTEGER);
+            CREATE TABLE attendances (id INTEGER PRIMARY KEY, user_id INTEGER, attendance_date TEXT, check_in_at TEXT, check_out_at TEXT, office_time_id INTEGER);
+            CREATE TABLE office_times (id INTEGER PRIMARY KEY, opening_time TEXT, closing_time TEXT);
+            CREATE TABLE telegram_groups (id INTEGER PRIMARY KEY, chat_ids TEXT, event_keys TEXT, send_for_all INTEGER, send_location INTEGER, is_active INTEGER);
+            SQL);
+
+        foreach ([
+            '2026_12_10_000002_create_employee_presence_tables.php',
+            '2026_12_10_000005_create_employee_presence_locations_table.php',
+        ] as $migration) {
+            (require database_path('migrations/' . $migration))->up();
+        }
+
+        DB::table('app_settings')->where('slug', PresenceService::SETTING_SLUG)->update(['status' => 1]);
+        DB::table('users')->insert(['id' => 9, 'name' => 'Test employee', 'workspace_type' => User::OFFICE, 'branch_id' => 1]);
+        DB::table('branches')->insert([
+            'id' => 1, 'name' => 'Office', 'branch_location_latitude' => 11.55,
+            'branch_location_longitude' => 104.92, 'presence_radius_meters' => 100,
+        ]);
+        DB::table('attendances')->insert([
+            'id' => 10, 'user_id' => 9, 'attendance_date' => '2026-12-10',
+            'check_in_at' => '08:00:00', 'office_time_id' => 1,
+        ]);
+        DB::table('office_times')->insert(['id' => 1, 'opening_time' => '08:00:00', 'closing_time' => '17:00:00']);
+        DB::table('telegram_groups')->insert([
+            'chat_ids' => json_encode(['-1001', '-1002']),
+            'event_keys' => json_encode([TelegramGroup::EVENT_PRESENCE_OUTSIDE_ZONE]),
+            'send_for_all' => 1, 'send_location' => 1, 'is_active' => 1,
+        ]);
+
+        $this->employee = User::findOrFail(9);
+        $this->presence = app(PresenceService::class);
+    }
+
+    public function test_outside_alert_retries_the_failed_pin_and_links_to_the_employee_map(): void
+    {
+        $pinsForSecondChat = 0;
+        Http::fake(function (Request $request) use (&$pinsForSecondChat) {
+            if (str_ends_with($request->url(), '/sendLocation') && (string) $request['chat_id'] === '-1002') {
+                if (++$pinsForSecondChat === 1) {
+                    return Http::response(['ok' => false, 'description' => 'Temporary failure'], 500);
+                }
+            }
+
+            return Http::response(['ok' => true, 'result' => ['message_id' => 1]]);
+        });
+
+        $result = $this->presence->handlePing($this->employee, 11.56, 104.92, 10);
+        $this->assertSame('outside', $result['status']);
+        $this->assertNull(EmployeePresenceEvent::sole()->telegram_sent_at);
+        $this->assertNull(EmployeePresenceState::sole()->outside_alerted_at);
+        Http::assertSentCount(4);
+
+        $this->travel(61)->seconds();
+        $this->assertSame(1, $this->presence->sweep()['outside_alerts']);
+        $this->assertNotNull(EmployeePresenceEvent::sole()->telegram_sent_at);
+        $this->assertNotNull(EmployeePresenceState::sole()->outside_alerted_at);
+        Http::assertSentCount(5);
+        Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/sendMessage')
+            && str_contains($request['text'], e(route('admin.live-map', ['employee_id' => 9, 'date' => '2026-12-10']))));
+
+        $this->presence->handlePing($this->employee, 11.57, 104.92, 10);
+        $this->assertSame(0, $this->presence->sweep()['outside_alerts']);
+        Http::assertSentCount(5);
+    }
+
+    public function test_sweep_skips_an_open_attendance_after_working_hours(): void
+    {
+        Http::fake();
+        DB::table('office_times')->where('id', 1)->update(['closing_time' => '10:01:00']);
+        DB::table('app_settings')->where('slug', PresenceService::SETTING_SLUG)
+            ->update(['value' => json_encode(['grace_minutes' => 2, 'signal_lost_minutes' => 5])]);
+
+        $this->presence->handlePing($this->employee, 11.56, 104.92, 10);
+        $this->travel(3)->minutes();
+        $this->assertSame(['outside_alerts' => 0, 'signal_lost_alerts' => 0], $this->presence->sweep());
+
+        $this->travel(3)->minutes();
+        $this->assertSame(['outside_alerts' => 0, 'signal_lost_alerts' => 0], $this->presence->sweep());
+        $this->assertSame(0, EmployeePresenceEvent::count());
+        Http::assertNothingSent();
+    }
+}

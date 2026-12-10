@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Support\TelegramBotSettings;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -54,7 +55,8 @@ class TelegramService
         ?float $longitude = null,
         array $photoPaths = [],
         ?string $trackingUrl = null,
-        array $additionalBranchNames = []
+        array $additionalBranchNames = [],
+        ?string $deliveryKey = null
     ): bool {
         $branchName = trim((string) $branchName);
         $departmentName = trim((string) $departmentName);
@@ -76,6 +78,8 @@ class TelegramService
         foreach ($recipients as $recipient) {
             $chatId = $recipient['chat_id'];
             $topicId = $recipient['topic_id'] ?? $recipient['group']?->topic_id;
+            $recipientKey = $deliveryKey === null ? null
+                : 'telegram:delivery:' . $deliveryKey . ':' . hash('sha256', "{$chatId}:{$topicId}");
             $text = $messageText;
             if ($recipient['send_location'] && $mapLink !== null) {
                 $text .= "\n" . $mapLink;
@@ -85,15 +89,27 @@ class TelegramService
                 $text .= "\n" . $trackingLink;
             }
 
-            $messageOk = $photoPaths !== []
-                ? $this->sendDeliveryPhotos($chatId, $text, $parseMode, $topicId, $photoPaths)
-                : $this->sendMessage($chatId, $text, $parseMode, $topicId);
+            $messageOk = $recipientKey !== null && Cache::has($recipientKey . ':message');
+            if (!$messageOk) {
+                $messageOk = $photoPaths !== []
+                    ? $this->sendDeliveryPhotos($chatId, $text, $parseMode, $topicId, $photoPaths)
+                    : $this->sendMessage($chatId, $text, $parseMode, $topicId);
+                if ($messageOk && $recipientKey !== null) {
+                    Cache::put($recipientKey . ':message', true, now()->addDay());
+                }
+            }
             $allOk = $allOk && $messageOk;
 
             if ($latitude !== null && $longitude !== null && $recipient['send_location']) {
-                // The message (with its Google Maps link) is already delivered: a missing pin must not
-                // fail the job, because a retry would resend the message to every chat.
-                $this->sendLocationPin($chatId, $latitude, $longitude, $topicId);
+                if ($recipientKey === null) {
+                    $this->sendLocationPin($chatId, $latitude, $longitude, $topicId);
+                } elseif ($messageOk && !Cache::has($recipientKey . ':pin')) {
+                    $pinSent = $this->sendLocation($chatId, $latitude, $longitude, $topicId);
+                    if ($pinSent) {
+                        Cache::put($recipientKey . ':pin', true, now()->addDay());
+                    }
+                    $allOk = $allOk && $pinSent;
+                }
             }
         }
 
@@ -261,7 +277,7 @@ class TelegramService
     }
 
     /**
-     * Live tracking link for Go Out (branch route) and Delivery, controlled by the rule's "Live Tracking" toggle.
+     * Live tracking link controlled by the rule's "Live Tracking" toggle.
      */
     private function trackingLink(string $actionKey, ?string $trackingUrl, bool $sendTracking, ?string $parseMode = 'HTML'): ?string
     {
@@ -275,6 +291,9 @@ class TelegramService
         [$icon, $label] = $isDelivery
             ? ['📍', 'តាមដានការដឹកជញ្ជូន (Live tracking)']
             : ['🧭', 'តាមដានការងារចេញក្រៅ (Live tracking)'];
+        if ($actionKey === TelegramGroup::EVENT_PRESENCE_OUTSIDE_ZONE) {
+            [$icon, $label] = ['📍', 'តាមដានទីតាំងបុគ្គលិក (Live tracking)'];
+        }
 
         if ($parseMode !== 'HTML') {
             return "{$icon} {$label}: {$trackingUrl}";
