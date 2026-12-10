@@ -13,13 +13,24 @@
     <div class="mb-3">
         <a class="btn btn-outline-primary" href="{{ route('admin.employee-presence.departures.index') }}">{{ __('employee_presence.departures') }}</a>
     </div>
+    <p class="small text-muted">{{ __('employee_presence.zone_rules', ['accuracy' => \App\Models\EmployeePresenceState::MAX_ZONE_ACCURACY_METERS]) }}</p>
     <div class="card mb-4"><div class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center"><h5>{{ __('employee_presence.title') }}</h5><div class="d-flex flex-wrap gap-2"><a class="btn btn-sm btn-primary" href="{{ route('admin.live-map') }}">Live employee map</a><a class="btn btn-sm btn-outline-primary" href="{{ route('admin.employee-presence.history') }}">View location history</a></div></div><div class="card-body table-responsive">
         <table class="table align-middle"><thead><tr><th>{{ __('index.employee') }}</th><th>{{ __('employee_presence.status') }}</th><th>{{ __('employee_presence.distance') }}</th><th>{{ __('employee_presence.last_seen') }}</th></tr></thead><tbody>
         @forelse($rows as $row)
             <tr><td><strong>{{ $row->user->name }}</strong>@if($row->user->branch)<div class="small text-muted">{{ $row->user->branch->name }}</div>@endif</td>
-            <td><span class="badge {{ $row->status==='outside'?'bg-warning text-dark':($row->status==='inside'?'bg-success':'bg-secondary') }}">{{ __('employee_presence.'.$row->status) }}</span>
-                @if($row->state?->outside_since)<div class="small text-muted">{{ $row->state->outside_since->timezone(config('app.timezone'))->format('H:i') }}</div>@endif</td>
-            <td>@if($row->state?->last_distance_m!==null){{ $row->state->last_distance_m }}m / {{ $row->state->allowed_radius_m }}m @if($row->state->last_latitude)<a target="_blank" rel="noopener" href="https://maps.google.com/?q={{ $row->state->last_latitude }},{{ $row->state->last_longitude }}">{{ __('employee_presence.map') }}</a>@endif @else - @endif</td>
+            <td><span class="badge {{ ['outside' => 'bg-danger', 'inside' => 'bg-primary', 'unknown' => 'bg-warning text-dark'][$row->status] ?? 'bg-secondary' }}">{{ __('employee_presence.'.$row->status) }}</span>
+                @if($row->status === 'outside' && $row->state?->outside_since)<div class="small text-muted">{{ $row->state->outside_since->timezone(config('app.timezone'))->format('H:i') }}</div>@endif</td>
+            <td>
+                @if($row->state?->last_distance_m !== null)
+                    ≈ {{ $row->state->last_distance_m }} m / {{ $row->state->allowed_radius_m }} m
+                    @if($row->state->last_latitude !== null && $row->state->last_longitude !== null)
+                        <a target="_blank" rel="noopener" href="https://maps.google.com/?q={{ $row->state->last_latitude }},{{ $row->state->last_longitude }}">{{ __('employee_presence.map') }}</a>
+                    @endif
+                    <div class="small text-muted">{{ __('employee_presence.zone_accuracy') }} {{ $row->state->last_accuracy_m > 0 ? '±'.$row->state->last_accuracy_m.' m' : '—' }}</div>
+                @else
+                    —
+                @endif
+            </td>
             <td>{{ $row->state?->last_ping_at?->timezone(config('app.timezone'))->format('H:i') ?? '-' }}</td></tr>
         @empty <tr><td colspan="4" class="text-center">{{ __('employee_presence.none') }}</td></tr> @endforelse
         </tbody></table>

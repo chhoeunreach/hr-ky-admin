@@ -174,6 +174,10 @@
             @endforeach
         </div>
 
+        <p class="small text-muted mb-3" id="staffZoneRules" hidden>
+            {{ __('employee_presence.zone_rules', ['accuracy' => \App\Models\EmployeePresenceState::MAX_ZONE_ACCURACY_METERS]) }}
+        </p>
+
         <div class="live-map-shell">
             <div class="card mb-0">
                 <div class="card-header d-flex flex-wrap gap-2 align-items-center justify-content-between">
@@ -341,10 +345,16 @@
                         <div class="text-muted small">${escapeHtml(meta || 'No department')}</div>
                     </div>
                 </div>
-                <div class="small mt-2">${escapeHtml(location.presence_status ? labels.last_seen : labels.map_check_in)} · ${escapeHtml(location.last_seen_human || '—')}</div>
-                ${location.presence_status ? `<div class="small">${escapeHtml(labels[location.presence_status])}${location.distance_m != null ? ` · ${escapeHtml(location.distance_m)}m / ${escapeHtml(location.allowed_radius_m)}m` : ''}</div>` : ''}
+                <div class="small mt-2">${escapeHtml(location.presence_status ? labels.gps_report_at : labels.map_check_in)} · ${escapeHtml(location.last_seen_human || '—')}</div>
+                ${location.presence_status ? `<div class="small">${escapeHtml(labels[location.presence_status])}</div>${zoneMeasurements(location)}` : ''}
                 <a class="small" target="_blank" rel="noopener" href="${escapeHtml(location.map_url)}">Google Maps</a>
             `;
+        }
+
+        function zoneMeasurements(location) {
+            if (location.distance_m == null || location.allowed_radius_m == null) return '';
+            const accuracy = Number(location.accuracy) > 0 ? `±${escapeHtml(location.accuracy)} m` : '—';
+            return `<div class="small text-muted">${escapeHtml(labels.zone_distance)} ≈ ${escapeHtml(location.distance_m)} m · ${escapeHtml(labels.zone_radius)} ${escapeHtml(location.allowed_radius_m)} m · ${escapeHtml(labels.zone_accuracy)} ${accuracy}</div>`;
         }
 
         function renderMap(locations) {
@@ -412,7 +422,9 @@
                 : labels.map_no_gps;
             const badgeClass = location.has_location ? 'bg-light text-dark' : 'bg-warning text-dark';
             const connectionBadge = location.is_online ? 'bg-success' : 'bg-secondary';
-            const zoneBadge = location.presence_status === 'outside' ? 'bg-danger' : 'bg-light text-dark';
+            const zoneBadge = {
+                inside: 'bg-primary', outside: 'bg-danger', unknown: 'bg-warning text-dark',
+            }[location.presence_status] || 'bg-light text-dark';
             const isFollowed = String(location.employee_id) === followingEmployeeId;
 
             return `
@@ -431,6 +443,7 @@
                             <div class="text-muted small text-truncate">${escapeHtml(meta || 'No department')}</div>
                             ${!isLive ? `<div class="text-muted small">${escapeHtml(location.attendance_date || '—')}</div>` : ''}
                             <div class="text-muted small">${escapeHtml(locationText)}</div>
+                            ${isLive ? zoneMeasurements(location) : ''}
                             ${map && location.presence_status === 'outside' && location.has_location
                                 ? `<button class="btn btn-sm btn-outline-danger mt-2" type="button" data-follow-employee="${location.employee_id}" aria-pressed="${isFollowed}">${escapeHtml(labels[isFollowed ? 'following' : 'follow_live'])}</button>` : ''}
                         </div>
@@ -452,6 +465,7 @@
                 followingEmployeeId = null;
             }
             statusFilters.hidden = !isLive;
+            document.getElementById('staffZoneRules').hidden = !isLive;
             statusFilters.querySelectorAll('[data-staff-status]').forEach(button => {
                 const status = button.dataset.staffStatus;
                 button.setAttribute('aria-pressed', String(status === statusFilter));
@@ -478,7 +492,6 @@
             allLocations[index] = {
                 ...current,
                 ...location,
-                presence_status: ['inside', 'outside'].includes(location.presence_status) ? location.presence_status : null,
             };
             renderList();
         }

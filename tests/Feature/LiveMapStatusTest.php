@@ -44,12 +44,13 @@ class LiveMapStatusTest extends TestCase
             SQL);
 
         (require database_path('migrations/2026_12_10_000002_create_employee_presence_tables.php'))->up();
+        (require database_path('migrations/2026_12_10_000008_add_accuracy_to_employee_presence_states.php'))->up();
         DB::table('app_settings')->where('slug', 'presence-tracking')->update(['status' => 1]);
         DB::unprepared(<<<'SQL'
-            INSERT INTO employee_presence_states (user_id, attendance_id, status, last_ping_at, last_latitude, last_longitude) VALUES
-                (1, 11, 'outside', '2026-12-10 00:09:00', 11.56, 104.92),
-                (2, 12, 'inside', '2026-12-10 00:08:00', 11.55, 104.92),
-                (3, 13, 'outside', '2026-12-09 23:39:00', 11.56, 104.92);
+            INSERT INTO employee_presence_states (user_id, attendance_id, status, last_ping_at, last_latitude, last_longitude, last_accuracy_m) VALUES
+                (1, 11, 'outside', '2026-12-10 00:09:00', 11.56, 104.92, 10),
+                (2, 12, 'inside', '2026-12-10 00:08:00', 11.55, 104.92, 15),
+                (3, 13, 'outside', '2026-12-09 23:39:00', 11.56, 104.92, 20);
             SQL);
 
         $reviewer = new User(['name' => 'HR reviewer', 'branch_id' => 1]);
@@ -67,6 +68,7 @@ class LiveMapStatusTest extends TestCase
         $locations = collect($payload)->keyBy('employee_id');
 
         $this->assertSame('outside', $locations[1]['presence_status']);
+        $this->assertSame(10, $locations[1]['accuracy']);
         $this->assertSame(11.56, $locations[1]['latitude']);
         $this->assertSame('inside', $locations[2]['presence_status']);
         $this->assertNull($locations[3]['presence_status']);
@@ -75,6 +77,10 @@ class LiveMapStatusTest extends TestCase
         $this->assertSame(3, $locations->where('is_online', true)->count());
 
         $this->getJson(route('admin.live-map.locations', ['branch_id' => 2]))->assertOk()->assertJsonCount(0, 'locations');
+
+        DB::table('employee_presence_states')->where('user_id', 2)->update(['last_accuracy_m' => null]);
+        $this->getJson(route('admin.live-map.locations', ['employee_id' => 2]))->assertOk()
+            ->assertJsonPath('locations.0.presence_status', 'unknown');
 
         DB::table('attendances')->where('id', 11)->update(['check_out_at' => '00:10:00']);
         $this->getJson(route('admin.live-map.locations', ['employee_id' => 1]))->assertOk()

@@ -28,11 +28,22 @@ class EmployeePresenceController extends Controller
             ->whereDate('attendance_date','>=',$now->copy()->subDay()->toDateString())->pluck('user_id')->unique();
         $users=User::with(['branch:id,name'])->whereIn('id',$ids)->orderBy('name')->get(['id','name','employee_code','branch_id']);
         $states=EmployeePresenceState::whereIn('user_id',$users->pluck('id'))->get()->keyBy('user_id');
-        $rows=$users->map(function($user) use($states,$now) {
-            $attendance=$this->presence->openAttendance($user,$now); if (!$attendance) return null;
-            $state=$states->get($user->id);
-            $status=!$state || !$state->last_ping_at ? 'not_reporting' : ($state->last_ping_at->lte($now->copy()->subMinutes($this->presence->settings()['signal_lost_minutes']) ) ? 'signal_lost' : ($state->status==='outside'?'outside':'inside'));
-            return (object)['user'=>$user,'state'=>$state,'status'=>$status];
+        $freshSince = $now->copy()->subMinutes($settings['signal_lost_minutes']);
+        $rows = $users->map(function ($user) use ($states, $now, $settings, $freshSince) {
+            $attendance = $this->presence->openAttendance($user, $now);
+            if (!$attendance) return null;
+
+            $state = $states->get($user->id);
+            if (!$settings['enabled'] || (int) $state?->attendance_id !== (int) $attendance->id) {
+                $state = null;
+            }
+            $status = match (true) {
+                !$state?->last_ping_at => 'not_reporting',
+                $state->last_ping_at->lte($freshSince) => 'signal_lost',
+                default => $state->zoneStatus(),
+            };
+
+            return (object) ['user' => $user, 'state' => $state, 'status' => $status];
         })->filter()->values();
         $events=EmployeePresenceEvent::with('user:id,name,employee_code')->whereDate('occurred_at',$now->toDateString())->latest('occurred_at')->limit(100)->get();
         $telegramReady=TelegramNotificationRule::where('is_active',true)->get()->contains(function($rule) {

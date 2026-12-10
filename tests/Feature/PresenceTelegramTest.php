@@ -46,6 +46,7 @@ class PresenceTelegramTest extends TestCase
         foreach ([
             '2026_12_10_000002_create_employee_presence_tables.php',
             '2026_12_10_000005_create_employee_presence_locations_table.php',
+            '2026_12_10_000008_add_accuracy_to_employee_presence_states.php',
         ] as $migration) {
             (require database_path('migrations/' . $migration))->up();
         }
@@ -118,5 +119,32 @@ class PresenceTelegramTest extends TestCase
         $this->assertSame(['outside_alerts' => 0, 'signal_lost_alerts' => 0], $this->presence->sweep());
         $this->assertSame(0, EmployeePresenceEvent::count());
         Http::assertNothingSent();
+    }
+
+    public function test_zone_requires_the_gps_accuracy_range_to_be_entirely_on_one_side_of_the_boundary(): void
+    {
+        Http::fake();
+        $ping = fn (float $meters, ?float $accuracy) => $this->presence->handlePing(
+            $this->employee, 11.55 + rad2deg($meters / 6371000), 104.92, $accuracy
+        );
+
+        $this->assertSame('inside', $ping(0, 100)['status']);
+        $this->assertSame('inside', $ping(85, 10)['status']);
+        $this->assertSame('unknown', $ping(95, 10)['status']);
+        $this->assertSame('unknown', $ping(105, 10)['status']);
+        $this->assertSame('unknown', $ping(300, null)['status']);
+        $this->assertSame('unknown', $ping(300, 0)['status']);
+        $this->assertSame('unknown', $ping(300, 101)['status']);
+        $this->assertSame(0, $this->presence->sweep()['outside_alerts']);
+        $this->assertSame(0, EmployeePresenceEvent::count());
+        Http::assertNothingSent();
+
+        $nearBoundary = $ping(100.3, 0.1);
+        $this->assertSame('outside', $nearBoundary['status']);
+        $this->assertSame(100, $nearBoundary['distance_meters']);
+        $this->assertSame(1, EmployeePresenceEvent::count());
+        $this->assertSame('unknown', $ping(105, 10)['status']);
+        $this->assertSame('unknown', EmployeePresenceState::sole()->zoneStatus());
+        $this->assertSame(1, EmployeePresenceEvent::count());
     }
 }

@@ -129,7 +129,7 @@ class LiveMapController extends Controller
         $longitude = $hasPresenceCoordinates ? $presence->last_longitude : $attendance?->check_in_longitude;
         $hasLocation = $latitude !== null && $longitude !== null;
         $isOnline = $isToday && ($presenceIsFresh || (int) $user->online_status === User::ONLINE);
-        $zone = $hasPresenceCoordinates && in_array($presence->status, ['inside', 'outside'], true) ? $presence->status : null;
+        $zone = $hasPresenceCoordinates ? $presence->zoneStatus() : null;
         $updatedAt = $presenceIsFresh ? $presence->last_ping_at : $attendance?->updated_at;
 
         return [
@@ -149,7 +149,7 @@ class LiveMapController extends Controller
             'check_in_datetime' => $attendance ? $attendance->attendance_date . ' ' . ($attendance->check_in_at ?? '00:00:00') : null,
             'latitude' => $hasLocation ? (float) $latitude : null,
             'longitude' => $hasLocation ? (float) $longitude : null,
-            'accuracy' => null,
+            'accuracy' => $hasPresenceCoordinates ? $presence->last_accuracy_m : null,
             'presence_status' => $zone,
             'distance_m' => $zone ? $presence->last_distance_m : null,
             'allowed_radius_m' => $zone ? $presence->allowed_radius_m : null,
