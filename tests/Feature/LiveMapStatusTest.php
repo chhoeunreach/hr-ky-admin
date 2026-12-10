@@ -24,12 +24,12 @@ class LiveMapStatusTest extends TestCase
 
         DB::unprepared(<<<'SQL'
             CREATE TABLE app_settings (slug TEXT PRIMARY KEY, name TEXT, status INTEGER, value TEXT, created_at TEXT, updated_at TEXT);
-            CREATE TABLE branches (id INTEGER PRIMARY KEY, name TEXT);
+            CREATE TABLE branches (id INTEGER PRIMARY KEY, name TEXT, branch_location_latitude REAL, branch_location_longitude REAL);
             CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, branch_id INTEGER, department_id INTEGER, is_active INTEGER, status TEXT, online_status INTEGER, deleted_at TEXT, office_time_id INTEGER DEFAULT 1, workspace_type INTEGER DEFAULT 1);
             CREATE TABLE attendances (id INTEGER PRIMARY KEY, user_id INTEGER, attendance_date TEXT, check_in_at TEXT, check_out_at TEXT, check_in_latitude REAL, check_in_longitude REAL, updated_at TEXT);
             CREATE TABLE office_times (id INTEGER PRIMARY KEY, opening_time TEXT, closing_time TEXT);
             INSERT INTO office_times VALUES (1, '21:00:00', '05:00:00');
-            INSERT INTO branches VALUES (1, 'HQ'), (2, 'Branch B');
+            INSERT INTO branches VALUES (1, 'HQ', 11.55, 104.92), (2, 'Branch B', 11.56, 104.92);
             INSERT INTO users (id, name, branch_id, department_id, is_active, status, online_status, deleted_at) VALUES
                 (1, 'Outside', 1, NULL, 1, 'verified', 0, NULL),
                 (2, 'Inside', 1, NULL, 1, 'verified', 0, NULL),
@@ -74,6 +74,8 @@ class LiveMapStatusTest extends TestCase
         $this->assertSame(11.56, $locations[1]['latitude']);
         $this->assertSame('inside', $locations[2]['presence_status']);
         $this->assertNull($locations[3]['presence_status']);
+        $this->assertSame('signal_lost', $locations[3]['work_status']);
+        $this->assertSame('not_checked_in', $locations[4]['work_status']);
         $this->assertFalse($locations[4]['is_online']);
         $this->assertTrue($locations[5]['is_online']);
         $this->assertSame(3, $locations->where('is_online', true)->count());
@@ -86,7 +88,23 @@ class LiveMapStatusTest extends TestCase
 
         DB::table('attendances')->where('id', 11)->update(['check_out_at' => '00:10:00']);
         $this->getJson(route('admin.live-map.locations', ['employee_id' => 1]))->assertOk()
+            ->assertJsonPath('locations.0.presence_status', null)
+            ->assertJsonPath('locations.0.work_status', 'work_finished');
+    }
+
+    public function test_live_map_distinguishes_waiting_for_gps_from_a_finished_shift(): void
+    {
+        DB::table('employee_presence_states')->where('user_id', 1)->delete();
+        $this->getJson(route('admin.live-map.locations', ['employee_id' => 1]))->assertOk()
+            ->assertJsonPath('locations.0.work_status', 'waiting_for_gps')
             ->assertJsonPath('locations.0.presence_status', null);
+
+        $this->travelTo(now()->setTime(5, 0));
+        $this->getJson(route('admin.live-map.locations', ['employee_id' => 1]))->assertOk()
+            ->assertJsonPath('locations.0.work_status', 'work_finished')
+            ->assertJsonPath('locations.0.presence_status', null);
+        $this->getJson(route('admin.live-map.locations', ['employee_id' => 4]))->assertOk()
+            ->assertJsonPath('locations.0.work_status', 'not_checked_in');
     }
 
     public function test_historical_check_in_pins_do_not_inherit_live_gps_status(): void

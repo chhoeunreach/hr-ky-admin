@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Repositories\CompanyRepository;
 use App\Services\Attendance\PresenceService;
 use App\Traits\CustomAuthorizesRequests;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -70,13 +71,11 @@ class LiveMapController extends Controller
         }
 
         $attendances = Attendance::whereIn('user_id', (clone $employees)->select('users.id'))
+            ->when($isToday, fn ($query) => $query->whereNotNull('check_in_at'))
             ->where(function ($query) use ($date, $isToday, $now) {
                 $query->whereDate('attendance_date', $date);
                 if ($isToday) {
-                    $query->orWhere(function ($overnight) use ($now) {
-                        $overnight->whereDate('attendance_date', $now->copy()->subDay()->toDateString())
-                            ->whereNotNull('check_in_at')->whereNull('check_out_at');
-                    });
+                    $query->orWhereDate('attendance_date', $now->copy()->subDay()->toDateString());
                 }
             })
             ->orderByDesc('attendance_date')->orderByDesc('check_in_at')->orderByDesc('id')->get();
@@ -86,20 +85,13 @@ class LiveMapController extends Controller
             $freshSince = $now->copy()->subMinutes($settings['signal_lost_minutes']);
             $states = $settings['enabled']
                 ? EmployeePresenceState::whereIn('attendance_id', $attendances->pluck('id'))
-                    ->where('last_ping_at', '>', $freshSince)->get()->keyBy('attendance_id')
+                    ->whereNotNull('last_ping_at')->get()->keyBy('attendance_id')
                 : collect();
-            $latestAttendance = $attendances->filter(function (Attendance $attendance) use ($date, $states) {
-                return substr((string) $attendance->attendance_date, 0, 10) === $date || $states->has($attendance->id);
-            })->unique('user_id')->keyBy('user_id');
-            $locations = $employees->with(['branch:id,name', 'department:id,dept_name'])->orderBy('name')->get()
-                ->map(function (User $employee) use ($latestAttendance, $states, $now) {
+            $latestAttendance = $attendances->unique('user_id')->keyBy('user_id');
+            $locations = $employees->with(['branch:id,name,branch_location_latitude,branch_location_longitude', 'department:id,dept_name'])->orderBy('name')->get()
+                ->map(function (User $employee) use ($latestAttendance, $states, $now, $settings, $freshSince) {
                     $attendance = $latestAttendance->get($employee->id);
-                    $state = $states->get($attendance?->id);
-                    if ($state && ((int) $employee->workspace_type !== User::OFFICE || !$this->presence->workingWindow($employee, $attendance, $now)[1])) {
-                        $state = null;
-                    }
-
-                    return $this->formatLocation($employee, $attendance, $state, true);
+                    return $this->liveLocation($employee, $attendance, $states->get($attendance?->id), $now, $freshSince, $settings['enabled']);
                 });
         } else {
             $staff = $employees->whereIn('id', $attendances->pluck('user_id'))
@@ -126,14 +118,46 @@ class LiveMapController extends Controller
         ]);
     }
 
-    private function formatLocation(User $user, ?Attendance $attendance, ?EmployeePresenceState $presence = null, bool $isToday = false): array
+    private function liveLocation(User $user, ?Attendance $attendance, ?EmployeePresenceState $state, Carbon $now, Carbon $freshSince, bool $enabled): array
+    {
+        $fromYesterday = $attendance && substr((string) $attendance->attendance_date, 0, 10) !== $now->toDateString();
+        [$pause, $allowedUntil, $scheduledEnd] = $attendance && (!$attendance->check_out_at || $fromYesterday)
+            ? $this->presence->workingWindow($user, $attendance, $now)
+            : [null, null, null];
+        if ($fromYesterday) {
+            $continuesToday = $attendance->check_out_at
+                ? ($attendance->night_checkout
+                    ? substr((string) $attendance->night_checkout, 0, 10) === $now->toDateString()
+                    : $scheduledEnd?->isSameDay($now) && $attendance->check_out_at < $attendance->check_in_at)
+                : $scheduledEnd?->isSameDay($now);
+            if (!$continuesToday) {
+                $attendance = null;
+            }
+        }
+
+        $status = match (true) {
+            !$attendance => 'not_checked_in',
+            (bool) $attendance->check_out_at, $scheduledEnd?->lte($now) === true => 'work_finished',
+            !$allowedUntil => $pause !== 'outside_working_hours' ? $pause : ($scheduledEnd ? 'shift_not_started' : 'shift_missing'),
+            !$enabled => 'tracking_disabled',
+            (int) $user->workspace_type !== User::OFFICE || $user->branch?->branch_location_latitude === null
+                || $user->branch?->branch_location_longitude === null => 'zone_unavailable',
+            !$state => 'waiting_for_gps',
+            $state->last_ping_at->lte($freshSince) => 'signal_lost',
+            default => 'tracking',
+        };
+
+        return $this->formatLocation($user, $attendance, $status === 'tracking' ? $state : null, $status);
+    }
+
+    private function formatLocation(User $user, ?Attendance $attendance, ?EmployeePresenceState $presence = null, ?string $workStatus = null): array
     {
         $presenceIsFresh = $presence && $attendance?->check_in_at && !$attendance->check_out_at;
         $hasPresenceCoordinates = $presenceIsFresh && $presence->last_latitude !== null && $presence->last_longitude !== null;
         $latitude = $hasPresenceCoordinates ? $presence->last_latitude : $attendance?->check_in_latitude;
         $longitude = $hasPresenceCoordinates ? $presence->last_longitude : $attendance?->check_in_longitude;
         $hasLocation = $latitude !== null && $longitude !== null;
-        $isOnline = $isToday && ($presenceIsFresh || (int) $user->online_status === User::ONLINE);
+        $isOnline = $workStatus !== null && ($presenceIsFresh || (int) $user->online_status === User::ONLINE);
         $zone = $hasPresenceCoordinates ? $presence->zoneStatus() : null;
         $updatedAt = $presenceIsFresh ? $presence->last_ping_at : $attendance?->updated_at;
 
@@ -148,6 +172,7 @@ class LiveMapController extends Controller
             'branch' => $user->branch?->name,
             'department' => $user->department?->dept_name,
             'is_online' => $isOnline,
+            'work_status' => $workStatus,
             'status_label' => $zone === 'outside' ? 'Outside work zone' : ($isOnline ? 'Online' : 'Offline'),
             'attendance_date' => $attendance?->attendance_date,
             'check_in_at' => $attendance?->check_in_at,

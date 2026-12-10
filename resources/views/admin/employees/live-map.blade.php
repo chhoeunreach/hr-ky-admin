@@ -163,8 +163,8 @@
             </form>
         </div>
 
-        <div class="row row-cols-2 row-cols-md-4 g-3 mb-3" id="staffStatusFilters" role="group" aria-label="{{ __('employee_presence.status') }}" hidden>
-            @foreach (['online' => 'success', 'offline' => 'secondary', 'inside' => 'primary', 'outside' => 'danger'] as $status => $color)
+        <div class="row row-cols-2 row-cols-md-3 row-cols-xl-5 g-3 mb-3" id="staffStatusFilters" role="group" aria-label="{{ __('employee_presence.status') }}" hidden>
+            @foreach (['online' => 'success', 'offline' => 'secondary', 'inside' => 'primary', 'outside' => 'danger', 'work_finished' => 'dark'] as $status => $color)
                 <div class="col">
                     <button type="button" class="btn btn-outline-{{ $color }} w-100 text-start h-100" data-staff-status="{{ $status }}" aria-pressed="false">
                         <span>{{ __('employee_presence.'.$status) }}</span>
@@ -177,6 +177,7 @@
         <p class="small text-muted mb-3" id="staffZoneRules" hidden>
             {{ __('employee_presence.zone_rules', ['accuracy' => \App\Models\EmployeePresenceState::MAX_ZONE_ACCURACY_METERS]) }}
         </p>
+        <div class="alert alert-info" id="staffGpsNotice" hidden>{{ __('employee_presence.no_live_gps') }}</div>
 
         <div class="live-map-shell">
             <div class="card mb-0">
@@ -410,6 +411,7 @@
         function matchesStatus(location, status) {
             if (status === 'online') return location.is_online;
             if (status === 'offline') return !location.is_online;
+            if (status === 'work_finished') return location.work_status === 'work_finished';
             return location.presence_status === status;
         }
 
@@ -417,14 +419,15 @@
             const meta = [location.department, location.branch].filter(Boolean).join(' / ');
             const itemId = markerIdFor(location);
             const activeClass = activeMarkerId === itemId ? ' active' : '';
+            const zoneOrWorkStatus = location.presence_status || location.work_status;
             const locationText = location.has_location
-                ? `${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`
-                : labels.map_no_gps;
+                ? `${location.presence_status ? '' : `${labels.map_check_in} · `}${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`
+                : '';
             const badgeClass = location.has_location ? 'bg-light text-dark' : 'bg-warning text-dark';
             const connectionBadge = location.is_online ? 'bg-success' : 'bg-secondary';
             const zoneBadge = {
-                inside: 'bg-primary', outside: 'bg-danger', unknown: 'bg-warning text-dark',
-            }[location.presence_status] || 'bg-light text-dark';
+                inside: 'bg-primary', outside: 'bg-danger', unknown: 'bg-warning text-dark', work_finished: 'bg-dark text-white',
+            }[zoneOrWorkStatus] || 'bg-light text-dark';
             const isFollowed = String(location.employee_id) === followingEmployeeId;
 
             return `
@@ -436,7 +439,7 @@
                                 <div class="d-flex flex-wrap align-items-center gap-2">
                                     <strong class="text-truncate">${escapeHtml(location.name)}</strong>
                                     ${isLive ? `<span class="badge ${connectionBadge}">${escapeHtml(labels[location.is_online ? 'online' : 'offline'])}</span>
-                                    <span class="badge ${zoneBadge}">${escapeHtml(labels[location.presence_status || 'map_no_gps'])}</span>` : ''}
+                                    <span class="badge ${zoneBadge}">${escapeHtml(labels[zoneOrWorkStatus] || labels.map_no_gps)}</span>` : ''}
                                 </div>
                                 <span class="badge ${badgeClass}">${escapeHtml(location.last_seen_human || '-')}</span>
                             </div>
@@ -466,6 +469,7 @@
             }
             statusFilters.hidden = !isLive;
             document.getElementById('staffZoneRules').hidden = !isLive;
+            document.getElementById('staffGpsNotice').hidden = !isLive || matching.length === 0 || matching.some(location => location.presence_status);
             statusFilters.querySelectorAll('[data-staff-status]').forEach(button => {
                 const status = button.dataset.staffStatus;
                 button.setAttribute('aria-pressed', String(status === statusFilter));
@@ -489,6 +493,7 @@
 
             const current = allLocations[index];
             if (Date.parse(location.last_seen_at) < Date.parse(current.last_seen_at)) return;
+            if (current.work_status === 'work_finished' && String(current.attendance_id) === String(location.attendance_id)) return;
             allLocations[index] = {
                 ...current,
                 ...location,

@@ -235,7 +235,7 @@ class PresenceService
         $schedule = DB::table('office_times')->where('id', $attendance->office_time_id ?? $user->office_time_id)
             ->first(['opening_time', 'closing_time']);
         if (!$schedule?->opening_time || !$schedule->closing_time || $schedule->opening_time === $schedule->closing_time) {
-            return ['outside_working_hours', null];
+            return ['outside_working_hours', null, null];
         }
         $attendanceDay = substr((string) $attendance->attendance_date, 0, 10);
         $checkIn = Carbon::parse($attendanceDay . ' ' . $attendance->check_in_at, $now->timezone);
@@ -250,19 +250,20 @@ class PresenceService
         }
         $end = $end->min($checkIn->copy()->addHours(16));
         if ($now->lt($start) || $now->lt($checkIn) || $now->gte($end)) {
-            return ['outside_working_hours', null];
+            return ['outside_working_hours', null, $end];
         }
+        $scheduledEnd = $end;
         $day = $now->toDateString();
         if ($user->company_id) {
             $weekend = json_decode((string) DB::table('companies')->where('id', $user->company_id)->value('weekend'), true) ?: [];
             if (in_array($now->dayOfWeek, array_map('intval', $weekend), true)
                 || DB::table('holidays')->where('company_id', $user->company_id)->where('event_date', $day)->where('is_active', 1)->exists()) {
-                return ['day_off', null];
+                return ['day_off', null, $scheduledEnd];
             }
         }
         if (Schema::hasTable('leave_requests_master') && DB::table('leave_requests_master')->where('requested_by', $user->id)
             ->where('status', 'approved')->whereDate('leave_from', '<=', $day)->whereDate('leave_to', '>=', $day)->exists()) {
-            return ['approved_leave', null];
+            return ['approved_leave', null, $scheduledEnd];
         }
         $end = $end->min($now->copy()->startOfDay()->addDay());
         if (Schema::hasTable('time_leaves')) {
@@ -271,13 +272,13 @@ class PresenceService
             if ($leave !== null) {
                 $startOfLeave = Carbon::parse($day . ' ' . $leave, $now->timezone);
                 if ($startOfLeave->lte($now)) {
-                    return ['approved_leave', null];
+                    return ['approved_leave', null, $scheduledEnd];
                 }
                 $end = $end->min($startOfLeave);
             }
         }
 
-        return [null, $end];
+        return [null, $end, $scheduledEnd];
     }
 
     protected function homeBranch(User $user): ?object

@@ -54,6 +54,7 @@ class PresenceLocationUpdated implements ShouldBroadcastNow
             'battery_level' => null,
             'device_name' => null,
             'is_online' => true,
+            'work_status' => 'tracking',
             'status_label' => $this->state->status === 'outside' ? 'Outside work zone' : 'Tracking',
             'presence_status' => $this->state->zoneStatus(),
             'distance_m' => $this->state->last_distance_m,
