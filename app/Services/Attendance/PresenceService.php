@@ -16,9 +16,9 @@ class PresenceService
 {
     public const SETTING_SLUG = 'presence-tracking';
     public const DEFAULTS = [
-        'grace_minutes' => 0, 'signal_lost_minutes' => 15,
-        'ping_interval_seconds' => 60, 'heartbeat_seconds' => 300,
-        'min_distance_meters' => 50, 'respect_approved_leave' => true,
+        'grace_minutes' => 0, 'signal_lost_minutes' => 30,
+        'ping_interval_seconds' => 180, 'heartbeat_seconds' => 900,
+        'min_distance_meters' => 100, 'respect_approved_leave' => true,
         'respect_days_off' => true, 'working_hours_only' => true,
     ];
 
