@@ -112,6 +112,7 @@ use App\Http\Controllers\Web\TransferController;
 use App\Http\Controllers\Web\UnderTimeSettingController;
 use App\Http\Controllers\Web\UserController;
 use App\Http\Controllers\Web\WarningController;
+use App\Http\Controllers\Web\WorkZoneDepartureController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
@@ -1139,6 +1140,8 @@ Route::group([
         Route::get('attendance-settings/toggle-status/{id}', [AttendanceSettingController::class, 'toggleStatus'])->name('attendance-settings.toggle-status');
         Route::get('employee-presence', [\App\Http\Controllers\Web\EmployeePresenceController::class, 'index'])->name('employee-presence.index');
         Route::get('employee-presence/history', [\App\Http\Controllers\Web\EmployeePresenceController::class, 'history'])->name('employee-presence.history');
+        Route::get('employee-presence/departures', [WorkZoneDepartureController::class, 'index'])->name('employee-presence.departures.index');
+        Route::put('employee-presence/departures/{event}', [WorkZoneDepartureController::class, 'update'])->whereNumber('event')->name('employee-presence.departures.update');
         Route::post('employee-presence/settings', [\App\Http\Controllers\Web\EmployeePresenceController::class, 'updateSettings'])->name('employee-presence.settings');
 
     });

@@ -1,7 +1,7 @@
 @canany(['list_attendance', 'list_monthly_attendance', 'list_attendance_log', 'attendance_setting', 'employee.profile.view'])
     @php
         $isDailyAttendanceChecklist = request()->routeIs('admin.employees.profile.index') && request()->boolean('attendance_report');
-        $isAttendanceSection = $isDailyAttendanceChecklist || request()->routeIs('admin.attendances.*', 'admin.attendance.*', 'admin.attendance-monthly.index', 'admin.attendance-monthly.filter-options');
+        $isAttendanceSection = $isDailyAttendanceChecklist || request()->routeIs('admin.attendances.*', 'admin.attendance.*', 'admin.attendance-monthly.index', 'admin.attendance-monthly.filter-options', 'admin.employee-presence.departures.*');
     @endphp
     <li class="nav-item {{ $isAttendanceSection ? 'active' : '' }}">
         <a data-href="#"
@@ -57,6 +57,11 @@
                 </li>
                 @endcanany
                 @can('attendance_setting')
+                <li class="nav-item">
+                    <a href="{{ route('admin.employee-presence.departures.index') }}"
+                       data-href="{{ route('admin.employee-presence.departures.index') }}"
+                       class="nav-link {{ request()->routeIs('admin.employee-presence.departures.*') ? 'active' : '' }}">{{ __('employee_presence.departures') }}</a>
+                </li>
                 <li class="nav-item">
                     <a href="{{ route('admin.attendance.popup-videos.index') }}"
                        data-href="{{ route('admin.attendance.popup-videos.index') }}"
