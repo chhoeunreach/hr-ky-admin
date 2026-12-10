@@ -23,8 +23,10 @@ use App\Resources\User\CompanyResource;
 use App\Resources\User\EmployeeDetailResource;
 use App\Resources\User\UserResource;
 use App\Services\Attendance\AttendanceService;
+use App\Services\Attendance\PresenceService;
 use App\Services\AwardManagement\AwardService;
 use App\Traits\CustomAuthorizesRequests;
+use Carbon\Carbon;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -518,14 +520,15 @@ class UserProfileApiController extends Controller
     }
 
 
-    public function storeLocation(Request $request, \App\Services\Attendance\PresenceService $presence)
+    public function storeLocation(Request $request, PresenceService $presence)
     {
         try {
 
             $validator = Validator::make($request->all(), [
-                'latitude' => ['required'],
-                'longitude' => ['required'],
-                'accuracy' => ['nullable', 'numeric'],
+                'latitude' => ['required', 'numeric', 'between:-90,90'],
+                'longitude' => ['required', 'numeric', 'between:-180,180'],
+                'accuracy' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+                'captured_at' => ['nullable', 'date'],
                 'battery_level' => ['nullable', 'integer'],
                 'device_name' => ['nullable', 'string', 'max:255'],
                 'app_name' => ['nullable', 'string', 'max:255'],
@@ -546,7 +549,22 @@ class UserProfileApiController extends Controller
 
 
             $userDetail = auth()->user();
-            if (!$presence->configFor($userDetail)['tracking']) {
+            $report = [];
+            if (isset($validatedData['captured_at'])) {
+                $report = $presence->handlePing(
+                    $userDetail,
+                    (float) $validatedData['latitude'],
+                    (float) $validatedData['longitude'],
+                    isset($validatedData['accuracy']) ? (float) $validatedData['accuracy'] : null,
+                    Carbon::parse($validatedData['captured_at'])->timezone(config('app.timezone')),
+                );
+                if (!$report['tracking']) {
+                    return AppHelper::sendErrorResponse(__('employee_presence.required_work_window'), 403);
+                }
+                if (!$report['recorded']) {
+                    return AppHelper::sendErrorResponse(__('employee_presence.outdated_gps'), 422);
+                }
+            } elseif (!$presence->configFor($userDetail)['tracking']) {
                 return AppHelper::sendErrorResponse(__('employee_presence.required_work_window'), 403);
             }
 
@@ -595,6 +613,7 @@ class UserProfileApiController extends Controller
             DB::commit();
 
             return AppHelper::sendSuccessResponse('Location successfully sent', [
+                'presence_status' => $report['status'] ?? null,
                 'location' => [
                     'latitude' => (float) $validatedData['latitude'],
                     'longitude' => (float) $validatedData['longitude'],

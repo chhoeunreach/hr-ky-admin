@@ -31,6 +31,7 @@ return [
     'zone_radius' => 'Work-zone radius',
     'zone_accuracy' => 'GPS accuracy',
     'gps_report_at' => 'Latest GPS report',
+    'outdated_gps' => 'This GPS reading could not be recorded. Send a fresh location during your assigned shift.',
     'work_finished' => 'Work finished',
     'not_checked_in' => 'Not checked in',
     'shift_not_started' => 'Shift not started',

@@ -82,7 +82,7 @@ class PresenceService
         if (!$eligible || !$attendance) { $this->reset($user); return ['tracking'=>false]; }
         if ($capturedAt && ($capturedAt->lt($now->copy()->subMinutes(2)) || $capturedAt->gt($now->copy()->addSeconds(15))
             || !$this->workingWindow($user, $attendance, $capturedAt)[1])) {
-            return ['tracking' => true, 'status' => 'unknown'];
+            return ['tracking' => true, 'recorded' => false, 'status' => 'unknown'];
         }
         $radius = $this->radius($branch);
         $measuredDistance = $this->distance($latitude, $longitude, $branch->latitude, $branch->longitude);
@@ -132,7 +132,7 @@ class PresenceService
         if ($zoneStatus === 'outside') {
             $this->sendOutsideAlert($user, $attendance, $state, $now, $settings);
         }
-        return ['tracking'=>true,'status'=>$state->status,'distance_meters'=>$distance,'allowed_radius_meters'=>$radius];
+        return ['tracking' => true, 'recorded' => true, 'status' => $state->status, 'distance_meters' => $distance, 'allowed_radius_meters' => $radius];
     }
 
     private function classifyZone(float $distance, int $radius, ?float $accuracy): string

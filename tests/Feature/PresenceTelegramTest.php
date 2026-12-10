@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Events\PresenceLocationUpdated;
+use App\Events\LocationUpdated;
 use App\Http\Middleware\MobileFunctionPermission;
 use App\Http\Middleware\SPAuthGateMW;
 use App\Http\Middleware\VerifyAppSecurityAccess;
@@ -34,7 +35,7 @@ class PresenceTelegramTest extends TestCase
         ]);
         DB::purge('sqlite');
         $this->travelTo(now()->setDate(2026, 12, 10)->setTime(10, 0));
-        Event::fake([PresenceLocationUpdated::class]);
+        Event::fake([PresenceLocationUpdated::class, LocationUpdated::class]);
         Http::preventStrayRequests();
 
         DB::unprepared(<<<'SQL'
@@ -43,6 +44,7 @@ class PresenceTelegramTest extends TestCase
             CREATE TABLE branches (id INTEGER PRIMARY KEY, name TEXT, branch_location_latitude REAL, branch_location_longitude REAL, presence_radius_meters INTEGER);
             CREATE TABLE attendances (id INTEGER PRIMARY KEY, user_id INTEGER, attendance_date TEXT, check_in_at TEXT, check_out_at TEXT, office_time_id INTEGER);
             CREATE TABLE office_times (id INTEGER PRIMARY KEY, opening_time TEXT, closing_time TEXT);
+            CREATE TABLE employee_locations (id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id INTEGER, latitude REAL, longitude REAL, created_at TEXT, updated_at TEXT);
             CREATE TABLE telegram_groups (id INTEGER PRIMARY KEY, chat_ids TEXT, event_keys TEXT, send_for_all INTEGER, send_location INTEGER, is_active INTEGER);
             SQL);
 
@@ -203,6 +205,7 @@ class PresenceTelegramTest extends TestCase
 
     public function test_mobile_presence_endpoints_exchange_a_work_window_and_enforce_it_on_every_report(): void
     {
+        Http::fake();
         $this->withoutMiddleware([VerifyAppSecurityAccess::class, SPAuthGateMW::class, MobileFunctionPermission::class]);
         $endpoint = '/api/employees/attendance/presence';
         $this->getJson($endpoint . '/config')->assertUnauthorized();
@@ -221,6 +224,22 @@ class PresenceTelegramTest extends TestCase
 
         $freshReport = $report + ['captured_at' => now()->utc()->toIso8601String()];
         $this->postJson($endpoint . '/ping', $freshReport)->assertOk()->assertJsonPath('data.status', 'inside');
+        $this->postJson('/api/users/location', $freshReport)->assertOk()
+            ->assertJsonPath('data.presence_status', 'inside');
+        $this->assertDatabaseCount('employee_presence_locations', 2);
+        $this->assertDatabaseCount('employee_locations', 1);
+        $outsideReport = [
+            'latitude' => '11.56', 'longitude' => '104.92', 'accuracy' => '10.0',
+            'captured_at' => now()->utc()->toIso8601String(),
+        ];
+        $this->postJson('/api/users/location', $outsideReport)->assertOk()
+            ->assertJsonPath('data.presence_status', 'outside');
+        $this->assertDatabaseCount('employee_presence_locations', 3);
+        $this->assertDatabaseCount('employee_locations', 2);
+        $this->postJson('/api/users/location', $report + ['captured_at' => now()->subMinutes(3)->utc()->toIso8601String()])
+            ->assertUnprocessable();
+        $this->assertDatabaseCount('employee_presence_locations', 3);
+        $this->assertDatabaseCount('employee_locations', 2);
 
         $this->travel(1)->minutes();
         $this->getJson($endpoint . '/config')->assertOk()->assertJsonPath('data.checked_in', true)
@@ -232,6 +251,8 @@ class PresenceTelegramTest extends TestCase
         $this->postJson($endpoint . '/ping', $freshReport)->assertOk()->assertJsonPath('data.tracking', false);
         $this->postJson('/api/location/update', $report + ['user_id' => $this->employee->id])->assertForbidden();
         $this->postJson('/api/users/location', $report)->assertForbidden();
-        $this->assertDatabaseCount('employee_presence_locations', 1);
+        $this->postJson('/api/users/location', $report + ['captured_at' => now()->utc()->toIso8601String()])->assertForbidden();
+        $this->assertDatabaseCount('employee_presence_locations', 3);
+        $this->assertDatabaseCount('employee_locations', 2);
     }
 }
