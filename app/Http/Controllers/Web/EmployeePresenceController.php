@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\AppSetting;
 use App\Models\EmployeePresenceEvent;
 use App\Models\EmployeePresenceState;
+use App\Models\TelegramGroup;
+use App\Models\TelegramNotificationRule;
 use App\Models\User;
 use App\Services\Attendance\PresenceService;
 use Illuminate\Http\RedirectResponse;
@@ -32,7 +34,11 @@ class EmployeePresenceController extends Controller
             return (object)['user'=>$user,'state'=>$state,'status'=>$status];
         })->filter()->values();
         $events=EmployeePresenceEvent::with('user:id,name,employee_code')->whereDate('occurred_at',$now->toDateString())->latest('occurred_at')->limit(100)->get();
-        return view('admin.employeePresence.index',compact('rows','events','settings'));
+        $telegramReady=TelegramNotificationRule::where('is_active',true)->get()->contains(function($rule) {
+            if (!$rule->matchesEvent(TelegramGroup::EVENT_PRESENCE_OUTSIDE_ZONE) || !$rule->send_location) return false;
+            return $rule->channels()->contains(fn($channel) => $channel->is_active);
+        });
+        return view('admin.employeePresence.index',compact('rows','events','settings','telegramReady'));
     }
 
     public function updateSettings(Request $request): RedirectResponse
@@ -40,7 +46,7 @@ class EmployeePresenceController extends Controller
         $this->authorize('attendance_setting');
         $data=$request->validate([
             'enabled'=>['nullable','boolean'],
-            'grace_minutes'=>['required','integer','min:1','max:240'],
+            'grace_minutes'=>['required','integer','min:0','max:240'],
             'signal_lost_minutes'=>['required','integer','min:5','max:240'],
             'ping_interval_seconds'=>['required','integer','min:15','max:600'],
             'heartbeat_seconds'=>['required','integer','min:30','max:1800'],

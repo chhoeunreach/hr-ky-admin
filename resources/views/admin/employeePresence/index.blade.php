@@ -3,6 +3,12 @@
 @section('main-content')
 <section class="content">
     @include('admin.section.flash_message')
+    @unless($settings['enabled'])
+        <div class="alert alert-info">Work-hours presence tracking is currently off. Enable it below before testing with a currently checked-in employee.</div>
+    @endunless
+    @unless($telegramReady)
+        <div class="alert alert-warning">Telegram rule for “Left Work Zone” is not active. <a class="alert-link" href="{{ route('admin.telegram-rules.create') }}">Create Telegram Rule</a> and enable “Send Location”.</div>
+    @endunless
     <nav class="page-breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="{{ route('admin.dashboard') }}">{{ __('index.dashboard') }}</a></li><li class="breadcrumb-item active">{{ __('employee_presence.title') }}</li></ol></nav>
     <div class="card mb-4"><div class="card-header"><h5>{{ __('employee_presence.title') }}</h5></div><div class="card-body table-responsive">
         <table class="table align-middle"><thead><tr><th>{{ __('index.employee') }}</th><th>{{ __('employee_presence.status') }}</th><th>{{ __('employee_presence.distance') }}</th><th>{{ __('employee_presence.last_seen') }}</th></tr></thead><tbody>
@@ -19,7 +25,7 @@
         <form method="POST" action="{{ route('admin.employee-presence.settings') }}" class="row g-3">@csrf
             <div class="col-md-4 form-check form-switch ms-3"><input type="hidden" name="enabled" value="0"><input class="form-check-input" type="checkbox" id="presenceEnabled" name="enabled" value="1" {{ $settings['enabled']?'checked':'' }}><label for="presenceEnabled" class="form-check-label">{{ __('employee_presence.enabled') }}</label></div>
             @foreach(['grace_minutes','signal_lost_minutes','ping_interval_seconds','heartbeat_seconds','min_distance_meters'] as $key)
-                <div class="col-md-4"><label class="form-label">{{ __('employee_presence.'.$key) }}</label><input class="form-control" type="number" name="{{ $key }}" value="{{ $settings[$key] }}" required min="1"></div>
+                <div class="col-md-4"><label class="form-label">{{ __('employee_presence.'.$key) }}</label><input class="form-control" type="number" name="{{ $key }}" value="{{ $settings[$key] }}" required min="{{ $key==='grace_minutes'?'0':'1' }}"></div>
             @endforeach
             @foreach(['respect_approved_leave','respect_days_off','working_hours_only'] as $key)
                 <div class="col-md-4 form-check form-switch ms-3"><input type="hidden" name="{{ $key }}" value="0"><input class="form-check-input" type="checkbox" id="{{ $key }}" name="{{ $key }}" value="1" {{ $settings[$key]?'checked':'' }}><label for="{{ $key }}" class="form-check-label">{{ __('employee_presence.'.$key) }}</label></div>

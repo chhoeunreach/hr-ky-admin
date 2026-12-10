@@ -16,7 +16,7 @@ class PresenceService
 {
     public const SETTING_SLUG = 'presence-tracking';
     public const DEFAULTS = [
-        'grace_minutes' => 10, 'signal_lost_minutes' => 15,
+        'grace_minutes' => 0, 'signal_lost_minutes' => 15,
         'ping_interval_seconds' => 60, 'heartbeat_seconds' => 300,
         'min_distance_meters' => 50, 'respect_approved_leave' => true,
         'respect_days_off' => true, 'working_hours_only' => true,
@@ -29,7 +29,7 @@ class PresenceService
         $row = DB::table('app_settings')->where('slug', self::SETTING_SLUG)->first(['status', 'value']);
         $value = $row?->value ? (json_decode($row->value, true) ?: []) : [];
         $settings = array_merge(self::DEFAULTS, $value);
-        foreach (['grace_minutes' => [1,240], 'signal_lost_minutes' => [5,240], 'ping_interval_seconds' => [15,600], 'heartbeat_seconds' => [30,1800], 'min_distance_meters' => [5,500]] as $key => [$min,$max]) {
+        foreach (['grace_minutes' => [0,240], 'signal_lost_minutes' => [5,240], 'ping_interval_seconds' => [15,600], 'heartbeat_seconds' => [30,1800], 'min_distance_meters' => [5,500]] as $key => [$min,$max]) {
             $settings[$key] = max($min, min($max, (int) $settings[$key]));
         }
         $settings['enabled'] = (int) ($row?->status ?? 0) === 1;
@@ -159,8 +159,16 @@ class PresenceService
 
     protected function notify(EmployeePresenceEvent $event, User $user, string $key, string $message): void
     {
-        $sent=$this->telegram->sendToAction($key,$message,'HTML',$user->branch?->name,$user->department?->dept_name,$event->latitude,$event->longitude);
-        if ($sent) $event->forceFill(['telegram_sent_at'=>now()])->save();
+        try {
+            $sent=$this->telegram->sendToAction($key,$message,'HTML',$user->branch?->name,$user->department?->dept_name,$event->latitude,$event->longitude);
+            if ($sent) {
+                $event->forceFill(['telegram_sent_at'=>now()])->save();
+                return;
+            }
+            logger()->warning('Presence alert was not delivered to Telegram.', ['event_id'=>$event->id,'event_key'=>$key]);
+        } catch (\Throwable $exception) {
+            logger()->warning('Presence alert Telegram delivery failed.', ['event_id'=>$event->id,'event_key'=>$key,'exception'=>class_basename($exception)]);
+        }
     }
 
     protected function distance(float $lat1,float $lon1,float $lat2,float $lon2): float
