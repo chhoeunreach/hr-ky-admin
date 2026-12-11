@@ -39,7 +39,7 @@
         <form method="POST" action="{{ route('admin.employee-presence.settings') }}" class="row g-3">@csrf
             <div class="col-md-4 form-check form-switch ms-3"><input type="hidden" name="enabled" value="0"><input class="form-check-input" type="checkbox" id="presenceEnabled" name="enabled" value="1" {{ $settings['enabled']?'checked':'' }}><label for="presenceEnabled" class="form-check-label">{{ __('employee_presence.enabled') }}</label></div>
             @foreach(['grace_minutes','signal_lost_minutes','ping_interval_seconds','heartbeat_seconds','min_distance_meters','history_retention_days'] as $key)
-                <div class="col-md-4"><label class="form-label">{{ __('employee_presence.'.$key) }}</label><input class="form-control" type="number" name="{{ $key }}" value="{{ $settings[$key] }}" required min="{{ $key==='grace_minutes'?'0':'1' }}"></div>
+                <div class="col-md-4"><label class="form-label">{{ __('employee_presence.'.$key) }}</label><input class="form-control" type="number" name="{{ $key }}" value="{{ $settings[$key] }}" required min="{{ $key==='grace_minutes'?'0':($key==='ping_interval_seconds'?'120':($key==='min_distance_meters'?'50':'1')) }}"></div>
             @endforeach
             <div class="col-12 small text-muted">{{ __('employee_presence.required_work_window') }}</div>
             <div class="col-12"><button class="btn btn-primary">{{ __('employee_presence.save') }}</button><p class="small text-muted mt-2">{{ __('employee_presence.hint') }}</p></div>

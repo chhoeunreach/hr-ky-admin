@@ -30,7 +30,7 @@ class PresenceService
         $row = DB::table('app_settings')->where('slug', self::SETTING_SLUG)->first(['status', 'value']);
         $value = $row?->value ? (json_decode($row->value, true) ?: []) : [];
         $settings = array_merge(self::DEFAULTS, $value);
-        foreach (['grace_minutes' => [0,240], 'signal_lost_minutes' => [5,240], 'ping_interval_seconds' => [15,600], 'heartbeat_seconds' => [30,1800], 'min_distance_meters' => [5,500], 'history_retention_days' => [1,365]] as $key => [$min,$max]) {
+        foreach (['grace_minutes' => [0,240], 'signal_lost_minutes' => [5,240], 'ping_interval_seconds' => [120,600], 'heartbeat_seconds' => [30,1800], 'min_distance_meters' => [50,500], 'history_retention_days' => [1,365]] as $key => [$min,$max]) {
             $settings[$key] = max($min, min($max, (int) $settings[$key]));
         }
         $settings['enabled'] = (int) ($row?->status ?? 0) === 1;
@@ -42,12 +42,27 @@ class PresenceService
         $settings = $this->settings();
         $now ??= now();
         [$eligible, $attendance, $branch, $pause, $endsAt] = $this->trackingContext($user, $now, $settings);
+        $pingInterval = $settings['ping_interval_seconds'];
+        $minDistance = $settings['min_distance_meters'];
+        if ($eligible && $attendance) {
+            $zoneStatus = EmployeePresenceState::query()
+                ->where('user_id', $user->id)
+                ->where('attendance_id', $attendance->id)
+                ->value('status');
+            if ($zoneStatus === 'inside') {
+                // Keep a low-power movement watch while inside; use a slower
+                // sample rate, then restore normal checks on the next departure.
+                $pingInterval = max(300, $pingInterval);
+                $minDistance = max(100, $minDistance);
+            }
+        }
+
         return ['enabled' => $eligible, 'tracking' => $eligible && $attendance !== null,
             'checked_in' => $attendance !== null, 'attendance_id' => $attendance?->id,
             'tracking_valid_for_seconds' => $eligible && $endsAt ? min(120, max(0, (int) $now->diffInSeconds($endsAt, false))) : 0,
             'tracking_window_ends_at' => $eligible ? $endsAt?->toIso8601String() : null,
-            'tracking_paused_reason' => $pause, 'ping_interval_seconds' => $settings['ping_interval_seconds'],
-            'heartbeat_seconds' => $settings['heartbeat_seconds'], 'min_distance_meters' => $settings['min_distance_meters'],
+            'tracking_paused_reason' => $pause, 'ping_interval_seconds' => $pingInterval,
+            'heartbeat_seconds' => $settings['heartbeat_seconds'], 'min_distance_meters' => $minDistance,
             'allowed_radius_meters' => $this->radius($branch)];
     }
 
