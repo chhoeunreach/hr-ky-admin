@@ -1317,7 +1317,7 @@ class UserController extends Controller
      */
     public function logs(Request $request)
     {
-        $this->authorize('list_employee');
+        $this->authorize('view_employee_presence');
         try {
             $bsEnabled = AppHelper::ifDateInBsEnabled();
             $filterData = [
@@ -1467,7 +1467,7 @@ class UserController extends Controller
 
     public function getDeviceAndActivities($id): JsonResponse
     {
-        $this->authorize('show_detail_employee');
+        $this->authorize('view_employee_presence');
         try {
             $user = User::with([
                 'branch:id,name',

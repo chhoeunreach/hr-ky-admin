@@ -24,7 +24,7 @@ class LiveMapController extends Controller
 
     public function index(Request $request)
     {
-        $this->authorize('list_employee');
+        $this->authorize('view_employee_presence');
 
         $bsEnabled = AppHelper::ifDateInBsEnabled();
         $todayDate = $bsEnabled ? AppHelper::getCurrentDateInBS() : now()->toDateString();
@@ -44,7 +44,7 @@ class LiveMapController extends Controller
 
     public function locations(Request $request): JsonResponse
     {
-        $this->authorize('list_employee');
+        $this->authorize('view_employee_presence');
 
         $bsEnabled = AppHelper::ifDateInBsEnabled();
         $filters = $request->validate([

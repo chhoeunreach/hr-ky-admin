@@ -391,6 +391,16 @@ class RolePermissionHelper
                 "permission_groups_id" => 5
             ],
             [
+                "name" => "View Employee Presence and Location",
+                "permission_key" => "view_employee_presence",
+                "permission_groups_id" => 5
+            ],
+            [
+                "name" => "View Employee Location History",
+                "permission_key" => "view_employee_presence_history",
+                "permission_groups_id" => 5
+            ],
+            [
                 "name" => "D Card Print",
                 "permission_key" => "d_card_print",
                 "permission_groups_id" => 5

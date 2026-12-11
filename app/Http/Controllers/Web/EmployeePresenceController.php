@@ -89,7 +89,7 @@ class EmployeePresenceController extends Controller
 
     public function history(Request $request): View
     {
-        $this->authorize('attendance_setting');
+        $this->authorize('view_employee_presence_history');
         $filters = $request->validate([
             'user_id' => ['nullable', 'integer', 'exists:users,id'],
             'from' => ['nullable', 'date'],

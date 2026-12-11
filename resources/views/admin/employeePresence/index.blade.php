@@ -14,7 +14,7 @@
         <a class="btn btn-outline-primary" href="{{ route('admin.employee-presence.departures.index') }}">{{ __('employee_presence.departures') }}</a>
     </div>
     <p class="small text-muted">{{ __('employee_presence.zone_rules', ['accuracy' => \App\Models\EmployeePresenceState::MAX_ZONE_ACCURACY_METERS]) }}</p>
-    <div class="card mb-4"><div class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center"><h5>{{ __('employee_presence.title') }}</h5><div class="d-flex flex-wrap gap-2"><a class="btn btn-sm btn-primary" href="{{ route('admin.live-map') }}">Live employee map</a><a class="btn btn-sm btn-outline-primary" href="{{ route('admin.employee-presence.history') }}">View location history</a></div></div><div class="card-body table-responsive">
+    <div class="card mb-4"><div class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center"><h5>{{ __('employee_presence.title') }}</h5><div class="d-flex flex-wrap gap-2"><a class="btn btn-sm btn-primary" href="{{ route('admin.live-map') }}">{{ __('employee_presence.live_map') }}</a>@can('view_employee_presence_history')<a class="btn btn-sm btn-outline-primary" href="{{ route('admin.employee-presence.history') }}">{{ __('employee_presence.history') }}</a>@endcan</div></div><div class="card-body table-responsive">
         <table class="table align-middle"><thead><tr><th>{{ __('index.employee') }}</th><th>{{ __('employee_presence.status') }}</th><th>{{ __('employee_presence.distance') }}</th><th>{{ __('employee_presence.last_seen') }}</th></tr></thead><tbody>
         @forelse($rows as $row)
             <tr><td><strong>{{ $row->user->name }}</strong>@if($row->user->branch)<div class="small text-muted">{{ $row->user->branch->name }}</div>@endif</td>

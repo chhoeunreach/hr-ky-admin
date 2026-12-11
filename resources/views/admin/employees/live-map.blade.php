@@ -109,16 +109,18 @@
             </div>
             <form class="forms-sample card-body pb-0" action="{{ route('admin.live-map') }}" method="get">
                 <div class="row align-items-center">
-                    @if(!isset(auth()->user()->branch_id))
+                    @if(count($presenceBranchIds) !== 1 || \App\Helpers\AppHelper::canAccessAllBranches())
                         <div class="col-lg-3 col-md-6 mb-4">
-                            <select class="form-select" id="branch_id" name="branch_id">
+                            <select class="form-select" id="branch_id" name="branch_id" data-branch-switchable="true">
                                 <option selected disabled>{{ __('index.select_branch') }}</option>
                                 @if(isset($companyDetail))
                                     @foreach($companyDetail->branches()->get() as $branch)
+                                        @if(in_array((int) $branch->id, $presenceBranchIds, true))
                                         <option value="{{ $branch->id }}"
                                             {{ (isset($filterData['branch_id']) && (string) $filterData['branch_id'] === (string) $branch->id) ? 'selected' : '' }}>
                                             {{ ucfirst($branch->name) }}
                                         </option>
+                                        @endif
                                     @endforeach
                                 @endif
                             </select>

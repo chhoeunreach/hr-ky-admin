@@ -6,10 +6,11 @@
         $("#employee_id").select2();
 
         const isAdmin = {{ auth('admin')->check() ? 'true' : 'false' }};
+        const canSwitchBranch = isAdmin || $('#branch_id').data('branch-switchable') === true;
         const defaultBranchId = {{ auth()->user()->branch_id ?? 'null' }};
         const branchId = "{{ $filterData['branch_id'] ?? null }}";
-        const departmentId = "{{ $filterData['department_id'] ?? '' }}";
-        const employeeId = "{{ $filterData['employee_id'] ?? '' }}";
+        let departmentId = "{{ $filterData['department_id'] ?? '' }}";
+        let employeeId = "{{ $filterData['employee_id'] ?? '' }}";
 
 
         const loadDepartments = async (selectedBranchId) => {
@@ -73,11 +74,13 @@
         const initializeDropdowns = async () => {
             let selectedBranchId;
 
-            if (isAdmin) {
+            if (canSwitchBranch) {
                 selectedBranchId = $('#branch_id').val() || branchId || defaultBranchId;
 
                 $('#branch_id').on('change', async () => {
                     const newBranchId = $('#branch_id').val();
+                    departmentId = '';
+                    employeeId = '';
                     await loadDepartments(newBranchId);
                     $('#employee_id').empty().append('<option selected disabled>{{ __("index.select_employee") }}</option>');
                     await loadEmployees();

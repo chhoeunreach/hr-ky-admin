@@ -1,8 +1,9 @@
-@canany(['list_employee','d_card_print','employee.profile.view','view_employee_chat','list_logout_request'])
+@canany(['list_employee','d_card_print','employee.profile.view','view_employee_chat','list_logout_request','view_employee_presence','view_employee_presence_history'])
     @php
         $isEmployeeSection = (request()->routeIs('admin.employees.*') && !(request()->routeIs('admin.employees.profile.index') && request()->boolean('attendance_report'))) ||
             request()->routeIs('admin.employee.log') ||
             request()->routeIs('admin.live-map*') ||
+            request()->routeIs('admin.employee-presence.history') ||
             request()->routeIs('admin.d-card-print*') ||
             request()->routeIs('admin.employee-chat*') ||
             request()->routeIs('admin.telegram-employees.*') ||
@@ -42,7 +43,7 @@
                            class="nav-link {{ request()->routeIs('admin.employees.profile.*') && !(request()->routeIs('admin.employees.profile.index') && request()->boolean('attendance_report')) ? 'active' : ''}}">{{ __('index.employee_profile') }}</a>
                     </li>
                 @endcan
-                @can('list_employee')
+                @can('view_employee_presence')
                     <li class="nav-item">
                         <a href="{{route('admin.employee.log')}}"
                            data-href="{{route('admin.employee.log')}}"
@@ -53,6 +54,15 @@
                            data-href="{{route('admin.live-map')}}"
                            class="nav-link {{request()->routeIs('admin.live-map*') ? 'active' : ''}}">{{ __('index.live_map') }}</a>
                     </li>
+                @endcan
+                @can('view_employee_presence_history')
+                    <li class="nav-item">
+                        <a href="{{ route('admin.employee-presence.history') }}"
+                           data-href="{{ route('admin.employee-presence.history') }}"
+                           class="nav-link {{ request()->routeIs('admin.employee-presence.history') ? 'active' : '' }}">{{ __('employee_presence.history') }}</a>
+                    </li>
+                @endcan
+                @can('list_employee')
                     <li class="nav-item">
                         <a href="{{route('admin.telegram-employees.index')}}"
                            data-href="{{route('admin.telegram-employees.index')}}"

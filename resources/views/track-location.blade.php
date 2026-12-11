@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>Track Location</title>
+    <title>{{ __('employee_presence.employee_title') }}</title>
     <link rel="stylesheet" href="{{ asset('assets/vendors/core/core.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/css/style.css') }}">
     <style>
@@ -29,30 +29,36 @@
 <body>
 <div class="card tracking-card">
     <div class="card-header">
-        <h5 class="mb-1">Location Tracking</h5>
-        <small class="text-muted">Keep this page open while you want to share your location.</small>
+        <h5 class="mb-1">{{ __('employee_presence.employee_title') }}</h5>
+        <small class="text-muted">{{ __('employee_presence.employee_browser_note') }}</small>
     </div>
     <div class="card-body">
+        <div class="alert alert-info" role="note">{{ __('employee_presence.employee_disclosure') }}</div>
         <div class="tracking-status border rounded p-3 mb-3">
-            <p class="fw-bold mb-1" id="trackingState">Waiting for GPS permission...</p>
-            <div class="text-muted small" id="trackingDetail">Your browser will ask for location access.</div>
+            <p class="fw-bold mb-1" id="trackingState">{{ __('employee_presence.ready_status') }}</p>
+            <div class="text-muted small" id="trackingDetail">{{ __('employee_presence.employee_browser_note') }}</div>
+        </div>
+
+        <div class="d-flex gap-2 mb-4">
+            <button type="button" class="btn btn-primary" id="startMission">{{ __('employee_presence.start_mission') }}</button>
+            <button type="button" class="btn btn-outline-secondary" id="stopMission" hidden>{{ __('employee_presence.stop_mission') }}</button>
         </div>
 
         <div class="row g-3 small text-muted">
             <div class="col-6">
-                <span class="d-block">Latitude</span>
+                <span class="d-block">{{ __('employee_presence.latitude') }}</span>
                 <strong class="text-dark" id="latitudeValue">-</strong>
             </div>
             <div class="col-6">
-                <span class="d-block">Longitude</span>
+                <span class="d-block">{{ __('employee_presence.longitude') }}</span>
                 <strong class="text-dark" id="longitudeValue">-</strong>
             </div>
             <div class="col-6">
-                <span class="d-block">Accuracy</span>
+                <span class="d-block">{{ __('employee_presence.zone_accuracy') }}</span>
                 <strong class="text-dark" id="accuracyValue">-</strong>
             </div>
             <div class="col-6">
-                <span class="d-block">Last Sent</span>
+                <span class="d-block">{{ __('employee_presence.last_seen') }}</span>
                 <strong class="text-dark" id="lastSentValue">-</strong>
             </div>
         </div>
@@ -63,6 +69,7 @@
     const updateUrl = @json(route('track-location.update'));
     const trackingEndsAt = Date.parse(@json($trackingEndsAt));
     const workWindowMessage = {{ Illuminate\Support\Js::from(__('employee_presence.required_work_window')) }};
+    const messages = {{ Illuminate\Support\Js::from(__('employee_presence')) }};
     const userId = @json(auth()->id());
     const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
     const minimumSendInterval = 5000;
@@ -79,6 +86,8 @@
     const longitudeValue = document.getElementById('longitudeValue');
     const accuracyValue = document.getElementById('accuracyValue');
     const lastSentValue = document.getElementById('lastSentValue');
+    const startButton = document.getElementById('startMission');
+    const stopButton = document.getElementById('stopMission');
 
     if (navigator.getBattery) {
         navigator.getBattery().then(function (battery) {
@@ -147,12 +156,12 @@
         updateText(position);
 
         if (!shouldSend(position)) {
-            state.textContent = 'Location sharing active';
-            detail.textContent = 'Waiting for meaningful movement before sending the next update.';
+            state.textContent = messages.inside_employee;
+            detail.textContent = messages.waiting_for_movement;
             return;
         }
 
-        state.textContent = 'Sending location...';
+        state.textContent = messages.location_sending;
 
         try {
             const response = await fetch(updateUrl, {
@@ -188,35 +197,58 @@
                 latitude: position.coords.latitude,
                 longitude: position.coords.longitude
             };
-            state.textContent = 'Location sharing active';
-            detail.textContent = `Your latest location was sent successfully with ${Math.round(position.coords.accuracy)} m accuracy.`;
+            state.textContent = messages.inside_employee;
+            detail.textContent = `${messages.location_sent} ±${Math.round(position.coords.accuracy)} m`;
             lastSentValue.textContent = new Date().toLocaleTimeString();
         } catch (error) {
-            state.textContent = 'Location update failed';
+            state.textContent = messages.location_unavailable;
             detail.textContent = error.message;
         }
     }
 
     function handleError(error) {
-        state.textContent = 'GPS permission is not available';
-        detail.textContent = error.message || 'Please allow location permission in your browser settings.';
-    }
-
-    function stopTracking() {
+        state.textContent = messages.location_permission_needed;
+        detail.textContent = error.message || messages.location_unavailable;
         if (watchId !== null) navigator.geolocation.clearWatch(watchId);
         watchId = null;
-        state.textContent = 'Location sharing paused';
-        detail.textContent = workWindowMessage;
+        stopButton.hidden = true;
+        startButton.hidden = false;
     }
 
-    if (!navigator.geolocation) {
-        handleError({message: 'Geolocation is not supported by this browser.'});
-    } else {
+    function stopTracking(message = messages.location_paused) {
+        if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+        stopButton.hidden = true;
+        startButton.hidden = Date.now() >= trackingEndsAt;
+        state.textContent = Date.now() >= trackingEndsAt ? messages.work_finished : message;
+        detail.textContent = Date.now() >= trackingEndsAt ? workWindowMessage : message;
+    }
+
+    function startTracking() {
+        if (!navigator.geolocation) {
+            handleError({message: messages.location_unavailable});
+            return;
+        }
+        if (Date.now() >= trackingEndsAt) {
+            stopTracking();
+            return;
+        }
+        if (watchId !== null) navigator.geolocation.clearWatch(watchId);
         watchId = navigator.geolocation.watchPosition(sendLocation, handleError, {
             enableHighAccuracy: true,
             maximumAge: 5000,
             timeout: 10000
         });
+        state.textContent = messages.location_sending;
+        detail.textContent = workWindowMessage;
+        startButton.hidden = true;
+        stopButton.hidden = false;
+    }
+
+    startButton.addEventListener('click', startTracking);
+    stopButton.addEventListener('click', () => stopTracking());
+
+    if (Number.isFinite(trackingEndsAt)) {
         setTimeout(stopTracking, Math.max(0, trackingEndsAt - Date.now()));
     }
 

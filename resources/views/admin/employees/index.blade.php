@@ -677,7 +677,7 @@
                                     {{ __('index.is_active') }}
                                 </span>
                             </th>
-                            @canany(['employee.profile.view','edit_employee','delete_employee','change_password','force_logout','show_detail_employee'])
+                            @canany(['employee.profile.view','edit_employee','delete_employee','change_password','force_logout','show_detail_employee','view_employee_presence'])
                                 <th class="text-end pe-2" style="width: 85px;" data-directory-actions>{{ __('index.action') }}</th>
                             @endcanany
                         </tr>
@@ -858,7 +858,7 @@
                                         </span>
                                     </div>
                                 </td>
-                                @canany(['employee.profile.view','edit_employee','delete_employee','change_password','force_logout','show_detail_employee'])
+                                @canany(['employee.profile.view','edit_employee','delete_employee','change_password','force_logout','show_detail_employee','view_employee_presence'])
                                     <td class="text-end pe-2">
                                         <div class="d-inline-flex align-items-center gap-1">
                                             @can('employee.profile.view')
@@ -875,7 +875,7 @@
                                                 </a>
                                             @endcan
 
-                                            @canany(['show_detail_employee', 'employee.profile.view', 'force_logout'])
+                                            @canany(['show_detail_employee', 'employee.profile.view', 'force_logout', 'view_employee_presence'])
                                                 <a href="javascript:void(0)"
                                                    class="employee-action-btn btn-device viewDeviceActivity"
                                                    data-id="{{ $value->id }}"
@@ -927,7 +927,7 @@
                                                         </li>
                                                     @endcan
 
-                                                    @canany(['show_detail_employee', 'employee.profile.view', 'force_logout'])
+                                                    @canany(['show_detail_employee', 'employee.profile.view', 'force_logout', 'view_employee_presence'])
                                                         <li>
                                                             <a class="dropdown-item d-flex align-items-center gap-2 py-2 viewDeviceActivity"
                                                                href="javascript:void(0)"
