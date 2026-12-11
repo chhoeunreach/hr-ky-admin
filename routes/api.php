@@ -100,6 +100,10 @@ Route::prefix('repair-price')
         Route::delete('admin/prices/{price}', [RepairPriceAdminController::class, 'destroyPrice']);
     });
 
+    Route::middleware(['auth:api', 'app.security'])
+        ->post('app/heartbeat', \App\Http\Controllers\Api\AppOnlineHeartbeatController::class)
+        ->middleware('throttle:30,1');
+
 Route::group([
     'middleware' => ['auth:api', 'app.security','permission', \App\Http\Middleware\MobileFunctionPermission::class]
 ], function () {

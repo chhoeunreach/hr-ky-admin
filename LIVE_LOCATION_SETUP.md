@@ -9,6 +9,15 @@ This project adds a latest-location table and live admin map.
 - `GET /track-location` - browser GPS tracking page for authenticated users
 - `POST /track-location/update` - browser/session location update
 - `POST /api/location/update` - mobile/API location update with `auth:api`
+- `POST /api/app/heartbeat` - authenticated app-foreground heartbeat
+
+The mobile app sends an app heartbeat immediately on foreground/resume and once
+per minute while foregrounded. Live Map considers an app online while an
+unrevoked, unexpired API token has checked in within the last three minutes.
+This status is independent of GPS tracking: a user can be app-online while GPS
+is unavailable or stale. Backgrounded or force-closed apps stop heartbeating
+and become offline after the timeout. Run `php artisan migrate` to add the API
+token activity timestamp used by Live Map.
 
 ## API Payload
 

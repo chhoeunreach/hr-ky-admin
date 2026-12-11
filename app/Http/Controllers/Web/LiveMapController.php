@@ -13,9 +13,12 @@ use App\Traits\CustomAuthorizesRequests;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class LiveMapController extends Controller
 {
+    private const ONLINE_TIMEOUT_SECONDS = 180;
+
     use CustomAuthorizesRequests;
 
     public function __construct(protected CompanyRepository $companyRepo, protected PresenceService $presence)
@@ -36,7 +39,7 @@ class LiveMapController extends Controller
         ];
         $companyDetail = $this->companyRepo->getCompanyDetail(['id', 'name'], ['branches:id,name']);
         $presenceBranchIds = AppHelper::canAccessAllBranches()
-            ? ($companyDetail?->branches?->pluck('id')->map(fn ($id) => (int) $id)->values() ?? collect())
+            ? ($companyDetail?->branches?->pluck('id')->map(fn ($id) => (int) $id)->values()->all() ?? [])
             : AppHelper::accessibleBranchIds();
 
         return view('admin.employees.live-map', compact('companyDetail', 'filterData', 'bsEnabled', 'todayDate', 'presenceBranchIds'));
@@ -83,15 +86,30 @@ class LiveMapController extends Controller
         if ($isToday) {
             $settings = $this->presence->settings();
             $freshSince = $now->copy()->subMinutes($settings['signal_lost_minutes']);
+            $onlineUserIds = DB::table('oauth_access_tokens')
+                ->whereIn('user_id', (clone $employees)->select('users.id'))
+                ->where('revoked', false)
+                ->where('last_activity_at', '>=', $now->copy()->subSeconds(self::ONLINE_TIMEOUT_SECONDS))
+                ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', $now))
+                ->pluck('user_id')->map(fn ($id) => (int) $id)->flip();
             $states = $settings['enabled']
                 ? EmployeePresenceState::whereIn('attendance_id', $attendances->pluck('id'))
                     ->whereNotNull('last_ping_at')->get()->keyBy('attendance_id')
                 : collect();
             $latestAttendance = $attendances->unique('user_id')->keyBy('user_id');
             $locations = $employees->with(['branch:id,name,branch_location_latitude,branch_location_longitude', 'department:id,dept_name'])->orderBy('name')->get()
-                ->map(function (User $employee) use ($latestAttendance, $states, $now, $settings, $freshSince) {
-                    $attendance = $latestAttendance->get($employee->id);
-                    return $this->liveLocation($employee, $attendance, $states->get($attendance?->id), $now, $freshSince, $settings['enabled']);
+                ->map(function (User $employee) use ($latestAttendance, $states, $onlineUserIds, $now, $settings, $freshSince) {
+                    $employeeId = (int) $employee->getKey();
+                    $attendance = $latestAttendance->get($employeeId);
+                    return $this->liveLocation(
+                        $employee,
+                        $attendance,
+                        $states->get($attendance?->id),
+                        $now,
+                        $freshSince,
+                        $settings['enabled'],
+                        $onlineUserIds->has($employeeId),
+                    );
                 });
         } else {
             $staff = $employees->whereIn('id', $attendances->pluck('user_id'))
@@ -118,7 +136,15 @@ class LiveMapController extends Controller
         ]);
     }
 
-    private function liveLocation(User $user, ?Attendance $attendance, ?EmployeePresenceState $state, Carbon $now, Carbon $freshSince, bool $enabled): array
+    private function liveLocation(
+        User $user,
+        ?Attendance $attendance,
+        ?EmployeePresenceState $state,
+        Carbon $now,
+        Carbon $freshSince,
+        bool $enabled,
+        bool $appOnline,
+    ): array
     {
         $fromYesterday = $attendance && substr((string) $attendance->attendance_date, 0, 10) !== $now->toDateString();
         [$pause, $allowedUntil, $scheduledEnd] = $attendance && (!$attendance->check_out_at || $fromYesterday)
@@ -147,17 +173,23 @@ class LiveMapController extends Controller
             default => 'tracking',
         };
 
-        return $this->formatLocation($user, $attendance, $status === 'tracking' ? $state : null, $status);
+        return $this->formatLocation($user, $attendance, $status === 'tracking' ? $state : null, $status, $appOnline);
     }
 
-    private function formatLocation(User $user, ?Attendance $attendance, ?EmployeePresenceState $presence = null, ?string $workStatus = null): array
+    private function formatLocation(
+        User $user,
+        ?Attendance $attendance,
+        ?EmployeePresenceState $presence = null,
+        ?string $workStatus = null,
+        bool $appOnline = false,
+    ): array
     {
         $presenceIsFresh = $presence && $attendance?->check_in_at && !$attendance->check_out_at;
         $hasPresenceCoordinates = $presenceIsFresh && $presence->last_latitude !== null && $presence->last_longitude !== null;
         $latitude = $hasPresenceCoordinates ? $presence->last_latitude : $attendance?->check_in_latitude;
         $longitude = $hasPresenceCoordinates ? $presence->last_longitude : $attendance?->check_in_longitude;
         $hasLocation = $latitude !== null && $longitude !== null;
-        $isOnline = $workStatus !== null && ($presenceIsFresh || (int) $user->online_status === User::ONLINE);
+        $isOnline = $appOnline;
         $zone = $hasPresenceCoordinates ? $presence->zoneStatus() : null;
         $updatedAt = $presenceIsFresh ? $presence->last_ping_at : $attendance?->updated_at;
 

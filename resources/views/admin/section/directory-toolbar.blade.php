@@ -52,7 +52,7 @@
     </div>
     <div class="directory-search">
         <label class="visually-hidden" for="{{ $directorySearch }}">{{ __('index.search') }}</label>
-        <input type="search" id="{{ $directorySearch }}" @if($directorySearchInForm ?? false) name="{{ $directorySearchKey }}" form="{{ $directoryForm }}" @endif class="form-control" value="{{ $directoryCurrentSearch ?? request($directorySearchKey, '') }}" placeholder="{{ __('index.search') }} …" autocomplete="off">
+        <input type="search" id="{{ $directorySearch }}" @if($directorySearchInForm ?? false) name="{{ $directorySearchKey }}" form="{{ $directoryForm }}" @endif class="form-control" value="{{ $directoryCurrentSearch ?? request($directorySearchKey, '') }}" placeholder="{{ $directorySearchPlaceholder ?? __('index.search') }} …" autocomplete="off">
     </div>
     <button type="button" class="directory-tool-button directory-refresh" data-directory-refresh aria-label="{{ __('index.refresh') }}" title="{{ __('index.refresh') }}"><i data-feather="refresh-cw"></i></button>
     <div class="directory-tools-status" data-directory-status role="status" aria-live="polite" hidden></div>
