@@ -82,6 +82,9 @@ class CompanyDocumentApiController extends Controller
 
             // Sorting
             $sort = $request->get('sort', 'created_at');
+            if (!in_array($sort, ['created_at', 'updated_at', 'expiry_date', 'issue_date', 'title', 'doc_number'], true)) {
+                $sort = 'created_at';
+            }
             $direction = strtolower($request->get('direction', 'desc')) === 'asc' ? 'asc' : 'desc';
             if ($sort === 'expiry_date') {
                 $query->orderByRaw('expiry_date IS NULL, expiry_date ' . $direction);

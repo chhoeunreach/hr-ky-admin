@@ -87,3 +87,6 @@ git
 
 # Firebase service account credentials
 storage/firebase-adminsdk.json
+
+# Firebase service-account keys must never be committed (any location).
+firebase-adminsdk*.json

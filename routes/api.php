@@ -52,7 +52,8 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\Auth\AuthApiController;
 
 /**   user login **/
-Route::post('login', [AuthApiController::class,'login']);
+// 5 attempts per minute per IP + username, against password guessing.
+Route::post('login', [AuthApiController::class,'login'])->middleware('throttle:mobile-login');
 Route::get('app-version', [DashboardApiController::class, 'appVersion']);
 Route::get('time', TimeApiController::class)->middleware('throttle:60,1,time:');
 Route::get('hr-ky-admin/d-card/me', [UserProfileApiController::class, 'dCardProfile'])

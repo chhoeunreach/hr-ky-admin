@@ -17,6 +17,9 @@ class iclockController extends Controller
     {
 
         $device = Device::where('status','=','working')->first();
+        if (!$device) {
+            return "No working device found";
+        }
         $systemUser = User::select(['id', 'name', 'employee_code'])
             ->where('status', 'verified')
             ->where('is_active', 1)
@@ -74,7 +77,13 @@ class iclockController extends Controller
     public function removeUser($userId)
     {
         $device = Device::where('status','=','working')->first();
+        if (!$device) {
+            return "No working device found";
+        }
         $user = User::select(['id','employee_code'])->where('id', $userId)->first();
+        if (!$user) {
+            return "User not found";
+        }
         $employeeCode = $user->employee_code;
         // Extract integer part from employee_code (e.g., '00004' from 'EMP-00004')
         $code = (int)preg_replace('/[^0-9]/', '', $employeeCode);

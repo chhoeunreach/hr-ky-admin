@@ -108,6 +108,10 @@ class ChatMediaController extends Controller
                 if ($value->getSize() > (20 * 1024 * 1024)) {
                     $fail('The file may not be greater than 20480 kilobytes.');
                 }
+
+                if (!in_array(strtolower($value->getClientOriginalExtension()), ChatMessage::SAFE_DOCUMENT_EXTENSIONS, true)) {
+                    $fail('The file must be a file of type: ' . implode(', ', ChatMessage::SAFE_DOCUMENT_EXTENSIONS) . '.');
+                }
             }], function ($input) {
                 return in_array($input->type, ['document', 'file'], true);
             });
@@ -151,7 +155,7 @@ class ChatMediaController extends Controller
             } else {
                 $path = in_array($type, ['audio', 'voice'], true)
                     ? ChatMessage::storeVoiceUpload($file, $directory)
-                    : $file->store($directory, 'public');
+                    : ChatMessage::storeDocumentUpload($file, $directory);
                 $width = null;
                 $height = null;
             }

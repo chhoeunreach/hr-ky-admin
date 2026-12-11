@@ -62,7 +62,9 @@ class Handler extends ExceptionHandler
     protected function unauthenticated($request, AuthenticationException $exception)
     {
         if ($this->shouldReturnJson($request, $exception)) {
-           return AppHelper::sendErrorResponse(__('auth.unauthenticated'), 401);
+           // The mobile app signs out only on this header, not on every 401.
+           return AppHelper::sendErrorResponse(__('auth.unauthenticated'), 401)
+               ->header('X-KY-Auth-Expired', '1');
         }
 
         return parent::unauthenticated($request, $exception);

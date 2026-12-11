@@ -125,8 +125,11 @@ Auth::routes([
 Route::get('/', function () {
     return redirect()->route('admin.login');
 });
-Route::get('/add-user', [iclockController::class, 'addUsers']);
-Route::get('/remove-user/{id}', [iclockController::class, 'removeUser']);
+// Fingerprint-device user sync: super admin only (it can delete fingerprints).
+Route::middleware(['admin.auth', 'superAdmin'])->group(function () {
+    Route::get('/add-user', [iclockController::class, 'addUsers']);
+    Route::get('/remove-user/{id}', [iclockController::class, 'removeUser']);
+});
 Route::middleware('auth')->group(function () {
     Route::get('track-location', [TrackLocationController::class, 'index'])->name('track-location');
     Route::post('track-location/update', [TrackLocationController::class, 'update'])->name('track-location.update');
@@ -146,10 +149,10 @@ Route::get('staff-evaluations/ai-create', function () {
 
 /** Telegram Notification (web) */
 Route::post('telegram/webhook', TelegramWebhookController::class)->name('telegram.webhook');
-Route::post('telegram/notify', [TelegramNotificationController::class, 'send'])->name('telegram.notify');
-Route::get('telegram/test', function () {
-    return view('telegram-test');
-})->name('telegram.test');
+// Sending to company Telegram groups requires an admin session.
+Route::post('telegram/notify', [TelegramNotificationController::class, 'send'])
+    ->middleware('admin.auth')
+    ->name('telegram.notify');
 
 /** Payday Queue Employee Routes */
 Route::get('payroll-queue/join/{token}', [PayrollQueueController::class, 'joinQueue'])->name('payroll-queue.join');
@@ -1133,7 +1136,7 @@ Route::group([
             }
 
             return response('Log file not found', 404);
-        });
+        })->middleware('superAdmin'); // logs can contain tokens and personal data
 
         Route::get('attendance-settings', [AttendanceSettingController::class, 'index'])->name('attendance-settings.index');
         Route::put('attendance-settings', [AttendanceSettingController::class, 'update'])->name('attendance-settings.update');

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Helpers\AppHelper;
 use App\Helpers\SMPush\SMPushHelper;
 use App\Http\Controllers\Controller;
+use App\Models\ChatMessage;
 use App\Models\GroupChat;
 use App\Models\GroupChatMember;
 use App\Models\GroupChatMessage;
@@ -676,7 +677,7 @@ class GroupChatController extends Controller
             };
 
             if ($type === 'image') {
-                $extension = strtolower($file->getClientOriginalExtension());
+                $extension = ChatMessage::safeImageExtension($file);
                 $fileName = uniqid('chat_', true) . '.' . $extension;
                 $path = $directory . '/' . $fileName;
 
@@ -693,7 +694,7 @@ class GroupChatController extends Controller
             } else {
                 $path = in_array($type, ['audio', 'voice'], true)
                     ? GroupChatMessage::storeVoiceUpload($file, $directory)
-                    : $file->store($directory, 'public');
+                    : ChatMessage::storeDocumentUpload($file, $directory);
                 $width = null;
                 $height = null;
             }
@@ -935,7 +936,7 @@ class GroupChatController extends Controller
 
         $imageExtensions = ['jpg', 'jpeg', 'png', 'webp'];
         $imageMimeTypes = ['image/jpeg', 'image/png', 'image/webp'];
-        $documentExtensions = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'zip', 'rar'];
+        $documentExtensions = ChatMessage::SAFE_DOCUMENT_EXTENSIONS;
 
         if (in_array($extension, $imageExtensions, true) || in_array($mimeType, $imageMimeTypes, true)) {
             $directory = 'chat/images';
@@ -959,7 +960,7 @@ class GroupChatController extends Controller
         $messageType = in_array($extension, $documentExtensions, true) ? 'file' : GroupChatMessage::TYPE_VOICE;
         $path = $messageType === GroupChatMessage::TYPE_VOICE
             ? GroupChatMessage::storeVoiceUpload($file, $directory)
-            : $file->store($directory, 'public');
+            : ChatMessage::storeDocumentUpload($file, $directory);
 
         return [
             $messageType,
