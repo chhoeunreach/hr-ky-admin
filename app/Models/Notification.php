@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Helpers\AppHelper;
+use App\Events\CompanyNotificationChanged;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -84,6 +85,18 @@ class Notification extends Model
             });
         }
 
+    }
+
+    protected static function booted(): void
+    {
+        static::created(function (self $notification): void {
+            if ($notification->company_id) {
+                CompanyNotificationChanged::publish(
+                    (int) $notification->company_id,
+                    (int) $notification->id,
+                );
+            }
+        });
     }
 
     public function createdBy(): BelongsTo

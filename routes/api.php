@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\NotificationApiController;
 use App\Http\Controllers\Api\ProjectApiController;
 use App\Http\Controllers\Api\ProjectManagementDashboardApiController;
 use App\Http\Controllers\Api\PushNotificationController;
+use App\Http\Controllers\Api\RealtimeConfigController;
 use App\Http\Controllers\Api\RepairPrice\RepairPriceAdminController;
 use App\Http\Controllers\Api\RepairPrice\RepairPriceController;
 use App\Http\Controllers\Api\ResignationApiController;
@@ -55,6 +56,8 @@ use App\Http\Controllers\Api\Auth\AuthApiController;
 // 5 attempts per minute per IP + username, against password guessing.
 Route::post('login', [AuthApiController::class,'login'])->middleware('throttle:mobile-login');
 Route::get('app-version', [DashboardApiController::class, 'appVersion']);
+Route::get('realtime/config', [RealtimeConfigController::class, 'show'])
+    ->middleware(['auth:api', 'app.security', 'permission']);
 Route::get('time', TimeApiController::class)->middleware('throttle:60,1,time:');
 Route::get('hr-ky-admin/d-card/me', [UserProfileApiController::class, 'dCardProfile'])
     ->middleware(['auth:api', 'app.security', 'permission', \App\Http\Middleware\MobileFunctionPermission::class]);

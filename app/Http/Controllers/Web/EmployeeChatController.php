@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Events\ChatMessageChanged;
 use App\Helpers\SMPush\SMPushHelper;
 use App\Http\Controllers\Controller;
 use App\Models\ChatConversation;
@@ -211,6 +212,8 @@ class EmployeeChatController extends Controller
             return $message;
         });
 
+        ChatMessageChanged::publish('conversation', (int) $conversation->id, (int) $message->id);
+
         $telegramResult = $this->mirrorMessageToTelegram($message, $employee, $telegramService);
 
         $messages = $this->loadThreadMessages($conversation, $admin->id);
@@ -350,6 +353,11 @@ class EmployeeChatController extends Controller
         ChatMessage::query()
             ->whereIn('id', $messageIds)
             ->update(['is_read_by_admin' => true]);
+
+        $conversationId = (int) (collect($messages)->first()?->conversation_id ?? 0);
+        if ($conversationId > 0) {
+            ChatMessageChanged::publish('conversation', $conversationId, (int) end($messageIds));
+        }
     }
 
     private function storeAttachment(UploadedFile $file): array

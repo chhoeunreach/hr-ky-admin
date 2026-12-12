@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Events\ChatMessageChanged;
 use App\Helpers\AppHelper;
 use App\Helpers\SMPush\SMPushHelper;
 use App\Http\Controllers\Controller;
@@ -543,6 +544,7 @@ class GroupChatController extends Controller
             ])->all();
             if ($rows !== []) {
                 DB::table('group_chat_message_reads')->insertOrIgnore($rows);
+                ChatMessageChanged::publish('group', $id, (int) $incomingIds->last());
             }
 
             return AppHelper::sendSuccessResponse('Messages marked as seen.', [
@@ -639,6 +641,8 @@ class GroupChatController extends Controller
             $group->update(['last_message_at' => $message->created_at]);
 
             $this->sendGroupPushNotification($group, $message, $userId);
+
+            ChatMessageChanged::publish('group', (int) $group->id, (int) $message->id);
 
             $message->load('sender:id,name,username,avatar');
 

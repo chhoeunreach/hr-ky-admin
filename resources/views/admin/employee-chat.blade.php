@@ -720,6 +720,7 @@
                     </div>
 
                     <div class="chat-thread" id="chat-thread"
+                         data-conversation-id="{{ $conversation?->id }}"
                          data-messages-url="{{ route('admin.employee-chat.messages', ['employee_id' => $selectedStaff->id]) }}">
                         @include('admin.chat.partials.messages', ['messages' => $messages])
                     </div>
@@ -828,6 +829,9 @@
 @endsection
 
 @section('scripts')
+    @if(config('broadcasting.default') === 'pusher' && config('broadcasting.connections.pusher.key') && class_exists(\Pusher\Pusher::class))
+        <script src="https://js.pusher.com/8.2.0/pusher.min.js"></script>
+    @endif
     <script>
         (function () {
             const thread = document.getElementById('chat-thread');
@@ -849,6 +853,14 @@
 
             const filterUrl = '{{ route('admin.employee-chat.staff') }}';
             const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+            const realtimeConfig = @json([
+                'enabled' => config('broadcasting.default') === 'pusher' && (bool) config('broadcasting.connections.pusher.key') && class_exists(\Pusher\Pusher::class),
+                'key' => config('broadcasting.connections.pusher.key'),
+                'cluster' => config('broadcasting.connections.pusher.options.cluster'),
+                'custom_host' => env('PUSHER_HOST'),
+                'port' => config('broadcasting.connections.pusher.options.port'),
+                'scheme' => config('broadcasting.connections.pusher.options.scheme'),
+            ]);
 
             let filterRequest = 0;
             const applyFilters = () => {
@@ -1076,7 +1088,41 @@
             }
 
             scrollThreadToBottom();
-            setInterval(refreshMessages, 5000);
+            let realtimeConnected = false;
+            let pollingTimer = null;
+            const restartPolling = () => {
+                if (pollingTimer) clearInterval(pollingTimer);
+                pollingTimer = setInterval(refreshMessages, realtimeConnected ? 15000 : 5000);
+            };
+            restartPolling();
+
+            if (thread?.dataset.conversationId && realtimeConfig.enabled && window.Pusher) {
+                const options = {
+                    cluster: realtimeConfig.cluster || 'mt1',
+                    forceTLS: realtimeConfig.scheme === 'https',
+                    authEndpoint: @json(url('/broadcasting/auth')),
+                    auth: { headers: { 'X-CSRF-TOKEN': csrfToken || '' } },
+                };
+                if (realtimeConfig.custom_host) {
+                    options.wsHost = realtimeConfig.custom_host;
+                    options.wsPort = Number(realtimeConfig.port || 80);
+                    options.wssPort = Number(realtimeConfig.port || 443);
+                    options.enabledTransports = ['ws', 'wss'];
+                }
+                const chatPusher = new Pusher(realtimeConfig.key, options);
+                chatPusher.connection.bind('state_change', (state) => {
+                    realtimeConnected = state.current === 'connected';
+                    restartPolling();
+                });
+                chatPusher
+                    .subscribe(`private-chat.conversation.${thread.dataset.conversationId}`)
+                    .bind('ChatMessageChanged', (event) => {
+                        if (String(event.thread_id) === String(thread.dataset.conversationId)) {
+                            refreshMessages();
+                        }
+                    });
+                window.addEventListener('beforeunload', () => chatPusher.disconnect(), { once: true });
+            }
 
             /* ---------------- Telegram connect modal ---------------- */
             const telegramOverlay = document.getElementById('chat-telegram-overlay');
