@@ -356,6 +356,71 @@ class ContractRenewalTest extends TestCase
         );
         $this->actingAs($admin, 'admin');
 
+        $employee = User::create([
+            'name' => 'Restricted Emp',
+            'username' => 'restemp',
+            'is_active' => true,
+        ]);
+
         $this->get(route('admin.contract-renewals.index'))->assertForbidden();
+        $this->postJson(route('admin.contract-renewals.schedule', $employee->id), [])->assertForbidden();
+
+        // Mobile API also enforces role permission
+        config(['mobile_permissions' => require __DIR__.'/../../config/mobile_permissions.php']);
+        $this->actingAs($employee, 'api');
+        $this->getJson('/api/users/my-contract')->assertForbidden();
+    }
+
+    public function test_role_permission_catalog_and_migration_register_all_new_functions(): void
+    {
+        if (!Schema::hasTable('permission_group_types')) {
+            Schema::create('permission_group_types', function (Blueprint $table) {
+                $table->id();
+                $table->string('name');
+                $table->string('slug');
+            });
+        }
+        if (!Schema::hasTable('permission_groups')) {
+            Schema::create('permission_groups', function (Blueprint $table) {
+                $table->id();
+                $table->string('name');
+                $table->integer('group_type_id')->default(1);
+            });
+        }
+        if (!Schema::hasTable('permissions')) {
+            Schema::create('permissions', function (Blueprint $table) {
+                $table->id();
+                $table->string('name');
+                $table->string('permission_key')->unique();
+                $table->integer('permission_groups_id')->default(1);
+            });
+        }
+
+        $migration = require __DIR__.'/../../database/migrations/2026_12_13_000002_add_contract_renewal_and_schedule_permissions.php';
+        $migration->up();
+
+        $expectedKeys = [
+            'contract_renewal.view',
+            'contract_renewal.schedule',
+            'contract_renewal.manage',
+            'list_telegram_schedule',
+            'create_telegram_schedule',
+            'edit_telegram_schedule',
+            'delete_telegram_schedule',
+            'send_telegram_schedule',
+            'mobile.function.EmployeeContract.show',
+            'mobile.function.EmployeeContract.acknowledge',
+            'mobile.function.EmployeeContract.requestReschedule',
+        ];
+
+        $dbKeys = DB::table('permissions')->pluck('permission_key')->all();
+        foreach ($expectedKeys as $key) {
+            $this->assertContains($key, $dbKeys, "Missing permission key {$key} in DB migration");
+        }
+
+        $mobileFuncs = config('mobile_permissions.functions');
+        $this->assertSame(['profile', 'mobile.function.EmployeeContract.show'], $mobileFuncs['EmployeeContractApiController@show']);
+        $this->assertSame(['profile', 'mobile.function.EmployeeContract.acknowledge'], $mobileFuncs['EmployeeContractApiController@acknowledge']);
+        $this->assertSame(['profile', 'mobile.function.EmployeeContract.requestReschedule'], $mobileFuncs['EmployeeContractApiController@requestReschedule']);
     }
 }

@@ -1,4 +1,4 @@
-@canany(['list_employee','d_card_print','employee.profile.view','view_employee_chat','list_logout_request','view_employee_presence','view_employee_presence_history'])
+@canany(['list_employee','d_card_print','employee.profile.view','contract_renewal.view','view_employee_chat','list_logout_request','view_employee_presence','view_employee_presence_history'])
     @php
         $isEmployeeSection = (request()->routeIs('admin.employees.*') && !(request()->routeIs('admin.employees.profile.index') && request()->boolean('attendance_report'))) ||
             request()->routeIs('admin.contract-renewals.*') ||
@@ -43,6 +43,8 @@
                            data-href="{{ route('admin.employees.profile.index') }}"
                            class="nav-link {{ request()->routeIs('admin.employees.profile.*') && !(request()->routeIs('admin.employees.profile.index') && request()->boolean('attendance_report')) ? 'active' : ''}}">{{ __('index.employee_profile') }}</a>
                     </li>
+                @endcan
+                @can('contract_renewal.view')
                     <li class="nav-item">
                         <a href="{{ route('admin.contract-renewals.index') }}"
                            data-href="{{ route('admin.contract-renewals.index') }}"

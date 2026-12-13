@@ -3,11 +3,11 @@
 @section('title', __('index.contract_renewals'))
 
 @section('button')
-    @if(\Illuminate\Support\Facades\Gate::any(['employee.document.manage', 'edit_employee']))
+    @can('contract_renewal.schedule')
         <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#manualScheduleModal">
             <i class="link-icon" data-feather="calendar"></i> {{ __('index.schedule_contract_meeting') }}
         </button>
-    @endif
+    @endcan
 @endsection
 
 @section('main-content')
@@ -179,7 +179,8 @@
                                     $latestApt = $row['latest_appointment'];
                                     $days = $row['days_remaining'];
                                     $endDate = $row['effective_end_date'];
-                                    $canManage = \Illuminate\Support\Facades\Gate::any(['employee.document.manage', 'edit_employee']);
+                                    $canSchedule = \Illuminate\Support\Facades\Gate::allows('contract_renewal.schedule');
+                                    $canManage = \Illuminate\Support\Facades\Gate::allows('contract_renewal.manage');
                                 @endphp
                                 <tr>
                                     <td>{{ ($rows->firstItem() ?? 1) + $idx }}</td>
@@ -262,18 +263,18 @@
                                     </td>
                                     <td class="text-center">
                                         <div class="d-flex justify-content-center flex-wrap gap-1">
-                                            @if($canManage)
-                                                @if(!$apt)
-                                                    <button type="button"
-                                                            class="btn btn-xs btn-primary btnOpenScheduleModal"
-                                                            data-action="{{ route('admin.contract-renewals.schedule', $emp->id) }}"
-                                                            data-employee-name="{{ $emp->name }}"
-                                                            data-contract-type="{{ $row['contract_type'] }}"
-                                                            data-end-date="{{ $endDate ? $endDate->format('Y-m-d') : '' }}"
-                                                            title="{{ __('index.schedule_contract_meeting') }}">
-                                                        <i data-feather="calendar" style="width: 13px; height: 13px;"></i> {{ __('index.schedule_meeting') }}
-                                                    </button>
-                                                @else
+                                            @if(!$apt && $canSchedule)
+                                                <button type="button"
+                                                        class="btn btn-xs btn-primary btnOpenScheduleModal"
+                                                        data-action="{{ route('admin.contract-renewals.schedule', $emp->id) }}"
+                                                        data-employee-name="{{ $emp->name }}"
+                                                        data-contract-type="{{ $row['contract_type'] }}"
+                                                        data-end-date="{{ $endDate ? $endDate->format('Y-m-d') : '' }}"
+                                                        title="{{ __('index.schedule_contract_meeting') }}">
+                                                    <i data-feather="calendar" style="width: 13px; height: 13px;"></i> {{ __('index.schedule_meeting') }}
+                                                </button>
+                                            @elseif($apt)
+                                                @if($canSchedule)
                                                     <button type="button"
                                                             class="btn btn-xs btn-warning btnOpenRescheduleModal"
                                                             data-action="{{ route('admin.contract-renewals.reschedule', $apt->id) }}"
@@ -285,6 +286,8 @@
                                                             title="{{ __('index.reschedule_meeting') }}">
                                                         <i data-feather="refresh-cw" style="width: 13px; height: 13px;"></i> {{ __('index.reschedule') }}
                                                     </button>
+                                                @endif
+                                                @if($canManage)
                                                     <button type="button"
                                                             class="btn btn-xs btn-success btnOpenCompleteModal"
                                                             data-action="{{ route('admin.contract-renewals.complete', $apt->id) }}"

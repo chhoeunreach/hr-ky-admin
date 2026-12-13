@@ -24,7 +24,7 @@ class ContractRenewalController extends Controller
 
     public function index(Request $request): View
     {
-        abort_unless(Gate::any(['employee.profile.view', 'list_employee', 'employee.document.view']), 403);
+        $this->authorize('contract_renewal.view');
 
         $filters = [
             'search' => trim((string) $request->input('search', '')),
@@ -86,7 +86,7 @@ class ContractRenewalController extends Controller
 
     public function storeSchedule(Request $request, User $employee)
     {
-        abort_unless(Gate::any(['employee.document.manage', 'edit_employee']), 403);
+        $this->authorize('contract_renewal.schedule');
 
         $validated = $request->validate([
             'contract_type' => ['required', Rule::in(array_keys(ContractRenewalAppointment::CONTRACT_TYPES))],
@@ -115,7 +115,7 @@ class ContractRenewalController extends Controller
 
     public function reschedule(Request $request, ContractRenewalAppointment $appointment)
     {
-        abort_unless(Gate::any(['employee.document.manage', 'edit_employee']), 403);
+        $this->authorize('contract_renewal.schedule');
 
         $validated = $request->validate([
             'meeting_at' => ['required', 'date'],
@@ -143,7 +143,7 @@ class ContractRenewalController extends Controller
 
     public function complete(Request $request, ContractRenewalAppointment $appointment)
     {
-        abort_unless(Gate::any(['employee.document.manage', 'edit_employee']), 403);
+        $this->authorize('contract_renewal.manage');
 
         $validated = $request->validate([
             'renew_contract' => ['nullable', 'boolean'],
@@ -174,7 +174,7 @@ class ContractRenewalController extends Controller
 
     public function cancel(Request $request, ContractRenewalAppointment $appointment)
     {
-        abort_unless(Gate::any(['employee.document.manage', 'edit_employee']), 403);
+        $this->authorize('contract_renewal.manage');
 
         $validated = $request->validate([
             'reason' => ['nullable', 'string', 'max:1000'],
@@ -198,7 +198,7 @@ class ContractRenewalController extends Controller
 
     public function history(ContractRenewalAppointment $appointment): JsonResponse
     {
-        abort_unless(Gate::any(['employee.profile.view', 'list_employee', 'employee.document.view']), 403);
+        $this->authorize('contract_renewal.view');
 
         $appointment->load(['employee:id,name,employee_code', 'logs']);
 
@@ -228,7 +228,7 @@ class ContractRenewalController extends Controller
 
     public function employeePreview(User $employee): View
     {
-        abort_unless(Gate::any(['employee.profile.view', 'list_employee', 'employee.document.view']), 403);
+        $this->authorize('contract_renewal.view');
 
         $snapshot = $this->renewalService->resolveEmployeeContractSnapshot($employee);
         $isAdminPreview = true;
