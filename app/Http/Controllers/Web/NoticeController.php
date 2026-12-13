@@ -142,16 +142,16 @@ class NoticeController extends Controller
 
         try {
             if (!empty($userIds)) {
-                $notificationData = [
-                    'title' => $title,
-                    'type' => 'notice',
-                    'description' => $description,
-                    'notification_for_id' => $id,
-                    'company_id' => AppHelper::getAuthUserCompanyId(),
-                    'is_active' => 1,
-                ];
-                $notification = \App\Models\Notification::create($notificationData);
-                if ($notification) {
+                DB::transaction(function () use ($title, $description, $userIds, $id): void {
+                    $notification = \App\Models\Notification::create([
+                        'title' => $title,
+                        'type' => 'notice',
+                        'description' => $description,
+                        'notification_for_id' => $id,
+                        'company_id' => AppHelper::getAuthUserCompanyId(),
+                        'is_active' => 1,
+                    ]);
+
                     $userNotifications = [];
                     foreach ($userIds as $userId) {
                         $userNotifications[] = [
@@ -162,8 +162,8 @@ class NoticeController extends Controller
                             'updated_at' => now(),
                         ];
                     }
-                    \Illuminate\Support\Facades\DB::table('user_notifications')->insert($userNotifications);
-                }
+                    DB::table('user_notifications')->insert($userNotifications);
+                });
             }
         } catch (\Exception $e) {
             \Illuminate\Support\Facades\Log::warning('Notice in-app notification error: ' . $e->getMessage());

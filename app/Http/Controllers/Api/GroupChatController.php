@@ -640,9 +640,9 @@ class GroupChatController extends Controller
 
             $group->update(['last_message_at' => $message->created_at]);
 
-            $this->sendGroupPushNotification($group, $message, $userId);
-
             ChatMessageChanged::publish('group', (int) $group->id, (int) $message->id);
+
+            $this->sendGroupPushNotification($group, $message, $userId);
 
             $message->load('sender:id,name,username,avatar');
 
@@ -745,6 +745,7 @@ class GroupChatController extends Controller
                 'message' => $request->input('message'),
                 'meta' => $meta,
             ]);
+            ChatMessageChanged::publish('group', $id, $messageId);
 
             $message->load('sender:id,name,username,avatar');
 
@@ -778,6 +779,7 @@ class GroupChatController extends Controller
                 'map_url' => null,
                 'meta' => $meta,
             ]);
+            ChatMessageChanged::publish('group', $id, $messageId);
 
             $message->load('sender:id,name,username,avatar');
 

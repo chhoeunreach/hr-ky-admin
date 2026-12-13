@@ -350,6 +350,12 @@ class User extends Authenticatable
         return $this->hasOne(EmployeeContract::class, 'employee_id', 'id');
     }
 
+    public function contractRenewalAppointments(): HasMany
+    {
+        return $this->hasMany(ContractRenewalAppointment::class, 'employee_id', 'id')
+            ->orderByDesc('id');
+    }
+
     public function employmentHistory(): HasMany
     {
         return $this->hasMany(EmployeeEmploymentHistory::class, 'employee_id', 'id');

@@ -22,6 +22,7 @@
     $isAttachmentChecked = fn ($key) => in_array($key, $oldAttachments, true);
 
     $contractNo = old('contract_no', $contract->contract_no ?: $defaultContractNo);
+    $contractType = old('contract_type', $contract->contract_type ?: 'fdc');
     $contractDate = old('contract_date', $dateInput($contract->contract_date) ?: now()->format('Y-m-d'));
     $shopName = old('shop_name', $contract->shop_name ?: 'គ្នាយើង');
     $shopRepresentative = old('shop_representative', $contract->shop_representative);
@@ -78,6 +79,14 @@
                 <input type="text" name="contract_no" class="form-control" value="{{ $contractNo }}">
             </div>
             <div class="col-md-3">
+                <label class="form-label">{{ __('index.contract_type') }}</label>
+                <select name="contract_type" class="form-select">
+                    @foreach(\App\Models\ContractRenewalAppointment::CONTRACT_TYPES as $tKey => $tLabels)
+                        <option value="{{ $tKey }}" @selected($contractType === $tKey)>{{ $tLabels[app()->getLocale() === 'km' ? 'km' : 'en'] ?? $tLabels['en'] }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-md-3">
                 <label class="form-label">Contract Date</label>
                 <input type="date" name="contract_date" class="form-control" value="{{ $contractDate }}">
             </div>
@@ -93,15 +102,15 @@
                 <label class="form-label">Job Title</label>
                 <input type="text" name="job_title" class="form-control" value="{{ $jobTitle }}">
             </div>
-            <div class="col-md-4">
+            <div class="col-md-3">
                 <label class="form-label">Shop Name</label>
                 <input type="text" name="shop_name" class="form-control" value="{{ $shopName }}">
             </div>
-            <div class="col-md-4">
+            <div class="col-md-3">
                 <label class="form-label">Representative</label>
                 <input type="text" name="shop_representative" class="form-control" value="{{ $shopRepresentative }}">
             </div>
-            <div class="col-md-4">
+            <div class="col-md-3">
                 <label class="form-label">Guardian Phone</label>
                 <input type="text" name="guardian_phone" class="form-control" value="{{ $guardianPhone }}">
             </div>

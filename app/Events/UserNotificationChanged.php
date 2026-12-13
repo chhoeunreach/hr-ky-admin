@@ -5,11 +5,11 @@ namespace App\Events;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
-use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
 
-class UserNotificationChanged implements ShouldBroadcastNow, ShouldDispatchAfterCommit
+class UserNotificationChanged implements ShouldBroadcastNow
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
@@ -26,11 +26,20 @@ class UserNotificationChanged implements ShouldBroadcastNow, ShouldDispatchAfter
             return;
         }
 
-        try {
-            broadcast(new self($userId, $recordId, $kind));
-        } catch (\Throwable $exception) {
-            report($exception);
+        $publish = static function () use ($userId, $recordId, $kind): void {
+            try {
+                broadcast(new self($userId, $recordId, $kind));
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        };
+
+        if (DB::transactionLevel() > 0) {
+            DB::afterCommit($publish);
+            return;
         }
+
+        $publish();
     }
 
     public function broadcastOn(): PrivateChannel

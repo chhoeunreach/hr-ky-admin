@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Events\UserNotificationChanged;
 use App\Models\SocialComment;
 use App\Models\SocialNotification;
 use App\Models\SocialPost;
@@ -466,6 +467,7 @@ class SocialFeedApiController extends Controller
     public function markNotificationsRead(Request $request)
     {
         SocialNotification::where('user_id', $request->user()->id)->whereNull('read_at')->update(['read_at' => now()]);
+        UserNotificationChanged::publish((int) $request->user()->id, 0, 'social_notification');
         return response()->json(['message' => 'Notifications marked as read.']);
     }
 

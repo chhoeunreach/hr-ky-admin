@@ -45,6 +45,7 @@ use App\Http\Controllers\Api\TelegramNotificationApiController;
 use App\Http\Controllers\Api\TrainingApiController;
 use App\Http\Controllers\Api\UserThemeController;
 use App\Http\Controllers\Api\UserProfileApiController;
+use App\Http\Controllers\Api\EmployeeContractApiController;
 use App\Http\Controllers\Api\WarningApiController;
 use App\Http\Controllers\Api\HrQueueApiController;
 use App\Http\Controllers\Api\PayrollQueueApiController;
@@ -190,6 +191,9 @@ Route::group([
     Route::post('users/change-password', [UserProfileApiController::class, 'changePassword']);
     Route::post('users/update-profile', [UserProfileApiController::class, 'updateUserProfile']);
     Route::post('users/update-fcm-token', [UserProfileApiController::class, 'updateFcmToken']);
+    Route::get('users/my-contract', [EmployeeContractApiController::class, 'show']);
+    Route::post('users/my-contract/acknowledge', [EmployeeContractApiController::class, 'acknowledge']);
+    Route::post('users/my-contract/request-reschedule', [EmployeeContractApiController::class, 'requestReschedule']);
     Route::get('user/theme', [UserThemeController::class, 'show']);
     Route::post('user/theme', [UserThemeController::class, 'update']);
     Route::get('users/profile-detail/{userId}', [UserProfileApiController::class, 'findEmployeeDetailById']);

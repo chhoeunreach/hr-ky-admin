@@ -2,6 +2,7 @@
 
 namespace App\Modules\AppSecurity\Jobs;
 
+use App\Events\UserNotificationChanged;
 use App\Models\User;
 use App\Modules\AppSecurity\Services\AppSecurityMobileNotificationSender;
 use Illuminate\Bus\Queueable;
@@ -35,6 +36,9 @@ class SendAppSecurityUserNotification implements ShouldQueue
         if (!$user) return;
 
         $notificationId = $this->persistInboxNotification($user);
+        if ($notificationId > 0) {
+            UserNotificationChanged::publish($this->userId, $notificationId);
+        }
         $sender->send($this->userId, $notificationId, $this->eventKey, $this->title, $this->message);
     }
 
