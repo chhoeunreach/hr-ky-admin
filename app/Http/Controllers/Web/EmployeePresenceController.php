@@ -106,9 +106,9 @@ class EmployeePresenceController extends Controller
         if ($selectedUser) {
             $points = EmployeePresenceLocation::query()
                 ->where('user_id', $selectedUser->id)
-                ->whereBetween('recorded_at', [\Carbon\Carbon::parse($from)->startOfDay(), \Carbon\Carbon::parse($to)->endOfDay()])
-                ->orderBy('recorded_at')->limit(5000)->get([
-                    'recorded_at', 'latitude', 'longitude', 'accuracy_m', 'distance_m', 'status',
+                ->whereBetween('captured_at', [\Carbon\Carbon::parse($from)->startOfDay(), \Carbon\Carbon::parse($to)->endOfDay()])
+                ->orderBy('captured_at')->limit(5000)->get([
+                    'captured_at as recorded_at', 'latitude', 'longitude', 'accuracy_m', 'distance_m', 'status',
                 ]);
         }
 

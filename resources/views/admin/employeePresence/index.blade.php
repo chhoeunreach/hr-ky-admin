@@ -27,6 +27,7 @@
                         <a target="_blank" rel="noopener" href="https://maps.google.com/?q={{ $row->state->last_latitude }},{{ $row->state->last_longitude }}">{{ __('employee_presence.map') }}</a>
                     @endif
                     <div class="small text-muted">{{ __('employee_presence.zone_accuracy') }} {{ $row->state->last_accuracy_m > 0 ? '±'.$row->state->last_accuracy_m.' m' : '—' }}</div>
+                    <div class="small text-muted">GPS recorded {{ $row->state->last_location_captured_at?->timezone(config('app.timezone'))->format('H:i') ?? '—' }}</div>
                 @else
                     —
                 @endif

@@ -8,7 +8,10 @@ class EmployeePresenceLocation extends Model
 {
     protected $table = 'employee_presence_locations';
     protected $guarded = ['id'];
-    protected $casts = ['recorded_at' => 'datetime'];
+    protected $casts = [
+        'recorded_at' => 'datetime',
+        'captured_at' => 'datetime',
+    ];
 
     public function user() { return $this->belongsTo(User::class); }
 }

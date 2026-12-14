@@ -117,7 +117,7 @@ class PresenceService
         return ['tracking' => true];
     }
 
-    public function handlePing(User $user, float $latitude, float $longitude, ?float $accuracy, ?Carbon $capturedAt = null): array
+    public function handlePing(User $user, float $latitude, float $longitude, ?float $accuracy, ?Carbon $capturedAt = null, ?string $clientRecordId = null): array
     {
         $now = now();
         $settings = $this->settings();
@@ -126,6 +126,10 @@ class PresenceService
         if ($capturedAt && ($capturedAt->lt($now->copy()->subMinutes(2)) || $capturedAt->gt($now->copy()->addSeconds(15))
             || !$this->workingWindow($user, $attendance, $capturedAt)[1])) {
             return ['tracking' => true, 'recorded' => false, 'status' => 'unknown'];
+        }
+        if ($clientRecordId && EmployeePresenceLocation::query()
+            ->where('user_id', $user->id)->where('client_record_id', $clientRecordId)->exists()) {
+            return ['tracking' => true, 'recorded' => true, 'duplicate' => true];
         }
         $radius = $this->radius($branch);
         $measuredDistance = $this->distance($latitude, $longitude, $branch->latitude, $branch->longitude);
@@ -136,7 +140,9 @@ class PresenceService
         if ((int)$state->attendance_id !== (int)$attendance->id) {
             $state->fill(['attendance_id'=>$attendance->id,'status'=>'unknown','outside_since'=>null,'outside_alerted_at'=>null,'signal_lost_alerted_at'=>null]);
         }
-        $state->fill(['last_ping_at'=>$now,'last_latitude'=>$latitude,'last_longitude'=>$longitude,'last_distance_m'=>$distance,'allowed_radius_m'=>$radius,'signal_lost_alerted_at'=>null]);
+        $state->fill(['last_ping_at'=>$now,'last_location_captured_at'=>$capturedAt ?? $now,
+            'last_latitude'=>$latitude,'last_longitude'=>$longitude,'last_distance_m'=>$distance,
+            'allowed_radius_m'=>$radius,'signal_lost_alerted_at'=>null]);
         if ($state->last_accuracy_m === null && $state->status === 'outside' && !$state->outside_alerted_at) {
             $state->outside_since = null;
         }
@@ -155,9 +161,11 @@ class PresenceService
         $state->status = $zoneStatus;
         $state->save();
         EmployeePresenceLocation::create([
+            'client_record_id' => $clientRecordId,
             'user_id' => $user->id,
             'attendance_id' => $attendance->id,
             'recorded_at' => $now,
+            'captured_at' => $capturedAt ?? $now,
             'latitude' => $latitude,
             'longitude' => $longitude,
             'accuracy_m' => $accuracyMeters,
@@ -178,6 +186,142 @@ class PresenceService
         return ['tracking' => true, 'recorded' => true, 'status' => $state->status, 'distance_meters' => $distance, 'allowed_radius_meters' => $radius];
     }
 
+    /**
+     * Persist phone-buffered location samples in one DB write. Older samples
+     * are kept as history but never rewind the live state or trigger alerts.
+     */
+    public function handleBatch(User $user, array $records): array
+    {
+        $now = now();
+        $settings = $this->settings();
+        $branch = $this->homeBranch($user);
+        $currentAttendance = $this->openAttendance($user, $now);
+        $currentlyTracking = $settings['enabled']
+            && (int) $user->is_active === 1
+            && (int) $user->workspace_type === User::OFFICE
+            && $branch !== null
+            && $currentAttendance !== null
+            && $this->workingWindow($user, $currentAttendance, $now)[1] !== null;
+
+        if (!$settings['enabled'] || (int) $user->is_active !== 1
+            || (int) $user->workspace_type !== User::OFFICE || !$branch) {
+            return ['tracking' => $currentlyTracking, 'synced_record_ids' => [],
+                'rejected' => collect($records)->map(fn ($record) => [
+                    'client_record_id' => $record['client_record_id'],
+                    'reason' => 'tracking_unavailable',
+                ])->values()->all()];
+        }
+
+        $clientIds = array_values(array_unique(array_column($records, 'client_record_id')));
+        $existingIds = DB::table('employee_presence_locations')
+            ->where('user_id', $user->id)
+            ->whereIn('client_record_id', $clientIds)
+            ->pluck('client_record_id')->all();
+        $attendances = DB::table('attendances')
+            ->where('user_id', $user->id)
+            ->whereNotNull('check_in_at')
+            ->whereIn('id', array_unique(array_column($records, 'attendance_id')))
+            ->get(['id', 'attendance_date', 'check_in_at', 'check_out_at', 'office_time_id'])
+            ->keyBy('id');
+        $alreadyStored = array_fill_keys($existingIds, true);
+        $accepted = [];
+        $rejected = [];
+        $historicalRows = [];
+        $radius = $this->radius($branch);
+        $oldestAllowed = $now->copy()->subDay();
+
+        foreach ($records as $record) {
+            $clientId = (string) $record['client_record_id'];
+            if (isset($alreadyStored[$clientId])) {
+                $accepted[] = $clientId;
+                continue;
+            }
+
+            $capturedAt = Carbon::parse($record['captured_at'])->timezone($now->timezone);
+            if ($capturedAt->lt($oldestAllowed) || $capturedAt->gt($now->copy()->addSeconds(15))) {
+                $rejected[] = ['client_record_id' => $clientId, 'reason' => 'timestamp_out_of_range'];
+                continue;
+            }
+            $attendance = $attendances->get((int) $record['attendance_id']);
+            if (!$attendance || !$this->attendanceWasActiveAt($attendance, $capturedAt)
+                || $this->workingWindow($user, $attendance, $capturedAt)[1] === null) {
+                $rejected[] = ['client_record_id' => $clientId, 'reason' => 'outside_working_window'];
+                continue;
+            }
+
+            $latitude = (float) $record['latitude'];
+            $longitude = (float) $record['longitude'];
+            $accuracy = isset($record['accuracy']) ? (float) $record['accuracy'] : null;
+            $isRecent = $capturedAt->gte($now->copy()->subMinutes(2));
+            if ($isRecent && $currentAttendance && (int) $currentAttendance->id === (int) $attendance->id) {
+                $result = $this->handlePing(
+                    $user, $latitude, $longitude, $accuracy, $capturedAt, $clientId,
+                );
+                if (($result['recorded'] ?? false) === true) {
+                    $accepted[] = $clientId;
+                    $alreadyStored[$clientId] = true;
+                } else {
+                    $rejected[] = ['client_record_id' => $clientId, 'reason' => 'not_recorded'];
+                }
+                continue;
+            }
+
+            $measuredDistance = $this->distance(
+                $latitude, $longitude, $branch->latitude, $branch->longitude,
+            );
+            $zoneStatus = $this->classifyZone($measuredDistance, $radius, $accuracy);
+            $historicalRows[] = [
+                'client_record_id' => $clientId,
+                'user_id' => $user->id,
+                'attendance_id' => $attendance->id,
+                'recorded_at' => $now,
+                'captured_at' => $capturedAt,
+                'latitude' => $latitude,
+                'longitude' => $longitude,
+                'accuracy_m' => $accuracy === null ? null : (int) ceil($accuracy),
+                'distance_m' => (int) round($measuredDistance),
+                'status' => $zoneStatus,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+            $accepted[] = $clientId;
+            $alreadyStored[$clientId] = true;
+        }
+
+        foreach (array_chunk($historicalRows, 100) as $chunk) {
+            DB::table('employee_presence_locations')->insertOrIgnore($chunk);
+        }
+
+        if ($historicalRows !== []) {
+            usort($historicalRows, fn ($a, $b) =>
+                $a['captured_at']->getTimestamp() <=> $b['captured_at']->getTimestamp());
+            $latest = end($historicalRows);
+            $state = EmployeePresenceState::firstOrNew(['user_id' => $user->id]);
+            $sameAttendance = $state->attendance_id === null
+                || (int) $state->attendance_id === (int) $latest['attendance_id'];
+            if ($sameAttendance && (!$state->last_location_captured_at
+                || $latest['captured_at']->gt($state->last_location_captured_at))) {
+                $state->fill([
+                    'attendance_id' => $latest['attendance_id'],
+                    'last_location_captured_at' => $latest['captured_at'],
+                    'last_latitude' => $latest['latitude'],
+                    'last_longitude' => $latest['longitude'],
+                    'last_accuracy_m' => $latest['accuracy_m'],
+                    'last_distance_m' => $latest['distance_m'],
+                    'allowed_radius_m' => $radius,
+                    'status' => $latest['status'],
+                ])->save();
+            }
+        }
+
+        return [
+            'tracking' => $currentlyTracking,
+            'synced_record_ids' => array_values(array_unique($accepted)),
+            'rejected' => $rejected,
+            'stored_history_count' => count($historicalRows),
+        ];
+    }
+
     private function classifyZone(float $distance, int $radius, ?float $accuracy): string
     {
         if ($accuracy === null || $accuracy <= 0 || $accuracy > EmployeePresenceState::MAX_ZONE_ACCURACY_METERS) {
@@ -188,6 +332,24 @@ class PresenceService
         }
 
         return $distance - $accuracy > $radius ? 'outside' : 'unknown';
+    }
+
+    private function attendanceWasActiveAt(object $attendance, Carbon $capturedAt): bool
+    {
+        $day = substr((string) $attendance->attendance_date, 0, 10);
+        $checkIn = Carbon::parse($day . ' ' . $attendance->check_in_at, $capturedAt->timezone);
+        if ($capturedAt->lt($checkIn)) {
+            return false;
+        }
+        if (!$attendance->check_out_at) {
+            return true;
+        }
+        $checkOut = Carbon::parse($day . ' ' . $attendance->check_out_at, $capturedAt->timezone);
+        if ($checkOut->lt($checkIn)) {
+            $checkOut->addDay();
+        }
+
+        return $capturedAt->lte($checkOut);
     }
 
     public function sweep(): array
