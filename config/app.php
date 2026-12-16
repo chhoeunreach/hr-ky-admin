@@ -69,6 +69,17 @@ return [
 
     'mobile_app_url' => env('MOBILE_APP_URL'),
 
+    'demo_mode' => env('DEMO_MODE', false),
+    'pusher_app_cluster' => env('PUSHER_APP_CLUSTER', 'mt1'),
+
+    'mobile' => [
+        'latest_version' => env('LATEST_MOBILE_VERSION', '13.00'),
+        'min_version' => env('MIN_MOBILE_VERSION', '13.00'),
+        'force_update' => env('FORCE_MOBILE_UPDATE', false),
+        'android_url' => env('MOBILE_DOWNLOAD_URL', 'https://hr.kytech.info'),
+        'ios_url' => env('IOS_DOWNLOAD_URL', 'https://testflight.apple.com/join/hPG4ZA38'),
+    ],
+
     'fallback_url' => env('APP_FALLBACK_URL'),
     'mobile_app_fallback_url' => env('MOBILE_APP_FALLBACK_URL', env('APP_FALLBACK_URL')),
 

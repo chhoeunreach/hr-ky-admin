@@ -63,7 +63,7 @@ class CompanyController extends Controller
 
         $this->authorize('edit_company');
         try {
-            if (env('DEMO_MODE', false)) {
+            if (config('app.demo_mode', false)) {
                 throw new Exception(__('message.add_company_warning'),400);
             }
             $validatedData = $request->validated();

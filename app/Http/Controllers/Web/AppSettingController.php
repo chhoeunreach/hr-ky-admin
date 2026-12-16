@@ -59,7 +59,7 @@ class AppSettingController extends Controller
     {
         $this->authorize('app_setting');
         try {
-            if (env('DEMO_MODE', false)) {
+            if (config('app.demo_mode', false)) {
                 throw new Exception(__('message.add_company_warning'),400);
             }
             DB::beginTransaction();
@@ -76,7 +76,7 @@ class AppSettingController extends Controller
     {
         $this->authorize('app_setting');
         try {
-            if (env('DEMO_MODE', false)) {
+            if (config('app.demo_mode', false)) {
                 throw new Exception(__('message.add_company_warning'), 400);
             }
 
@@ -148,7 +148,7 @@ class AppSettingController extends Controller
     {
         $this->authorize('app_setting');
         try {
-            if (env('DEMO_MODE', false)) {
+            if (config('app.demo_mode', false)) {
                 throw new Exception(__('message.add_company_warning'), 400);
             }
 
@@ -243,7 +243,7 @@ class AppSettingController extends Controller
     {
         $this->authorize('app_setting');
         try {
-            if (env('DEMO_MODE', false)) {
+            if (config('app.demo_mode', false)) {
                 throw new Exception(__('message.add_company_warning'), 400);
             }
 

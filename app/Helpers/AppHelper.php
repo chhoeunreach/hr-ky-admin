@@ -340,17 +340,17 @@ class AppHelper
 
         $defaults = [
             'enabled' => true,
-            'target_version' => env('LATEST_MOBILE_VERSION', '13.00'),
-            'min_version' => env('MIN_MOBILE_VERSION', '13.00'),
-            'force_update' => (bool) env('FORCE_MOBILE_UPDATE', false),
+            'target_version' => config('app.mobile.latest_version', '13.00'),
+            'min_version' => config('app.mobile.min_version', '13.00'),
+            'force_update' => (bool) config('app.mobile.force_update', false),
             'alert_title_km' => $defaultKmTitle,
             'alert_message_km' => $defaultKmMessage,
             'alert_title_en' => $defaultEnTitle,
             'alert_message_en' => $defaultEnMessage,
             'alert_title' => ($targetLocale === 'km') ? $defaultKmTitle : $defaultEnTitle,
             'alert_message' => ($targetLocale === 'km') ? $defaultKmMessage : $defaultEnMessage,
-            'android_url' => env('MOBILE_DOWNLOAD_URL', 'https://hr.kytech.info'),
-            'ios_url' => env('IOS_DOWNLOAD_URL', 'https://testflight.apple.com/join/hPG4ZA38'),
+            'android_url' => config('app.mobile.android_url', 'https://hr.kytech.info'),
+            'ios_url' => config('app.mobile.ios_url', 'https://testflight.apple.com/join/hPG4ZA38'),
         ];
 
         $apkSetting = AppSetting::where('slug', 'android-apk')->where('status', 1)->first();

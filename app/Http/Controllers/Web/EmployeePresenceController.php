@@ -35,9 +35,10 @@ class EmployeePresenceController extends Controller
             ->when($branches !== null, fn ($query) => $query->whereIn('branch_id', $branches))
             ->orderBy('name')->get(['id', 'name', 'employee_code', 'branch_id', 'company_id', 'office_time_id', 'workspace_type', 'is_active']);
         $states=EmployeePresenceState::whereIn('user_id',$users->pluck('id'))->get()->keyBy('user_id');
+        $attendances = $this->presence->openAttendancesForUsers($users->pluck('id')->all(), $now);
         $freshSince = $now->copy()->subMinutes($settings['signal_lost_minutes']);
-        $rows = $users->map(function ($user) use ($states, $now, $settings, $freshSince) {
-            $attendance = $this->presence->openAttendance($user, $now);
+        $rows = $users->map(function ($user) use ($states, $attendances, $now, $settings, $freshSince) {
+            $attendance = $attendances->get($user->id);
             if (!$attendance) return null;
 
             $state = $states->get($user->id);

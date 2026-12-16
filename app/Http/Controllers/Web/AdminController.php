@@ -101,7 +101,7 @@ class AdminController extends Controller
 
             $validatedData = $request->validated();
 
-            if (env('DEMO_MODE', false) && (in_array($id, [1, 2]))) {
+            if (config('app.demo_mode', false) && (in_array($id, [1, 2]))) {
                 throw new Exception(__('message.add_company_warning'), 400);
             }
 
@@ -123,7 +123,7 @@ class AdminController extends Controller
     public function toggleStatus($id)
     {
         try {
-            if (env('DEMO_MODE', false)) {
+            if (config('app.demo_mode', false)) {
                 throw new Exception(__('message.add_company_warning'), 400);
             }
             DB::beginTransaction();
@@ -140,7 +140,7 @@ class AdminController extends Controller
     {
         try {
 
-            if (env('DEMO_MODE', false)) {
+            if (config('app.demo_mode', false)) {
                 throw new Exception(__('message.add_company_warning'), 400);
             }
             $adminDetail = $this->adminService->findAdminById($id);
@@ -171,7 +171,7 @@ class AdminController extends Controller
 
         try {
             $validatedData = $request->validated();
-            if (env('DEMO_MODE', false)) {
+            if (config('app.demo_mode', false)) {
                 throw new Exception(__('message.add_company_warning'), 400);
             }
             $validatedData['new_password'] = bcrypt($validatedData['new_password']);

@@ -128,7 +128,7 @@ class LiveMapController extends Controller
             'broadcast' => [
                 'driver' => config('broadcasting.default'),
                 'key' => config('broadcasting.connections.pusher.key'),
-                'cluster' => env('PUSHER_APP_CLUSTER', 'mt1'),
+                'cluster' => config('app.pusher_app_cluster', 'mt1'),
                 'host' => config('broadcasting.connections.pusher.options.host'),
                 'port' => config('broadcasting.connections.pusher.options.port'),
                 'scheme' => config('broadcasting.connections.pusher.options.scheme'),

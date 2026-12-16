@@ -84,7 +84,7 @@ class SendTelegramAttendanceSummaryCommand extends Command
             ->whereNotNull('check_in_at');
 
         if ($branchId) {
-            $attendancesQuery->whereHas('user', fn ($q) => $q->where('branch_id', $branchId));
+            $attendancesQuery->whereHas('employee', fn ($q) => $q->where('branch_id', $branchId));
         }
 
         $attendances = $attendancesQuery->get();
