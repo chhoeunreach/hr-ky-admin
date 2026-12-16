@@ -34,8 +34,6 @@
                         <a class="btn btn-outline-secondary" href="{{ asset('templates/employee_basic_salary_import_template.csv') }}" download>{{ __('index.download') }} CSV</a>
                     </div>
                 </form>
-                <hr>
-                <p class="small text-muted mb-0">Columns: <code>username</code>, <code>basic_salary</code>. The salary type is set to fixed automatically. Existing employees only; the whole import rolls back if any row is invalid.</p>
             </div>
         </div>
     </section>

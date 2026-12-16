@@ -22,6 +22,7 @@ class SalaryReviseHistory extends Model
         'salary_revised_on',
         'effective_at',
         'recorded_at',
+        'date_automatic',
         'increment_amount',
         'revised_salary',
         'base_salary',
@@ -45,6 +46,7 @@ class SalaryReviseHistory extends Model
     protected $casts = [
         'effective_at' => 'datetime',
         'recorded_at' => 'datetime',
+        'date_automatic' => 'boolean',
     ];
 
     public static function boot()

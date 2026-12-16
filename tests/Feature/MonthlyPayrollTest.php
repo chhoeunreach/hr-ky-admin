@@ -43,7 +43,7 @@ class MonthlyPayrollTest extends TestCase
         Schema::create('users', function (Blueprint $table) {
             $table->id(); $table->string('name'); $table->string('username')->nullable(); $table->string('employee_code')->nullable();
             $table->string('avatar')->nullable(); $table->integer('branch_id')->nullable(); $table->integer('department_id')->nullable();
-            $table->date('joining_date')->nullable(); $table->softDeletes();
+            $table->date('joining_date')->nullable(); $table->boolean('is_active')->default(1); $table->string('status')->default('verified'); $table->integer('office_time_id')->nullable(); $table->softDeletes();
         });
         Schema::create('branches', function (Blueprint $table) {$table->id(); $table->string('name');});
         Schema::create('departments', function (Blueprint $table) {$table->id(); $table->string('dept_name'); $table->integer('branch_id');});
@@ -59,6 +59,19 @@ class MonthlyPayrollTest extends TestCase
         Schema::create('sell_out_reports', function (Blueprint $table) {
             $table->id(); $table->integer('user_id'); $table->string('service_type')->nullable(); $table->decimal('commission',15,2); $table->timestamps();
         });
+        Schema::create('employee_salaries', function (Blueprint $table) {
+            $table->id(); $table->integer('employee_id'); $table->decimal('monthly_basic_salary', 15, 2)->default(0); $table->decimal('monthly_fixed_allowance', 15, 2)->default(0);
+        });
+        Schema::create('salary_revise_histories', function (Blueprint $table) {
+            $table->id(); $table->integer('employee_id'); $table->date('date_from');
+            $table->decimal('base_monthly_salary', 15, 2)->default(0); $table->decimal('base_monthly_allowance', 15, 2)->default(0);
+        });
+        Schema::create('attendances', function (Blueprint $table) {
+            $table->id(); $table->integer('user_id'); $table->date('attendance_date'); $table->integer('attendance_status')->default(1);
+            foreach (['check_in_at', 'check_out_at', 'night_checkin', 'night_checkout'] as $field) $table->string($field)->nullable();
+            $table->integer('office_time_id')->nullable();
+        });
+        Schema::create('office_times', function (Blueprint $table) {$table->id(); $table->string('opening_time'); $table->string('closing_time');});
         Schema::create('advance_salaries', function (Blueprint $table) {
             $table->id(); $table->integer('employee_id'); $table->decimal('requested_amount', 15, 2)->nullable();
             $table->decimal('released_amount', 15, 2)->nullable(); $table->string('status');
@@ -91,7 +104,10 @@ class MonthlyPayrollTest extends TestCase
         Route::get('/_test/monthly-payroll', [MonthlyPayrollController::class,'index']);
         Route::post('/_test/monthly-payroll/generate', [MonthlyPayrollController::class,'generate']);
         Route::get('/_test/monthly-payroll/preview/{token}', [MonthlyPayrollController::class,'preview']);
+        Route::get('/_test/monthly-payroll/preview/{token}/import-template', [MonthlyPayrollController::class,'importTemplate']);
+        Route::post('/_test/monthly-payroll/preview/{token}/import', [MonthlyPayrollController::class,'importPreview']);
         Route::post('/_test/monthly-payroll/preview/{token}/save', [MonthlyPayrollController::class,'savePreview']);
+        Route::post('/_test/monthly-payroll/records/{recordId}/regenerate', [MonthlyPayrollController::class,'regenerate']);
         Route::post('/_test/monthly-payroll/{payslipId}/incentive', [MonthlyPayrollController::class,'updateIncentive']);
     }
 
@@ -282,7 +298,7 @@ class MonthlyPayrollTest extends TestCase
             $this->assertSame('3.50',$first[array_search('លក់',$headings,true)]);
             return true;
         });
-        $this->get('/_test/monthly-payroll?month=2026-10&export=pdf')->assertOk()->assertSee('A3 landscape',false)->assertSee('KY0020');
+        $this->get('/_test/monthly-payroll?month=2026-10&export=pdf')->assertOk()->assertSee('A4 landscape',false)->assertSee('KY0020');
     }
 
     public function test_print_matches_the_employee_sheet_layout_and_uses_all_filtered_rows(): void
@@ -290,7 +306,7 @@ class MonthlyPayrollTest extends TestCase
         $response = $this->get('/_test/monthly-payroll?month=2026-10&per_page=10&page=2&export=print&paper=A4&orientation=portrait');
         $response->assertOk()->assertSee('A4 portrait', false)->assertSee('payrollPrintPaper')
             ->assertSee('payrollPrintOrientation')->assertSee('payroll-print-signatures')->assertSee('KY0020')
-            ->assertSee('ប្រាក់ត្រូវបើក')->assertSee('$390.00')->assertDontSee('Other employee');
+            ->assertSee('ប្រាក់ខែត្រូវបើក 390.00$')->assertSee('$390.00')->assertDontSee('Other employee');
         $html = $response->getContent();
         $this->assertSame(13, substr_count($html, 'class="payroll-sample-table"'));
         $this->assertSame(13, substr_count($html, '<colgroup>'));
@@ -304,7 +320,7 @@ class MonthlyPayrollTest extends TestCase
         app()->setLocale('km');
         $this->get('/_test/monthly-payroll?month=2026-10&q=ky20&export=print')->assertOk()
             ->assertSee(__('index.monthly_payroll'))->assertSee('ឈ្មោះខ្មែរ')
-            ->assertSee('ប្រាក់ត្រូវបើក')->assertSee('លក់')->assertSee('អ៊ុង')
+            ->assertSee('ប្រាក់ខែត្រូវបើក 390.00$')->assertSee('លក់')->assertSee('អ៊ុង')
             ->assertSee('$390.00')->assertDontSee('index.monthly_payroll');
     }
 
@@ -316,7 +332,38 @@ class MonthlyPayrollTest extends TestCase
             'លើកទឹកចិត្ត', 'ប្រាក់សរុប', 'ប្រាក់ត្រូវបើក'];
     }
 
-    public function test_screen_print_and_spreadsheet_share_the_restored_28_columns_with_deduction_details(): void
+    /** The sheet people are paid from: the screen and the printed page share it. */
+    private function sheetHeadings(): array
+    {
+        return ['ល.រ', 'លេខសម្គាល់', 'រូប', 'ឈ្មោះខ្មែរ', 'ចូលធ្វើការបាន', 'ប្រាក់ខែគោល+តម្លើង', 'ធ្វើការ', 'មកលឿន', 'មកយឺត', 'ចេញមុន',
+            'ថែមម៉ោង', 'សម្រាក', 'សុំច្បាប់&ប្រាក់', 'ខ្ចីលុយ', 'កាត់', 'មិនឈប់', 'លក់', 'អ៊ុង', 'សម្ភារ', 'លើកទឹកចិត្ត', 'ប្រាក់សរុប',
+            '(ប្រាក់ខែ+ដំឡើង+មិនឈប់+លើកទឹកចិត្ត)-(ច្បាប់+ខ្ចី+កាត់)='];
+    }
+
+    public function test_pay_sheet_matches_the_requested_layout_and_adds_up(): void
+    {
+        DB::table('office_times')->insert(['id' => 7, 'opening_time' => '09:00:00', 'closing_time' => '19:00:00']);
+        DB::table('users')->where('id', 20)->update(['office_time_id' => 7, 'joining_date' => '2024-02-20']);
+        foreach ([['01', '08:58:55', '19:07:58'], ['02', '09:00:36', '19:00:00'], ['03', '09:15:58', '18:59:59'], ['04', '09:15:00', null]] as [$day, $in, $out]) {
+            DB::table('attendances')->insert(['user_id' => 20, 'attendance_date' => '2026-10-'.$day, 'check_in_at' => $in, 'check_out_at' => $out]);
+        }
+        DB::table('attendances')->insert(['user_id' => 20, 'attendance_date' => '2026-10-05', 'check_in_at' => '07:00:00', 'attendance_status' => 0]);
+        DB::table('employee_salaries')->insert(['employee_id' => 20, 'monthly_basic_salary' => 250, 'monthly_fixed_allowance' => 150]);
+        // 400 + 10 incentive + 12 overtime - 20 leave - 50 loan - 5 penalty + 3 from a source without a column.
+        $this->october(20)->update(['attendance' => 1, 'unpaid_leave' => 2, 'leave_days' => 2, 'weekends' => 3, 'holidays' => 0, 'advance_salary' => 50,
+            'overtime' => 12, 'ssf_deduction' => 5, 'net_salary' => 350]);
+        $service = app(MonthlyPayrollReportService::class);
+        $payslip = $service->report($this->filters(['q' => 'ky20']))['payslips']->first();
+        $sheet = $service->sheetRow($service->rowValues($payslip, [], 1), $payslip, '$');
+        $this->assertSame(array_keys($service->sheetColumns()), array_keys($sheet));
+        foreach (['tenure' => '2ឆ្នាំ 8ខែ 6ថ្ងៃ', 'salary' => 'ប្រាក់ខែគោល 400', 'worked' => 'ធ្វើបាន 22 ថ្ងៃ', 'early' => '1 ដង', 'late' => '1 ដង', 'early_out' => '1 ដង',
+            'overtime' => 'ស្កែនយឺត 1 ដង', 'rest' => '3', 'leave' => 'ច្បាប់2', 'loan' => 'ខ្ចី50', 'cut' => '$5.00', 'never_off' => '', 'incentive' => '$10.00',
+            'net' => '$350.00', 'payable' => 'ប្រាក់ខែត្រូវបើក 350.00$'] as $key => $text) $this->assertSame($text, $sheet[$key]['text'], $key);
+        $this->assertSame(['', '$20.00'], [$sheet['salary']['second'], $sheet['leave']['second']]);
+        $this->assertSame([3.0, ['ផ្សេងៗ +$3.00']], [$sheet['payable']['other'], $sheet['payable']['notes']]);
+    }
+
+    public function test_spreadsheet_keeps_the_28_detail_columns_with_deduction_details(): void
     {
         $service = app(MonthlyPayrollReportService::class);
         $report = $service->report($this->filters(['q' => 'ky20']));
@@ -335,7 +382,7 @@ class MonthlyPayrollTest extends TestCase
             $response->assertOk();
             preg_match('/<thead>(.*?)<\/thead>/s', $response->getContent(), $thead);
             preg_match_all('/<th\b[^>]*>(.*?)<\/th>/s', $thead[1], $headers);
-            $this->assertSame($this->expectedHeadings(), array_map(fn ($label) => trim(html_entity_decode(strip_tags($label), ENT_QUOTES, 'UTF-8')), $headers[1]));
+            $this->assertSame($this->sheetHeadings(), array_map(fn ($label) => trim(html_entity_decode(strip_tags($label), ENT_QUOTES, 'UTF-8')), $headers[1]));
         }
     }
 
@@ -384,7 +431,7 @@ class MonthlyPayrollTest extends TestCase
         $report = $service->report($this->filters(['q' => 'ky20']));
         $table = $service->exportTable($report);
         $this->assertSame('91.00', $table['rows'][0][18]);
-        $this->get('/_test/monthly-payroll?month=2026-10&q=ky20&export=print')->assertOk()->assertSee('$91.00');
+        $this->get('/_test/monthly-payroll?month=2026-10&q=ky20&export=print')->assertOk()->assertSee('ខ្ចី30')->assertSee('$61.00');
     }
 
     public function test_saved_deduction_breakdown_is_frozen_and_legacy_amounts_are_preserved(): void
@@ -423,6 +470,221 @@ class MonthlyPayrollTest extends TestCase
         $this->assertNull($values['basic_salary']);
         $this->assertNull($values['increase']);
         $this->assertCount(28, $service->columns());
+    }
+
+    public function test_rows_are_ordered_by_department_name_on_live_and_saved_lists(): void
+    {
+        // The same department name exists once per branch, so ids cannot be used for the order.
+        DB::table('departments')->insert([
+            ['id' => 5, 'dept_name' => 'ជាង', 'branch_id' => 1], ['id' => 6, 'dept_name' => 'អ្នកលក់', 'branch_id' => 1],
+            ['id' => 7, 'dept_name' => 'ជាង', 'branch_id' => 2],
+        ]);
+        DB::table('users')->where('id', '>=', 100)->update(['department_id' => 6]);
+        DB::table('users')->whereIn('id', [20, 110])->update(['department_id' => 5]);
+        DB::table('users')->where('id', 21)->update(['department_id' => 7]);
+        DB::table('users')->where('id', 100)->update(['department_id' => null]);
+        $service = app(MonthlyPayrollReportService::class);
+        $expected = [20, 110, 101, 102, 103, 104, 105, 106, 107, 108, 109, 111, 100];
+        $live = $service->report($this->filters(['per_page' => 'all']));
+        $this->assertSame($expected, $live['payslips']->pluck('employee_id')->map(fn ($id) => (int) $id)->all());
+        $page = $service->report($this->filters(['per_page' => '10']));
+        $this->assertSame(array_slice($expected, 0, 10), collect($page['payslips']->items())->pluck('employee_id')->map(fn ($id) => (int) $id)->all());
+        $rows = $live['payslips']->values()->map(fn ($payslip, $index) => ['attributes' => ['employee_id' => $payslip->employee_id],
+            'employee' => ['id' => $payslip->employee_id], 'values' => $service->rowValues($payslip, [], $index + 1)])->shuffle()->all();
+        $record = (new MonthlyPayrollRecord)->forceFill(['month' => '2026-10', 'branch_id' => 1, 'currency' => '$', 'rows' => $rows,
+            'options' => ['loan_amount_source' => MonthlyPayrollLoanService::SOURCE]]);
+        $saved = $service->savedReport(collect([$record]), $this->filters(['per_page' => 'all']));
+        $this->assertSame($expected, $saved['payslips']->pluck('employee_id')->map(fn ($id) => (int) $id)->all());
+    }
+
+    public function test_basic_salary_and_increase_are_the_amounts_the_payslip_was_paid_with(): void
+    {
+        DB::table('employee_salaries')->insert([
+            ['employee_id' => 20, 'monthly_basic_salary' => 350, 'monthly_fixed_allowance' => 250],
+            ['employee_id' => 100, 'monthly_basic_salary' => 60, 'monthly_fixed_allowance' => 40],
+            ['employee_id' => 101, 'monthly_basic_salary' => 500, 'monthly_fixed_allowance' => 0],
+        ]);
+        // Two later increases: the first one after the month holds what applied in October.
+        DB::table('salary_revise_histories')->insert([
+            ['employee_id' => 20, 'date_from' => '2026-12-01', 'base_monthly_salary' => 350, 'base_monthly_allowance' => 150],
+            ['employee_id' => 20, 'date_from' => '2026-11-01', 'base_monthly_salary' => 350, 'base_monthly_allowance' => 50],
+            ['employee_id' => 20, 'date_from' => '2026-10-01', 'base_monthly_salary' => 350, 'base_monthly_allowance' => 0],
+        ]);
+        $service = app(MonthlyPayrollReportService::class);
+        $payslips = $service->report($this->filters(['per_page' => 'all']))['payslips']->keyBy('employee_id');
+        $parts = fn ($id) => array_values(\Illuminate\Support\Arr::only($service->rowValues($payslips[$id], [], 1), ['basic_salary', 'increase']));
+        $this->assertSame([400.0, 0.0], $parts(20));
+        $this->assertSame([100.0, 0.0], $parts(100));
+        // Paid 100 but the profile now says 500: the old payslip is not rewritten.
+        $this->assertSame([null, null], $parts(101));
+    }
+
+    public function test_only_an_increase_given_in_the_month_is_shown_apart_from_the_salary(): void
+    {
+        Schema::table('salary_revise_histories', function (Blueprint $table) {
+            $table->decimal('increment_amount', 15, 2)->default(0); $table->dateTime('recorded_at')->nullable(); $table->text('remark')->nullable();
+        });
+        DB::table('employee_salaries')->insert(['employee_id' => 20, 'monthly_basic_salary' => 300, 'monthly_fixed_allowance' => 100]);
+        // 60 a month imported without a date, and 40 a month given on 1 October.
+        DB::table('salary_revise_histories')->insert([
+            ['employee_id' => 20, 'date_from' => '2026-10-01', 'increment_amount' => 720, 'recorded_at' => '2026-11-16 18:20:25', 'remark' => null],
+            ['employee_id' => 20, 'date_from' => '2026-10-01', 'increment_amount' => 480, 'recorded_at' => '2026-11-16 18:20:25', 'remark' => 'Review'],
+        ]);
+        $service = app(MonthlyPayrollReportService::class);
+        $cell = function () use ($service) {
+            $payslip = $service->report($this->filters(['per_page' => 'all']))['payslips']->firstWhere('employee_id', 20);
+            return $service->sheetRow($service->rowValues($payslip, [], 1), $payslip, '$')['salary'];
+        };
+        $this->assertSame(['text' => 'ប្រាក់ខែគោល 400', 'second' => ''], $cell(), 'before the migration only the total is shown');
+        (require database_path('migrations/2026_12_16_000003_add_date_automatic_to_salary_revise_histories.php'))->up();
+        $this->assertEquals([1, 0], DB::table('salary_revise_histories')->orderBy('id')->pluck('date_automatic')->all());
+        $this->assertSame(['text' => 'ប្រាក់ខែគោល 360', 'second' => 'តម្លើងថ្មី 40'], $cell());
+        DB::table('salary_revise_histories')->where('remark', 'Review')->update(['date_from' => '2026-09-01']);
+        $this->assertSame(['text' => 'ប្រាក់ខែគោល 400', 'second' => ''], $cell(), 'an increase of an earlier month is part of the basic salary');
+    }
+
+    public function test_list_warns_about_negative_zero_and_missing_employees(): void
+    {
+        $this->october(100)->update(['net_salary' => -138]);
+        $this->october(101)->update(['gross_salary' => 0]);
+        DB::table('users')->insert([
+            ['id' => 60, 'name' => 'No salary', 'username' => 'ky60', 'branch_id' => 1, 'joining_date' => '2026-01-01', 'is_active' => 1],
+            ['id' => 61, 'name' => 'No date', 'username' => 'ky61', 'branch_id' => 1, 'joining_date' => null, 'is_active' => 1],
+            ['id' => 62, 'name' => 'Inactive', 'username' => 'ky62', 'branch_id' => 1, 'joining_date' => null, 'is_active' => 0],
+            ['id' => 63, 'name' => 'Elsewhere', 'username' => 'ky63', 'branch_id' => 2, 'joining_date' => null, 'is_active' => 1],
+            ['id' => 64, 'name' => 'Did not work', 'username' => 'ky64', 'branch_id' => 1, 'joining_date' => null, 'is_active' => 1],
+        ]);
+        DB::table('employee_salaries')->insert(['employee_id' => 61, 'monthly_basic_salary' => 200]);
+        foreach ([20, 60, 61, 62, 63] as $id) DB::table('attendances')->insert(['user_id' => $id, 'attendance_date' => '2026-10-05']);
+        $service = app(MonthlyPayrollReportService::class);
+        $report = $service->report($this->filters(['per_page' => '10']));
+        $this->assertSame([100], array_column(array_column($report['alerts']['negative'], 'employee'), 'id'));
+        $this->assertSame([101], array_column(array_column($report['alerts']['zero'], 'employee'), 'id'));
+        $this->assertSame(['ky60' => 'no_salary', 'ky61' => 'no_joining_date'],
+            array_column($service->missingEmployees($report, $this->filters()), 'reason', 'username'));
+        $this->get('/_test/monthly-payroll?month=2026-10', ['X-Monthly-Payroll-Fragment' => '1'])->assertOk()
+            ->assertSee('data-payroll-alerts', false)->assertSee('-$138.00')->assertSee('ky61 No date');
+    }
+
+    public function test_a_saved_list_is_replaced_only_when_the_new_preview_is_saved(): void
+    {
+        DB::table('employee_payslips')->where('status', 'paid')->update(['status' => 'generated']);
+        $net = 390;
+        $this->abilities[] = 'generate_payroll';
+        $this->mock(GeneratePayrollService::class, function ($mock) use (&$net) {
+            $mock->shouldReceive('getEmployeeSalariesToCreatePayslip')->andReturnUsing(function ($options) use (&$net) {
+                $this->assertSame(1, $options['include_advance_salary']);
+                if (!EmployeePayslip::where('employee_id', 20)->where('salary_cycle', 'monthly')->where('salary_from', '2026-10-01')->exists()) {
+                    $this->payslip(20, ['gross_salary' => $net, 'net_salary' => $net]);
+                }
+                return [];
+            });
+        });
+        $this->postJson('/_test/monthly-payroll/preview/'.$this->previewToken(['include_advance_salary' => 1]).'/save')->assertRedirect();
+        $old = MonthlyPayrollRecord::firstOrFail();
+        $url = '/_test/monthly-payroll/records/'.$old->id.'/regenerate';
+        $button = fn () => $this->get('/_test/monthly-payroll?month=2026-10', ['X-Monthly-Payroll-Fragment' => '1'])->assertOk();
+        $this->postJson($url)->assertForbidden();
+        $button()->assertDontSee(__('index.monthly_payroll_regenerate'));
+        $this->abilities[] = 'delete_payroll';
+        $button()->assertSee(__('index.monthly_payroll_regenerate'))->assertDontSee('data-payroll-changed', false);
+        // The salary was raised after the list was saved. A list that matches or is paid does not warn.
+        DB::table('employee_salaries')->insert(['employee_id' => 20, 'monthly_basic_salary' => 390, 'monthly_fixed_allowance' => 0]);
+        $button()->assertDontSee('data-payroll-changed', false);
+        DB::table('employee_salaries')->update(['monthly_fixed_allowance' => 250]);
+        $button()->assertSee('data-payroll-changed', false)->assertSee('390.00')->assertSee(__('index.monthly_payroll_changed_now', ['amount' => '$640.00']));
+        $this->october(20)->update(['status' => 'paid']);
+        $button()->assertDontSee('data-payroll-changed', false);
+        $this->october(20)->update(['status' => 'generated']);
+
+        $oldSlip = $this->october(20)->id;
+        DB::table('employee_payslip_details')->insert(['employee_payslip_id' => $oldSlip, 'salary_component_id' => 1, 'amount' => 5]);
+        $net = 640;
+        // An approved payslip stops everything.
+        $this->october(101)->update(['status' => 'locked']);
+        $this->postJson($url)->assertUnprocessable();
+        $this->october(101)->update(['status' => 'generated']);
+
+        // The normal Generate button calculates a saved month again too, and shows the saved list when it cannot be replaced.
+        $payload = fn () => Cache::get('monthly-payroll-preview:'.$this->previewToken(['include_advance_salary' => 1]))['payloads'][0];
+        $this->assertSame([$old->id, 640.0], [$payload()['replaces'], (float) collect($payload()['rows'])->firstWhere('attributes.employee_id', 20)['values']['net_salary']]);
+        $this->october(101)->update(['status' => 'paid']);
+        $this->assertTrue($payload()['already_saved']);
+        $this->october(101)->update(['status' => 'generated']);
+        $this->abilities = array_diff($this->abilities, ['delete_payroll']);
+        $this->assertTrue($payload()['already_saved']);
+        // Administrators are not limited by role permissions.
+        $this->app['auth']->guard('admin')->setUser((new \App\Models\Admin)->forceFill(['id' => 1, 'name' => 'Admin']));
+        $this->assertSame($old->id, $payload()['replaces']);
+        $button()->assertSee(__('index.monthly_payroll_regenerate'));
+        $this->app['auth']->forgetGuards(); $this->actingAs(User::findOrFail(1));
+        $this->abilities[] = 'delete_payroll';
+        $this->assertNotNull($old->fresh());
+
+        $count = DB::table('employee_payslips')->count();
+        $token = basename(parse_url($this->postJson($url)->assertRedirect()->headers->get('Location'), PHP_URL_PATH));
+        $this->assertEquals(640, $this->previewValues($token, 20)['net_salary']);
+        $this->assertTrue($old->fresh()->is($old));
+        $root = sys_get_temp_dir().'/monthly-regenerate-layout-'.bin2hex(random_bytes(5));
+        mkdir($root.'/layouts', 0777, true);
+        file_put_contents($root.'/layouts/master.blade.php', '@yield("main-content")');
+        $this->app['view']->getFinder()->prependLocation($root);
+        try {
+            $this->get('/_test/monthly-payroll/preview/'.$token)->assertOk()->assertSee(__('index.monthly_payroll_regenerate_warning'))
+                ->assertSee(__('index.monthly_payroll_regenerate_save'))->assertDontSee('/regenerate"', false);
+        } finally {
+            unlink($root.'/layouts/master.blade.php'); rmdir($root.'/layouts'); rmdir($root);
+        }
+        $this->assertSame([$count, $oldSlip], [DB::table('employee_payslips')->count(), $this->october(20)->id]);
+
+        // Approved after the preview was opened: the old list stays.
+        $this->october(101)->update(['status' => 'paid']);
+        $this->postJson('/_test/monthly-payroll/preview/'.$token.'/save')->assertUnprocessable();
+        $this->assertNotNull($old->fresh());
+        $this->october(101)->update(['status' => 'generated']);
+
+        $this->postJson('/_test/monthly-payroll/preview/'.$token.'/save')->assertRedirect();
+        $this->assertNull($old->fresh());
+        $this->assertDatabaseCount('monthly_payroll_records', 1);
+        $this->assertEquals(640, $this->october(20)->net_salary);
+        $this->assertDatabaseMissing('employee_payslip_details', ['employee_payslip_id' => $oldSlip, 'amount' => 5]);
+        // Other branches, months and weekly payslips are untouched.
+        foreach ([['employee_id' => 21, 'net_salary' => 9999], ['salary_from' => '2026-09-01', 'net_salary' => 777], ['salary_cycle' => 'weekly', 'net_salary' => 888]] as $row) {
+            $this->assertDatabaseHas('employee_payslips', $row);
+        }
+    }
+
+    public function test_a_loan_is_deducted_in_the_month_it_was_released(): void
+    {
+        $loan = fn ($date, $amount, $status = 'approved', $settled = 0, $employee = 20) => DB::table('advance_salaries')->insertGetId(['employee_id' => $employee,
+            'released_amount' => $amount, 'status' => $status, 'amount_granted_date' => $date, 'is_settled' => $settled]);
+        $loan('2026-09-30 23:59:59', 500);
+        $first = $loan('2026-10-01 00:00:00', 30);
+        $last = $loan('2026-10-31 23:59:59', 20);
+        $loan('2026-11-01 00:00:00', 70);
+        $loan('2026-10-10 10:00:00', 11, 'pending');
+        $loan('2026-10-10 10:00:00', 12, 'approved', 1);
+        $loan('2026-10-10 10:00:00', 13, 'approved', 0, 21);
+        $loans = app(\App\Repositories\AdvanceSalaryRepository::class)->getUnsettledReleasedBetween(20, '2026-10-01', '2026-10-31');
+        $this->assertSame([$first, $last], $loans->pluck('id')->all());
+        $this->assertEquals(50, $loans->sum('released_amount'));
+
+        // The loan condition can also carry older loans that no other payslip deducts.
+        $service = app(\App\Services\Payroll\AdvanceSalaryService::class);
+        $ids = fn () => $service->getEmployeeAdvancesReleasedBetween(20, '2026-10-01', '2026-10-31')->pluck('id')->sort()->values()->all();
+        $this->assertSame([$first, $last], $ids());
+        Schema::create('monthly_rest_day_settings', function (Blueprint $table) {
+            $table->id(); $table->text('rules')->nullable(); $table->string('updated_by')->nullable(); $table->timestamps();
+        });
+        DB::table('monthly_rest_day_settings')->insert(['id' => 1]);
+        $rules = app(\App\Services\Payroll\PayrollRuleService::class);
+        $rules->save(['loan' => 'carry'], 'test');
+        $this->assertSame([$first - 1, $first, $last], $ids());
+        $rules->save(['loan' => 'carry', 'loan_from' => '2026-10'], 'test');
+        $this->assertSame([$first, $last], $ids());
+        $rules->save(['loan' => 'carry'], 'test');
+        $this->payslip(20, ['salary_from' => '2026-09-01', 'salary_to' => '2026-09-30', 'advance_salary_ids' => json_encode([$first - 1])]);
+        $this->assertSame([$first, $last], $ids(), 'a loan that an earlier payslip deducts is not deducted again');
     }
 
     private function generateAndSave(array $data)
@@ -470,7 +732,7 @@ class MonthlyPayrollTest extends TestCase
         try {
             $response = $this->get('/_test/monthly-payroll/preview/'.$token);
             $response->assertOk()->assertSee('Payroll Preview')->assertSee('Save payroll')->assertSee('$300.00')
-                ->assertSee('ប្រាក់ត្រូវបើក')->assertDontSee('data-open-employee-form', false);
+                ->assertSee('ប្រាក់ខែត្រូវបើក 300.00$')->assertDontSee('data-open-employee-form', false);
         } finally {
             unlink($root.'/layouts/master.blade.php'); rmdir($root.'/layouts'); rmdir($root);
         }
@@ -667,9 +929,9 @@ class MonthlyPayrollTest extends TestCase
             $response->assertOk()->assertSee('$390.00')->assertDontSee('Old Net Salary');
             preg_match('/<thead>(.*?)<\/thead>/s', $response->getContent(), $thead);
             preg_match_all('/<th\b[^>]*>(.*?)<\/th>/s', $thead[1], $headers);
-            $this->assertSame($this->expectedHeadings(), array_map(fn ($label) => trim(html_entity_decode(strip_tags($label), ENT_QUOTES, 'UTF-8')), $headers[1]));
+            $this->assertSame($this->sheetHeadings(), array_map(fn ($label) => trim(html_entity_decode(strip_tags($label), ENT_QUOTES, 'UTF-8')), $headers[1]));
             preg_match('/<tbody>\s*<tr>(.*?)<\/tr>/s', $response->getContent(), $body);
-            $this->assertSame(28, preg_match_all('/<td\b/', $body[1]));
+            $this->assertSame(24, preg_match_all('/<td\b/', $body[1]));
         }
         $service = app(MonthlyPayrollReportService::class);
         $report = $service->report($this->filters(['q' => 'ky20']));
@@ -766,6 +1028,41 @@ class MonthlyPayrollTest extends TestCase
         } finally {
             unlink($root.'/layouts/master.blade.php'); rmdir($root.'/layouts'); rmdir($root);
         }
+    }
+
+    public function test_created_lists_show_one_row_per_branch_and_month_and_open_the_full_list(): void
+    {
+        $service = app(MonthlyPayrollReportService::class);
+        $row = fn ($id, $employee, $gross, $net) => ['attributes' => ['id' => $id, 'employee_id' => $employee, 'status' => 'generated'],
+            'employee' => ['id' => $employee, 'name' => 'E'.$employee, 'branch_id' => 1], 'values' => ['gross_salary' => $gross, 'net_salary' => $net]];
+        $save = fn ($month, $branch, $name, $rows) => MonthlyPayrollRecord::create(['month' => $month, 'branch_id' => $branch, 'branch_name' => $name, 'currency' => '$',
+            'options' => ['loan_amount_source' => MonthlyPayrollLoanService::SOURCE], 'columns' => [], 'rows' => $rows, 'summary' => [], 'generated_by_name' => 'Maker', 'generated_by_type' => 'user']);
+        // Employee 100 was paid after the list was saved.
+        $october = $save('2026-10', 1, 'HQ', [$row($this->october(20)->id, 20, 400, 390), $row($this->october(100)->id, 100, 100, -5)]);
+        $save('2026-09', 1, 'HQ', [$row(9999, 20, 300, 300)]);
+        $save('2026-10', 2, 'Hidden branch', [$row(9998, 21, 700, 700)]);
+        $save('2025-10', 1, 'HQ', [$row(9997, 20, 1, 1)]);
+        $lists = $service->savedLists($this->filters(['branch_id' => 1]), 2026);
+        $this->assertSame(['2026-10', '2026-09'], collect($lists->items())->pluck('record.month')->all());
+        $first = $lists->items()[0];
+        $this->assertSame(['PR-202610-'.sprintf('%04d', $october->id), 2, 1, 1], [$first['number'], $first['summary']['records'], $first['paid'], $first['warnings']]);
+        $this->assertEquals([500, 385], [$first['summary']['gross'], $first['summary']['net']]);
+
+        $root = sys_get_temp_dir().'/monthly-list-layout-'.bin2hex(random_bytes(5));
+        mkdir($root.'/layouts', 0777, true);
+        file_put_contents($root.'/layouts/master.blade.php', '@yield("main-content")');
+        $this->app['view']->getFinder()->prependLocation($root);
+        try {
+            $response = $this->get('/_test/monthly-payroll?view=list&year=2026')->assertOk()->assertSee($first['number'])->assertSee('Paid 1 of 2')
+                ->assertSee('$385.00')->assertSee('Maker')->assertDontSee('Hidden branch');
+            $this->assertSame(2, substr_count($response->getContent(), 'data-payroll-list-row='));
+            $this->assertStringContainsString('month=2026-10&amp;branch_id=1&amp;per_page=all', $response->getContent());
+            $this->get('/_test/monthly-payroll?view=list&year=2024')->assertOk()->assertSee(__('index.monthly_payroll_lists_empty'));
+        } finally {
+            unlink($root.'/layouts/master.blade.php'); rmdir($root.'/layouts'); rmdir($root);
+        }
+        $this->abilities = [];
+        $this->get('/_test/monthly-payroll?view=list')->assertForbidden();
     }
 
     private function loan(array $values = []): int
@@ -877,5 +1174,185 @@ class MonthlyPayrollTest extends TestCase
         $this->assertSame($rows, $record->fresh()->rows);
         $this->assertSame($summary, $record->fresh()->summary);
         $this->assertSame($options, $record->fresh()->options);
+    }
+
+    private function import(string $token, array $rows)
+    {
+        $csv = fopen('php://temp', 'r+');
+        foreach ($rows as $row) fputcsv($csv, $row);
+        rewind($csv);
+        $file = \Illuminate\Http\UploadedFile::fake()->createWithContent('payroll.csv', stream_get_contents($csv));
+        return $this->post('/_test/monthly-payroll/preview/'.$token.'/import', ['file' => $file], ['Accept' => 'application/json']);
+    }
+
+    private function previewValues(string $token, int $employeeId): ?array
+    {
+        $rows = Cache::get('monthly-payroll-preview:'.$token)['payloads'][0]['rows'];
+        return collect($rows)->first(fn ($row) => (int) $row['attributes']['employee_id'] === $employeeId)['values'] ?? null;
+    }
+
+    private function october(int $employeeId): EmployeePayslip
+    {
+        return EmployeePayslip::where('employee_id', $employeeId)->where('salary_cycle', 'monthly')->where('salary_from', '2026-10-01')->firstOrFail();
+    }
+
+    public function test_import_overrides_the_preview_and_save_writes_the_same_values_to_the_payslip(): void
+    {
+        $this->abilities[] = 'edit_payroll';
+        $this->allowMonthlyGeneration(3);
+        $token = $this->previewToken();
+        // 400 gross, 390 net, 10 bonus, 20 absence, 3.5 sell before the import.
+        $this->import($token, [
+            ['username', 'ប្រាក់ខែគោល', 'តម្លើង', 'មកយឺត', 'ពិន័យ', 'លក់', 'ផុស', 'លើកទឹកចិត្ត', 'ធ្វើការ', 'កំណត់ចំណាំ'],
+            ['ky20', '$420', '១៥', '5', '2', '13.5', '', '30', '25.5', 'x'],
+            ['សរុប', '', '', '', '', '', '', '', '', ''],
+        ])->assertUnprocessable(); // The total label is in the username column, so it is not silently dropped.
+        $this->import($token, [
+            ['username', 'ប្រាក់ខែគោល', 'តម្លើង', 'មកយឺត', 'ពិន័យ', 'លក់', 'ផុស', 'លើកទឹកចិត្ត', 'ធ្វើការ', 'កំណត់ចំណាំ'],
+            ['ky20', '$420', '១៥', '5', '2', '13.5', '', '30', '25.5', 'x'],
+        ])->assertRedirect()->assertSessionHas('success', fn ($message) => str_contains($message, 'កំណត់ចំណាំ'));
+        $values = $this->previewValues($token, 20);
+        // Earnings +20 +15 +10 +20 bonus; deductions +5 +2.
+        foreach (['basic_salary' => 420, 'increase' => 15, 'late' => 5, 'penalty' => 2, 'sell' => 13.5, 'bonus' => 30,
+            'present_days' => 25.5, 'deduction' => 27, 'gross_salary' => 465, 'net_salary' => 448] as $field => $expected) {
+            $this->assertEquals($expected, $values[$field], $field);
+        }
+        $root = sys_get_temp_dir().'/monthly-import-layout-'.bin2hex(random_bytes(5));
+        mkdir($root.'/layouts', 0777, true);
+        file_put_contents($root.'/layouts/master.blade.php', '@yield("main-content")');
+        $this->app['view']->getFinder()->prependLocation($root);
+        try {
+            $this->get('/_test/monthly-payroll/preview/'.$token)->assertOk()->assertSee('data-payroll-preview-import', false)
+                ->assertSee(__('index.monthly_payroll_import_badge'))->assertSee('$448.00');
+        } finally {
+            unlink($root.'/layouts/master.blade.php'); rmdir($root.'/layouts'); rmdir($root);
+        }
+        $this->assertNull($values['post']);
+        $this->assertEquals(390, $this->october(20)->net_salary, 'Importing must not save anything');
+        $this->assertDatabaseCount('monthly_payroll_records', 0);
+
+        $this->postJson('/_test/monthly-payroll/preview/'.$token.'/save')->assertRedirect();
+        $record = MonthlyPayrollRecord::firstOrFail();
+        $this->assertEquals($values, collect($record->rows)->firstWhere('employee.id', 20)['values']);
+        $this->assertSame([20], $record->options['imported_employee_ids']);
+        $this->assertEquals(448, $this->october(20)->net_salary);
+        $this->assertEquals(465, $this->october(20)->gross_salary);
+    }
+
+    public function test_import_uses_filled_totals_exactly(): void
+    {
+        $this->october(100)->update(['status' => 'generated']);
+        $this->abilities[] = 'edit_payroll';
+        $this->allowMonthlyGeneration(3);
+        $token = $this->previewToken();
+        $this->import($token, [['លេខ', 'កាត់', 'ប្រាក់សរុប', 'ប្រាក់ត្រូវបើក'], ['KY0020', '8', '1,500.00', '1234.56']])->assertRedirect();
+        $values = $this->previewValues($token, 20);
+        $this->assertEquals([8, 1500, 1234.56], [$values['deduction'], $values['gross_salary'], $values['net_salary']]);
+        // A second file for another employee keeps the first import.
+        $this->import($token, [['username', 'net_salary'], ['staff100', '77']])->assertRedirect();
+        $this->assertEquals(1234.56, $this->previewValues($token, 20)['net_salary']);
+        $this->assertEquals(77, $this->previewValues($token, 100)['net_salary']);
+    }
+
+    public function test_downloaded_template_can_be_imported_unchanged_without_changing_pay(): void
+    {
+        $this->october(100)->update(['status' => 'generated']);
+        $this->abilities[] = 'edit_payroll';
+        $this->allowMonthlyGeneration(4);
+        $token = $this->previewToken();
+        $this->import($token, [['username', 'net_salary'], ['staff100', '77']])->assertRedirect();
+        $before = Cache::get('monthly-payroll-preview:'.$token)['payloads'][0];
+        $path = $this->get('/_test/monthly-payroll/preview/'.$token.'/import-template')->assertOk()->baseResponse->getFile()->getPathname();
+        $upload = new \Illuminate\Http\UploadedFile($path, 'payroll.xlsx', null, null, true);
+        $this->post('/_test/monthly-payroll/preview/'.$token.'/import', ['file' => $upload], ['Accept' => 'application/json'])->assertRedirect();
+        $after = Cache::get('monthly-payroll-preview:'.$token)['payloads'][0];
+        $this->assertCount(2, $after['imports']);
+        $this->assertEquals($before['summary'], $after['summary']);
+        foreach ($before['rows'] as $index => $row) {
+            foreach (['net_salary', 'gross_salary', 'deduction', 'sell', 'bonus'] as $field) {
+                $this->assertEquals($row['values'][$field], $after['rows'][$index]['values'][$field], $field);
+            }
+        }
+        $this->postJson('/_test/monthly-payroll/preview/'.$token.'/save')->assertRedirect();
+        $this->assertEquals(77, $this->october(100)->net_salary);
+    }
+
+    public function test_import_adds_an_employee_that_generation_left_out(): void
+    {
+        DB::table('users')->insert([
+            ['id' => 50, 'name' => 'No attendance', 'username' => 'ky50', 'branch_id' => 1],
+            ['id' => 51, 'name' => 'Elsewhere', 'username' => 'ky51', 'branch_id' => 2],
+        ]);
+        $this->abilities[] = 'edit_payroll';
+        $this->allowMonthlyGeneration(3);
+        $token = $this->previewToken();
+        $this->import($token, [['username', 'basic_salary'], ['ky51', '300']])->assertUnprocessable();
+        $this->import($token, [['username', 'bonus'], ['ky50', '10']])->assertUnprocessable();
+        $this->import($token, [['username', 'basic_salary', 'bonus', 'penalty'], ['ky50', '300', '10', '4']])->assertRedirect();
+        $this->assertEquals(306, $this->previewValues($token, 50)['net_salary']);
+        $this->assertDatabaseMissing('employee_payslips', ['employee_id' => 50]);
+        $this->postJson('/_test/monthly-payroll/preview/'.$token.'/save')->assertRedirect();
+        $this->assertEquals(306, $this->october(50)->net_salary);
+        $this->assertSame([50], MonthlyPayrollRecord::firstOrFail()->options['import_created_employee_ids']);
+    }
+
+    public function test_employees_without_a_salary_are_listed_with_zero_when_they_worked(): void
+    {
+        DB::table('users')->insert([
+            ['id' => 50, 'name' => 'No salary', 'username' => 'ky50', 'branch_id' => 1, 'joining_date' => '2026-01-01', 'is_active' => 1, 'status' => 'verified'],
+            ['id' => 51, 'name' => 'Did not work', 'username' => 'ky51', 'branch_id' => 1, 'joining_date' => '2026-01-01', 'is_active' => 1, 'status' => 'verified'],
+            ['id' => 52, 'name' => 'Inactive', 'username' => 'ky52', 'branch_id' => 1, 'joining_date' => '2026-01-01', 'is_active' => 0, 'status' => 'verified'],
+            ['id' => 53, 'name' => 'Joined later', 'username' => 'ky53', 'branch_id' => 1, 'joining_date' => '2026-11-01', 'is_active' => 1, 'status' => 'verified'],
+            ['id' => 54, 'name' => 'Has salary', 'username' => 'ky54', 'branch_id' => 1, 'joining_date' => '2026-01-01', 'is_active' => 1, 'status' => 'verified'],
+        ]);
+        DB::table('employee_salaries')->insert(['employee_id' => 54, 'monthly_basic_salary' => 100]);
+        foreach ([50, 52, 53, 54] as $id) foreach (['2026-10-05', '2026-10-06', '2026-10-06'] as $date) DB::table('attendances')->insert(['user_id' => $id, 'attendance_date' => $date]);
+        $this->abilities[] = 'edit_payroll';
+        $this->allowMonthlyGeneration(3);
+        $token = $this->previewToken();
+        $values = $this->previewValues($token, 50);
+        $this->assertEquals([0, 0, 0, 2], [$values['gross_salary'], $values['net_salary'], $values['attendance_bonus'], $values['present_days']]);
+        $listed = array_map(fn ($row) => (int) $row['attributes']['employee_id'], Cache::get('monthly-payroll-preview:'.$token)['payloads'][0]['rows']);
+        $this->assertSame([50], array_values(array_intersect([50, 51, 52, 53, 54], $listed)));
+        // A salary can still be entered for the month with the import.
+        $this->import($token, [['username', 'basic_salary'], ['ky50', '300']])->assertRedirect();
+        $this->assertEquals(300, $this->previewValues($token, 50)['net_salary']);
+        $this->postJson('/_test/monthly-payroll/preview/'.$token.'/save')->assertRedirect();
+        $this->assertEquals(300, $this->october(50)->net_salary);
+    }
+
+    public function test_import_rejects_the_whole_file_when_any_row_is_invalid_and_skips_paid_payroll(): void
+    {
+        $this->abilities[] = 'edit_payroll';
+        $this->october(101)->update(['status' => 'paid']);
+        $this->allowMonthlyGeneration(3);
+        $token = $this->previewToken();
+        $head = ['username', 'basic_salary', 'deduction'];
+        foreach ([
+            [$head, ['ky20', 'abc', '']], [$head, ['ky20', '-5', '']], [$head, ['nobody', '5', '']],
+            [$head, ['ky20', '5', ''], ['KY20', '6', '']], [$head, ['ky20', '', '']], [['name', 'x'], ['ky20', '5']],
+            [['username', 'bonus', 'bonus'], ['ky20', '5', '6']],
+        ] as $rows) {
+            $this->import($token, $rows)->assertUnprocessable();
+        }
+        // This reaches the calculation and would make net pay negative.
+        $this->import($token, [$head, ['ky20', '400', '5000']])->assertUnprocessable();
+        $this->assertArrayNotHasKey('imports', Cache::get('monthly-payroll-preview:'.$token)['payloads'][0]);
+        $this->import($token, [$head, ['ky20', '500', ''], ['staff101', '500', '']])->assertRedirect()
+            ->assertSessionHas('success', fn ($message) => str_contains($message, '1 employees were skipped'));
+        $this->assertEquals(100, $this->previewValues($token, 101)['net_salary']);
+        $this->assertEquals(490, $this->previewValues($token, 20)['net_salary']);
+    }
+
+    public function test_import_requires_the_edit_permission_and_the_preview_owner(): void
+    {
+        $this->allowMonthlyGeneration(1);
+        $token = $this->previewToken();
+        $rows = [['username', 'net_salary'], ['ky20', '1']];
+        $this->import($token, $rows)->assertForbidden();
+        $this->getJson('/_test/monthly-payroll/preview/'.$token.'/import-template')->assertForbidden();
+        $this->abilities[] = 'edit_payroll';
+        $this->actingAs(User::findOrFail(20));
+        $this->import($token, $rows)->assertForbidden();
     }
 }

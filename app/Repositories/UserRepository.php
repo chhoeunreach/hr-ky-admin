@@ -503,6 +503,39 @@ class UserRepository
             ->pluck('name', 'id')->toArray();
     }
 
+    /** Columns of the salary list that can be sorted, with the value shown in each. */
+    public const SALARY_SORTS = [
+        'employee' => 'users.name',
+        'working_life' => 'users.joining_date',
+        'salary' => "employee_salaries.annual_salary / (case when employee_salaries.payment_type = 'weekly' then 52.0 else 12.0 end)",
+        'basic_salary' => "case when employee_salaries.payment_type = 'weekly' then employee_salaries.weekly_basic_salary * 1.0 else employee_salaries.monthly_basic_salary * 1.0 end",
+        'allowance' => "case when employee_salaries.payment_type = 'weekly' then employee_salaries.weekly_fixed_allowance * 1.0 else employee_salaries.monthly_fixed_allowance * 1.0 end",
+        'payment_type' => 'employee_salaries.payment_type',
+        'status' => 'case when employee_salaries.id is null then 1 else 0 end',
+        'marital_status' => "nullif(users.marital_status, '')",
+        'salary_cycle' => "nullif(employee_accounts.salary_cycle, '')",
+        'salary_group' => 'salary_groups.name',
+    ];
+
+    private function sortSalaryDirectory($query, ?string $sort, ?string $direction): void
+    {
+        $sort = isset(self::SALARY_SORTS[$sort]) ? $sort : 'employee';
+        $descending = $direction === 'desc';
+        $value = self::SALARY_SORTS[$sort];
+        $bindings = [];
+        if ($sort === 'working_life') {
+            // The longest service has the earliest joining date. A future date is shown as blank.
+            $value = 'case when users.joining_date <= ? then users.joining_date end';
+            $bindings = [today()->toDateString()];
+            $descending = !$descending;
+        }
+        // Blank values stay at the end in both directions.
+        $query->orderByRaw("case when ({$value}) is null then 1 else 0 end", $bindings)
+            ->orderByRaw("({$value}) ".($descending ? 'desc' : 'asc'), $bindings);
+        if ($sort !== 'employee') $query->orderBy('users.name');
+        $query->orderBy('users.id');
+    }
+
     public function getAllVerifiedActiveEmployeeWithSalaryGroup($filterParameters)
     {
 
@@ -554,8 +587,8 @@ class UserRepository
             })
             ->when(($filterParameters['office_time_ids'] ?? null) !== null, function($query) use ($filterParameters){
                 $query->whereIn('users.office_time_id', (array) $filterParameters['office_time_ids']);
-            })
-          ->orderBy('users.name', ($filterParameters['name_direction'] ?? 'asc') === 'desc' ? 'desc' : 'asc')->orderBy('users.id');
+            });
+       $this->sortSalaryDirectory($query, $filterParameters['sort'] ?? null, $filterParameters['direction'] ?? null);
 
        if (($filterParameters['per_page'] ?? 'all') === 'all' || !empty($filterParameters['exporting'])) return $query->get();
        return $query->paginate((int) $filterParameters['per_page'])->withQueryString();

@@ -1,7 +1,6 @@
 @php
-    $printColumns = $columns;
-    $totalWidth = array_sum(array_column($printColumns, 'width'));
-    $money = fn ($amount) => $amount === null || (float) $amount === 0.0 ? '' : $currency.number_format((float) $amount, 2);
+    $printColumns = $service->sheetColumns();
+    $totalWidth = array_sum(array_column($printColumns, 'width')) + array_sum(array_column($printColumns, 'second'));
 @endphp
 <!DOCTYPE html>
 <html lang="{{ app()->getLocale() }}">
@@ -36,6 +35,7 @@
                 @php
                     $employee = $payslip->employee;
                     $values = $service->rowValues($payslip, $commissions[$payslip->employee_id] ?? [], $index + 1);
+                    $sheet = $service->sheetRow($values, $payslip, $currency);
                 @endphp
                 <section class="payroll-employee-block" aria-label="{{ $employee?->name }}">
                     <table class="payroll-sample-table">
@@ -46,10 +46,15 @@
                                     @if($key === 'photo')
                                         <img src="{{ $values['photo'] ?: asset('assets/images/img.png') }}" alt="" width="44" height="57" onerror="this.onerror=null;this.src='{{ asset('assets/images/img.png') }}';">
                                     @else
-                                        {{ $column['format'] === 'money' ? (in_array($key, ['net_salary', 'deduction', 'attendance_bonus']) && $values[$key] !== null ? $currency.number_format((float) $values[$key], 2) : $money($values[$key])) : ($values[$key] ?? '') }}
-                                        @if($key === 'employee' && $employee?->username)<small>{{ $employee->username }}</small>@endif
+                                        {{ $sheet[$key]['text'] }}
+                                        @foreach($sheet[$key]['notes'] ?? [] as $note)
+                                            <small class="deduction-type">{{ $note }}</small>
+                                        @endforeach
                                     @endif
                                 </td>
+                                @if($column['second'])
+                                    <td class="{{ $key === 'leave' ? 'money deduction' : '' }}">{{ $sheet[$key]['second'] }}</td>
+                                @endif
                             @endforeach
                         </tr></tbody>
                     </table>

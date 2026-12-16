@@ -396,6 +396,39 @@ class EmployeeSalaryManagementTest extends TestCase
         $this->assertCount(30, $repository->getAllVerifiedActiveEmployeeWithSalaryGroup(['branch_id' => 1, 'salary_status' => 'missing', 'per_page' => 'all']));
     }
 
+    public function test_salary_directory_sorts_by_every_column_with_blanks_last(): void
+    {
+        $this->setupSalaryDirectory();
+        foreach ([30 => ['monthly', 500, 100], 31 => ['weekly', 150, 20], 32 => ['monthly', 900, 5]] as $id => [$type, $basic, $allowance]) {
+            $key = $type === 'weekly' ? 'weekly' : 'monthly';
+            $this->salary(['employee_id' => $id, 'payment_type' => $type, 'annual_salary' => ($basic + $allowance) * ($key === 'weekly' ? 52 : 12),
+                "{$key}_basic_salary" => $basic, "{$key}_fixed_allowance" => $allowance]);
+        }
+        $today = today();
+        DB::table('users')->where('id', 30)->update(['joining_date' => $today->copy()->subYears(1), 'marital_status' => 'single']);
+        DB::table('users')->where('id', 31)->update(['joining_date' => $today->copy()->subYears(3), 'marital_status' => 'married']);
+        DB::table('users')->where('id', 32)->update(['joining_date' => $today->copy()->addMonth(), 'marital_status' => '']);
+        DB::table('employee_accounts')->insert([['user_id' => 31, 'salary_cycle' => 'monthly'], ['user_id' => 32, 'salary_cycle' => 'weekly']]);
+        $ids = fn ($sort, $direction, $count) => app(\App\Repositories\UserRepository::class)->getAllVerifiedActiveEmployeeWithSalaryGroup(
+            ['branch_id' => 1, 'per_page' => 'all', 'sort' => $sort, 'direction' => $direction])->pluck('employee_id')->take($count)->all();
+        // Employee 20 has basic 800 and allowance 200.
+        $this->assertSame([31, 30, 32, 20], $ids('salary', 'asc', 4));
+        $this->assertSame([20, 32, 30, 31], $ids('salary', 'desc', 4));
+        $this->assertSame([32, 20, 30, 31], $ids('basic_salary', 'desc', 4));
+        $this->assertSame([32, 31, 30, 20], $ids('allowance', 'asc', 4));
+        $this->assertSame([30, 31], $ids('working_life', 'asc', 2));
+        $this->assertSame([31, 30], $ids('working_life', 'desc', 2));
+        $this->assertSame([31], $ids('payment_type', 'desc', 1));
+        $this->assertSame([31, 30], $ids('marital_status', 'asc', 2));
+        $this->assertSame([32, 31], $ids('salary_cycle', 'desc', 2));
+        $this->assertNotContains($ids('status', 'desc', 1)[0], [20, 30, 31, 32]);
+        foreach (array_keys(\App\Repositories\UserRepository::SALARY_SORTS) as $sort) foreach (['asc', 'desc'] as $direction) $this->assertCount(31, $ids($sort, $direction, 99));
+
+        $this->get('/_test/salary-directory?sort=salary&direction=desc&per_page=10', ['X-Salary-Fragment' => '1', 'Accept' => 'application/json'])->assertOk()
+            ->assertSee('aria-sort="descending"', false)->assertSee('id="salarySort-salary_group"', false)->assertSee('name="sort" form="employeeSalaryFilters" value="salary"', false);
+        $this->getJson('/_test/salary-directory?sort=password')->assertUnprocessable();
+    }
+
     public function test_salary_directory_filters_by_office_time_and_lists_office_time_options(): void
     {
         $this->setupSalaryDirectory();
@@ -469,7 +502,7 @@ class EmployeeSalaryManagementTest extends TestCase
         }
     }
 
-    public function test_basic_salary_import_updates_existing_salary_and_recalculates_allowance(): void
+    public function test_basic_salary_import_keeps_increases_and_updates_the_total(): void
     {
         $this->setupSalaryDirectory();
         $this->abilities = ['import_basic_salary'];
@@ -480,8 +513,97 @@ class EmployeeSalaryManagementTest extends TestCase
         $salary = EmployeeSalary::where('employee_id', 20)->firstOrFail();
         $this->assertSame('fixed', $salary->basic_salary_type);
         $this->assertEquals(900, $salary->monthly_basic_salary);
-        $this->assertEquals(12000, $salary->annual_salary);
-        $this->assertEquals(100, $salary->monthly_fixed_allowance);
+        $this->assertEquals(13200, $salary->annual_salary);
+        $this->assertEquals(200, $salary->monthly_fixed_allowance);
+        $this->assertEquals(900, EmployeeProfile::where('employee_id', 20)->value('current_base_salary'));
+    }
+
+    private function importFile(string $url, string $csv, array $data = [])
+    {
+        // The import pop-ups post with fetch and expect JSON.
+        return $this->post($url, $data + ['file' => UploadedFile::fake()->createWithContent('salaries.csv', $csv)], ['Accept' => 'application/json']);
+    }
+
+    public function test_basic_salary_import_repairs_old_records_and_creates_missing_ones(): void
+    {
+        $this->setupSalaryDirectory();
+        $this->abilities = ['import_basic_salary'];
+        // Old records kept the whole salary in the allowance and nothing in the total.
+        EmployeeSalary::where('employee_id', 20)->update(['payroll_type' => 'monthly', 'payment_type' => 'bank', 'annual_salary' => 0,
+            'annual_basic_salary' => 0, 'monthly_basic_salary' => 0, 'basic_salary_type' => 'fixed', 'basic_salary_value' => 0,
+            'monthly_fixed_allowance' => 350, 'annual_fixed_allowance' => 0]);
+        EmployeeSalary::where('employee_id', 21)->delete();
+        User::whereKey(21)->update(['username' => 'ky.employee21', 'branch_id' => 1]);
+        $csv = "username,basic_salary\nky.employee20,350\nky.employee21,280\n";
+        foreach ([1, 2] as $attempt) {
+            $this->importFile('/_test/basic-salary-import', $csv, ['existing_action' => 'overwrite'])->assertOk();
+            foreach ([20 => 350, 21 => 280] as $id => $amount) {
+                $salary = EmployeeSalary::where('employee_id', $id)->sole();
+                $this->assertSame(['annual', 'monthly'], [$salary->payroll_type, $salary->payment_type]);
+                $this->assertEquals([$amount * 12, $amount, 0], [$salary->annual_salary, $salary->monthly_basic_salary, $salary->monthly_fixed_allowance]);
+            }
+        }
+        $this->importFile('/_test/basic-salary-import', "username,basic_salary\nky.employee20,\n", ['existing_action' => 'overwrite'])
+            ->assertOk()->assertJsonPath('message', 'Basic salary import complete. Updated: 0. Skipped: 1.');
+        $this->assertEquals(4200, EmployeeSalary::where('employee_id', 20)->value('annual_salary'));
+    }
+
+    public function test_basic_salary_import_reads_currency_text_and_skips_unknown_employees(): void
+    {
+        $this->setupSalaryDirectory();
+        User::whereKey(21)->update(['username' => 'ky.employee21', 'branch_id' => 1]);
+        $this->abilities = ['import_basic_salary'];
+        app()->setLocale('en');
+        $csv = "username,basic_salary\r\nnobody,\$300.00 \r\nky.employee20,\"\$1,250.50 \"\r\nky.employee21, \$ -   \r\n";
+        $this->importFile('/_test/basic-salary-import', $csv, ['existing_action' => 'overwrite'])->assertOk()
+            ->assertJsonPath('message', 'Basic salary import complete. Updated: 1. Skipped: 1. Skipped 1 rows because the username is inactive or was not found: nobody.');
+        $this->assertEquals(1250.5, EmployeeSalary::where('employee_id', 20)->value('monthly_basic_salary'));
+        foreach (["nobody,300\n", "nobody,300\nky.employee20,abc\n", "ky.employee20,-5\n", "ky.employee20,\"1,2\"\n"] as $rows) {
+            $this->importFile('/_test/basic-salary-import', "username,basic_salary\n".$rows, ['existing_action' => 'overwrite'])->assertUnprocessable();
+        }
+        $this->assertEquals(1250.5, EmployeeSalary::where('employee_id', 20)->value('monthly_basic_salary'));
+    }
+
+    public function test_weekly_basic_salary_import_uses_the_weekly_amount(): void
+    {
+        $this->setupSalaryDirectory();
+        $this->abilities = ['import_basic_salary'];
+        EmployeeSalary::where('employee_id', 20)->update(['payment_type' => 'weekly']);
+        $this->importFile('/_test/basic-salary-import', "username,basic_salary\nky.employee20,100\n", ['existing_action' => 'overwrite'])->assertOk();
+        $salary = EmployeeSalary::where('employee_id', 20)->firstOrFail();
+        $this->assertEquals(100, $salary->weekly_basic_salary);
+        $this->assertEquals(5200, $salary->annual_basic_salary);
+        $this->assertEquals(46.15, $salary->weekly_fixed_allowance);
+    }
+
+    public function test_salary_increase_import_matches_a_manual_increase_and_never_applies_twice(): void
+    {
+        $this->setupSalaryDirectory();
+        $this->abilities = ['import_salary_increase'];
+        EmployeeSalary::where('employee_id', 20)->update(['basic_salary_type' => 'fixed', 'basic_salary_value' => 800]);
+        $csv = "username,increase_amount,effective_at,reason\nky.employee20,30,2026-10-01,Review\n";
+        $this->importFile('/_test/salary-increase-import', $csv)->assertOk()->assertJsonPath('message', 'Salary increases imported: 1.');
+        $salary = EmployeeSalary::where('employee_id', 20)->firstOrFail();
+        $this->assertEquals([800, 230, 12360], [$salary->monthly_basic_salary, $salary->monthly_fixed_allowance, $salary->annual_salary]);
+        $revision = SalaryReviseHistory::where('employee_id', 20)->sole();
+        $this->assertSame('2026-10-01', $revision->date_from);
+        $this->assertEquals(360, $revision->increment_amount);
+        $this->importFile('/_test/salary-increase-import', $csv)->assertOk()
+            ->assertJsonPath('message', 'Salary increases imported: 0. Skipped because they were already recorded: 1 (ky.employee20).');
+        $this->assertEquals(12360, $salary->fresh()->annual_salary);
+        // 46296 is 2026-10-01 in an Excel date cell.
+        $this->importFile('/_test/salary-increase-import', str_replace('2026-10-01', '46296', $csv))->assertOk()->assertJsonPath('message', fn ($message) => str_contains($message, 'imported: 0'));
+        $this->importFile('/_test/salary-increase-import', str_replace('2026-10-01', '2026-10-05', $csv))->assertOk();
+        $this->assertEquals(12720, $salary->fresh()->annual_salary);
+        foreach (['01-10-26', '1/10/2026', '05.10.2026'] as $date) {
+            $this->importFile('/_test/salary-increase-import', str_replace('2026-10-01', $date, $csv))->assertOk()->assertJsonPath('message', fn ($message) => str_contains($message, 'imported: 0'));
+        }
+        foreach (['31-13-26', '2026-13-01', '2026-10-26', 'soon'] as $date) {
+            $this->importFile('/_test/salary-increase-import', str_replace('2026-10-01', $date, $csv))->assertUnprocessable();
+        }
+        EmployeeSalary::where('employee_id', 20)->update(['annual_salary' => 0]);
+        $this->importFile('/_test/salary-increase-import', str_replace('2026-10-01', '2026-10-06', $csv))->assertUnprocessable();
+        $this->assertSame(2, SalaryReviseHistory::count());
     }
 
     public function test_basic_salary_import_can_skip_employees_with_an_existing_basic_salary(): void
@@ -498,7 +620,59 @@ class EmployeeSalaryManagementTest extends TestCase
         $this->assertSame('percent', $salary->basic_salary_type);
     }
 
-    public function test_salary_increase_import_applies_new_basic_salary_and_keeps_exact_timestamps(): void
+    public function test_full_increase_list_replaces_the_recorded_increases_with_automatic_dates(): void
+    {
+        app()->setLocale('en');
+        $this->setupSalaryDirectory();
+        $this->abilities = ['import_salary_increase'];
+        EmployeeSalary::where('employee_id', 20)->update(['basic_salary_type' => 'fixed', 'basic_salary_value' => 800, 'annual_salary' => 9600, 'annual_basic_salary' => 9600,
+            'monthly_basic_salary' => 800, 'monthly_fixed_allowance' => 0, 'annual_fixed_allowance' => 0]);
+        $import = fn ($rows, $type = 'complete') => $this->importFile('/_test/salary-increase-import', "username,increase_amount,effective_at,reason\n".$rows, ['list_type' => $type]);
+        if (!Schema::hasTable('employee_payslips')) {
+            Schema::create('employee_payslips', function (Blueprint $table) {$table->id(); $table->integer('employee_id'); $table->string('status'); $table->date('salary_from');});
+        }
+        $pay = fn () => (float) EmployeeSalary::where('employee_id', 20)->value('monthly_fixed_allowance');
+        $first = "nobody,\$30 ,,\nky.employee20,\$50 ,,\nky.employee20,\$50 ,,\nky.employee20,\$30 ,,Review\n";
+        $import($first)->assertOk()->assertJsonPath('message', fn ($message) => str_contains($message, 'imported: 3.') && str_contains($message, 'nobody'));
+        $this->assertSame(130.0, $pay());
+        // Last month is not paid yet, so the increases count in that payroll. Once it is paid they start this month.
+        $this->assertSame(['2026-09-01'], SalaryReviseHistory::distinct()->pluck('date_from')->all());
+        SalaryReviseHistory::query()->update(['date_from' => '2026-10-20', 'effective_at' => '2026-10-20 00:00:00']);
+        \Illuminate\Support\Facades\DB::table('employee_payslips')->insert(['employee_id' => 20, 'status' => 'paid', 'salary_from' => '2026-09-01']);
+        $import($first)->assertOk();
+        $this->assertSame(['2026-10-01'], SalaryReviseHistory::distinct()->pluck('date_from')->all());
+        // The same list again replaces the records without raising the salary twice, and keeps known dates.
+        SalaryReviseHistory::where('increment_amount', 360)->update(['date_from' => '2026-09-01', 'effective_at' => null]);
+        $import($first)->assertOk()->assertJsonPath('message', fn ($message) => str_contains($message, 'imported: 3.') && str_contains($message, 'Old increases deleted: 3.'));
+        $this->assertSame(130.0, $pay());
+        $this->assertSame(3, SalaryReviseHistory::withTrashed()->count());
+        // Dates of the first list are unknown. A row added to that list later is an increase of this payroll month.
+        $flags = fn () => SalaryReviseHistory::orderBy('id')->get()->map(fn ($row) => [(int) $row->increment_amount, $row->date_automatic])->sort()->values()->all();
+        $this->assertSame([[360, true], [600, true], [600, true]], $flags());
+        $import($first."ky.employee20,\$10,,\n")->assertOk();
+        $this->assertSame([[120, false], [360, true], [600, true], [600, true]], $flags());
+        $import($first."ky.employee20,\$10,,\n")->assertOk();
+        $this->assertSame([120, false], $flags()[0]);
+        $import($first)->assertOk();
+        $import($first)->assertOk();
+        $this->assertSame('2026-09-01', SalaryReviseHistory::where('increment_amount', 360)->value('date_from'));
+        $this->assertSame(3, \App\Models\EmployeeSalaryHistory::where('employee_id', 20)->count());
+        $this->assertCount(3, \App\Models\EmployeeProfileAuditLog::where('action', 'increases_replaced')->latest('id')->first()->old_values['increases']);
+        // A shorter list lowers the salary to basic + that list.
+        $import("ky.employee20,20,,\n")->assertOk();
+        $this->assertSame(20.0, $pay());
+        $this->assertEquals([800, 9840], [EmployeeSalary::where('employee_id', 20)->value('monthly_basic_salary'), EmployeeSalary::where('employee_id', 20)->value('annual_salary')]);
+        // Nothing is deleted when the rows cannot be used or the file is rejected.
+        $import("ky.employee20,50,,\nky.employee20,(\$20),,\n")->assertOk()->assertJsonPath('message', fn ($message) => str_contains($message, 'contains a reduction'));
+        $import("ky.employee20,50,2026-13-01,\n")->assertUnprocessable();
+        $import("ky.employee20,,,\n")->assertOk();
+        $import($first, 'new')->assertUnprocessable();
+        $this->assertSame(20.0, $pay());
+        $import("ky.employee20,\$30,,\n", 'new')->assertOk();
+        $this->assertSame(50.0, $pay());
+    }
+
+    public function test_salary_increase_import_uses_the_recorded_date_when_no_start_date_is_given(): void
     {
         $this->setupSalaryDirectory();
         $this->abilities = ['import_salary_increase'];
@@ -508,10 +682,10 @@ class EmployeeSalaryManagementTest extends TestCase
         $this->post('/_test/salary-increase-import', ['file' => $file])->assertRedirect();
 
         $salary = EmployeeSalary::where('employee_id', 20)->firstOrFail();
-        $this->assertEquals(900, $salary->monthly_basic_salary);
+        $this->assertEquals(880, $salary->monthly_basic_salary);
         $this->assertEquals(13200, $salary->annual_salary);
         $revision = SalaryReviseHistory::where('employee_id', 20)->firstOrFail();
-        $this->assertSame('2026-10-25 12:00:00', $revision->effective_at->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-10-25 08:20:45', $revision->effective_at->format('Y-m-d H:i:s'));
         $this->assertSame('2026-10-25 08:20:45', $revision->recorded_at->format('Y-m-d H:i:s'));
         $this->assertSame('2026-10-25', $revision->date_from);
     }
@@ -997,6 +1171,38 @@ class EmployeeSalaryManagementTest extends TestCase
         $this->assertSame(1, EmployeeSalaryHistory::count());
         $this->assertSame(1, SalaryReviseHistory::count());
         $this->assertSame(1, EmployeeProfileAuditLog::where('action', 'payroll_delete')->count());
+    }
+
+    public function test_selected_salaries_can_be_cleared_with_or_without_the_basic_salary(): void
+    {
+        \Illuminate\Support\Facades\Route::delete('/_test/salary-clear', [EmployeeSalaryController::class, 'clearSalaries']);
+        $this->salary(['basic_salary_type' => 'fixed', 'basic_salary_value' => 800]);
+        app(EmployeeSalaryManagementService::class)->revise($this->increase());
+        $this->abilities = [];
+        $this->deleteJson('/_test/salary-clear', ['employee_ids' => '20', 'scope' => 'all'])->assertForbidden();
+        $this->abilities = ['delete_salary'];
+        $this->deleteJson('/_test/salary-clear', ['employee_ids' => '20;1', 'scope' => 'all'])->assertUnprocessable();
+
+        $this->deleteJson('/_test/salary-clear', ['employee_ids' => '20', 'scope' => 'increases'])->assertOk()
+            ->assertJson(['message' => __('index.salary_clear_done_increases', ['count' => 1])]);
+        $salary = EmployeeSalary::firstOrFail();
+        $this->assertEquals([800, 0, 9600], [$salary->monthly_basic_salary, $salary->monthly_fixed_allowance, $salary->annual_salary]);
+        $this->assertSame([0, 0], [SalaryReviseHistory::count(), EmployeeSalaryHistory::count()]);
+        $this->assertEquals(800, EmployeeProfile::firstOrFail()->current_base_salary);
+        $this->deleteJson('/_test/salary-clear', ['employee_ids' => '20', 'scope' => 'increases'])->assertOk()
+            ->assertJson(['message' => __('index.salary_clear_done_increases', ['count' => 0])]);
+
+        // The whole salary is in the allowance, so it must not be mistaken for an increase.
+        $salary->update(['monthly_basic_salary' => 0, 'annual_basic_salary' => 0, 'monthly_fixed_allowance' => 800]);
+        $this->deleteJson('/_test/salary-clear', ['employee_ids' => '20', 'scope' => 'increases'])->assertOk();
+        $this->assertEquals(800, $salary->fresh()->monthly_fixed_allowance);
+
+        $salary->update(['monthly_basic_salary' => 800, 'annual_basic_salary' => 9600, 'monthly_fixed_allowance' => 0]);
+        app(EmployeeSalaryManagementService::class)->revise($this->increase(['current_salary' => 9600]));
+        $this->deleteJson('/_test/salary-clear', ['employee_ids' => '20', 'scope' => 'all'])->assertOk();
+        $this->assertSame([0, 0, 0], [EmployeeSalary::count(), SalaryReviseHistory::count(), EmployeeSalaryHistory::count()]);
+        $this->assertNull(EmployeeProfile::firstOrFail()->current_base_salary);
+        $this->assertSame(2, EmployeeProfileAuditLog::where('action', 'increases_replaced')->count());
     }
 
     public function test_profile_request_is_pending_and_does_not_accept_spoofed_approvers_or_totals(): void

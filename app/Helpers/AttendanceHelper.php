@@ -569,9 +569,12 @@ class AttendanceHelper
      */
     public static function countWeekdaysInMonth($startDate, $endDate): int
     {
+        // An empty weekend setting means there are no weekend days, not Sunday (0).
         $companyWeekend = Company::pluck('weekend')->first();
-        $weekendValue = str_replace(['[', ']', '"'], '', $companyWeekend);
-        $desiredWeekday = intval($weekendValue);
+        if (is_string($companyWeekend)) {
+            $companyWeekend = json_decode($companyWeekend, true);
+        }
+        $weekendDays = array_map('intval', array_filter((array) $companyWeekend, 'is_numeric'));
 
         $start = date('Y-m-d', strtotime($startDate));
         $end = date('Y-m-d', strtotime($endDate));
@@ -580,7 +583,7 @@ class AttendanceHelper
         while ($start <= $end) {
             $weekday = date('w', strtotime($start));
 
-            if ($weekday == $desiredWeekday) {
+            if (in_array((int) $weekday, $weekendDays, true)) {
                 $count++;
             }
 

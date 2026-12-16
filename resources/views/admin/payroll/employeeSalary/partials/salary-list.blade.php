@@ -6,6 +6,9 @@
                     <span class="directory-count">{{ number_format(method_exists($employeeLists, 'total') ? $employeeLists->total() : $employeeLists->count()) }}</span>
                 </div>
                 <div class="salary-heading-actions">
+                    @can('delete_salary')
+                        <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#employeeSalaryClearModal" data-salary-clear-selected disabled><i data-feather="trash-2"></i>{{ __('index.salary_clear_selected') }} (<span data-salary-selected-count>0</span>)</button>
+                    @endcan
                     @can('import_basic_salary')
                         <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#basicSalaryImportModal"><i data-feather="upload"></i>{{ __('index.employee_basic_salary_import') }}</button>
                     @endcan
@@ -35,7 +38,8 @@
                 </div>
             </div>
             <div class="card-body">
-                <input type="hidden" name="name_direction" form="employeeSalaryFilters" value="{{ $filterParameters['name_direction'] ?? 'asc' }}">
+                <input type="hidden" name="sort" form="employeeSalaryFilters" value="{{ $filterParameters['sort'] }}">
+                <input type="hidden" name="direction" form="employeeSalaryFilters" value="{{ $filterParameters['direction'] }}">
                 @include('admin.payroll.employeeSalary.common.toolkit')
                 @php
                     $rowOffset = method_exists($employeeLists, 'firstItem') ? ($employeeLists->firstItem() ?? 1) : 1;
@@ -45,21 +49,29 @@
                         <thead>
                         <tr>
                             @foreach($salaryColumns as $column => $label)
+                                @php
+                                    $sortable = isset(\App\Repositories\UserRepository::SALARY_SORTS[$column]);
+                                    $sorted = $filterParameters['sort'] === $column;
+                                    $nextDirection = $sorted && $filterParameters['direction'] === 'asc' ? 'desc' : 'asc';
+                                @endphp
                                 <th data-salary-column="{{ $column }}" data-default-visible="{{ in_array($column, $defaultSalaryColumns, true) ? '1' : '0' }}"
-                                    @if($column === 'employee') aria-sort="{{ ($filterParameters['name_direction'] ?? 'asc') === 'desc' ? 'descending' : 'ascending' }}" @endif
+                                    @if($sortable) aria-sort="{{ $sorted ? ($filterParameters['direction'] === 'desc' ? 'descending' : 'ascending') : 'none' }}" @endif
                                     @if(!in_array($column, $defaultSalaryColumns, true)) hidden @endif
                                     @class(['text-end' => in_array($column, ['salary', 'basic_salary', 'allowance'], true)])>
-                                    @if($column === 'employee')
-                                        <a id="salaryNameSort" class="salary-name-sort" data-salary-sort="{{ ($filterParameters['name_direction'] ?? 'asc') === 'desc' ? 'asc' : 'desc' }}"
-                                           href="{{ route('admin.employee-salaries.index', array_merge(request()->except(['page', 'export', 'columns', 'orientation']), ['name_direction' => ($filterParameters['name_direction'] ?? 'asc') === 'desc' ? 'asc' : 'desc'])) }}">
-                                            {{ $label }} <span aria-hidden="true">{{ ($filterParameters['name_direction'] ?? 'asc') === 'desc' ? '↓' : '↑' }}</span>
-                                        </a>
+                                    @if($sortable)
+                                        <a id="salarySort-{{ $column }}" class="salary-column-sort" data-salary-sort="{{ $column }}" data-direction="{{ $nextDirection }}"
+                                           href="{{ route('admin.employee-salaries.index', array_merge(request()->except(['page', 'export', 'columns', 'orientation']), ['sort' => $column, 'direction' => $nextDirection])) }}">{{ $label }}</a>
                                     @else
                                         {{ $label }}
                                     @endif
                                 </th>
                             @endforeach
-                            <th class="text-center">{{ __('index.action') }}</th>
+                            <th class="text-center text-nowrap">
+                                @can('delete_salary')
+                                    <input type="checkbox" class="form-check-input me-1" id="salarySelectAll" title="{{ __('index.select_all') }}" aria-label="{{ __('index.select_all') }}">
+                                @endcan
+                                {{ __('index.action') }}
+                            </th>
                         </tr>
                         </thead>
                         <tbody>
@@ -130,7 +142,10 @@
                                 @endif
                             </td>
                             <td class="text-center" hidden>{{ $value->salary_group_name ?: '—' }}</td>
-                            <td class="text-center">
+                            <td class="text-center text-nowrap">
+                                @can('delete_salary')
+                                    <input type="checkbox" class="form-check-input me-1" data-salary-select value="{{ $value->employee_id }}" aria-label="{{ __('index.select') }} {{ $value->employee_name }}">
+                                @endcan
                                 <button class="btn btn-outline-secondary btn-sm" type="button" id="payslipDropdown{{ $value->employee_id }}"
                                     data-bs-toggle="dropdown"
                                     aria-expanded="false"
@@ -181,8 +196,8 @@
                                             @endcan
                                                 @can('delete_salary')
                                                     <li>
-                                                        <button type="button" class="dropdown-item py-2 text-danger" data-bs-toggle="modal" data-bs-target="#employeeSalaryDeleteModal"
-                                                                data-delete-url="{{ route('admin.employee-salaries.delete-salary', $value->employee_id) }}" data-employee-name="{{ $value->employee_name }}">{{ __('index.delete') }}</button>
+                                                        <button type="button" class="dropdown-item py-2 text-danger" data-bs-toggle="modal" data-bs-target="#employeeSalaryClearModal"
+                                                                data-employee-id="{{ $value->employee_id }}" data-employee-name="{{ $value->employee_name }}">{{ __('index.salary_clear_selected') }}</button>
                                                     </li>
                                                 @endcan
                                         @endif

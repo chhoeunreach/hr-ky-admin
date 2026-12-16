@@ -5,6 +5,7 @@ namespace App\Repositories;
 
 use App\Models\EmployeeSalary;
 use App\Models\SalaryReviseHistory;
+use App\Services\Payroll\PayrollRuleService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -30,7 +31,8 @@ class EmployeeSalaryRepository
             ->join('users', 'employee_salaries.employee_id', 'users.id')
             ->where('users.is_active', 1)
             ->where('users.status', '=', 'verified')
-            ->where('users.joining_date', '<=', $endOfMonth)
+            ->where(fn ($query) => $query->where('users.joining_date', '<=', $endOfMonth)
+                ->when(app(PayrollRuleService::class)->get('include_without_joining_date'), fn ($query) => $query->orWhereNull('users.joining_date')))
             ->when(isset($filterData['branch_id']), function($query) use ($filterData){
                 $query->where('users.branch_id', $filterData['branch_id']);
             })

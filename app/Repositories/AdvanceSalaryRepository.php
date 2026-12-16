@@ -210,6 +210,17 @@ class AdvanceSalaryRepository
     }
 
 
+    /** Unpaid approved loans released from the first to the last day, both included. */
+    public function getUnsettledReleasedBetween($employeeId, string $firstDay, string $lastDay)
+    {
+        return AdvanceSalary::where('employee_id', $employeeId)
+            ->where('is_settled', 0)
+            ->where('status', 'approved')
+            ->where('amount_granted_date', '>=', date('Y-m-d', strtotime($firstDay)))
+            ->where('amount_granted_date', '<', date('Y-m-d', strtotime("{$lastDay} +1 day")))
+            ->get(['id', 'released_amount']);
+    }
+
     public function getEmployeeApprovedAdvanceSalaryList($employeeId,$firstDay,$days)
     {
         $targetDate = date('Y-m-d', strtotime("{$firstDay} -{$days} days"));

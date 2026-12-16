@@ -28,14 +28,13 @@
                             <label class="form-label" for="salaryIncreaseFile">{{ __('index.file') }}</label>
                             <input class="form-control" id="salaryIncreaseFile" type="file" name="file" accept=".csv,.xlsx,.txt" required>
                         </div>
+                        @include('admin.payroll.employeeSalary.partials.salary-increase-import-fields', ['prefix' => 'salaryIncrease'])
                         <div class="d-flex gap-2">
                             <button class="btn btn-primary" type="submit">{{ __('index.import') }}</button>
                             <a class="btn btn-outline-secondary" href="{{ asset('templates/employee_salary_increase_import_template.csv') }}" download>{{ __('index.download') }} CSV</a>
                         </div>
                     </form>
                 @endif
-                <hr>
-                <p class="small text-muted mb-0">Columns: <code>username</code>, <code>increase_amount</code>, <code>recorded_at</code>, <code>reason</code>. recorded_at uses ISO 8601 with an explicit UTC offset. The effective time defaults to import time; revised salary, increment totals, percentages, and full history are calculated automatically.</p>
             </div>
         </div>
     </section>

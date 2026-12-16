@@ -578,8 +578,18 @@ Route::group([
         Route::get('monthly-payroll', [MonthlyPayrollController::class, 'index'])->name('monthly-payroll.index');
         Route::post('monthly-payroll/{payslipId}/incentive', [MonthlyPayrollController::class, 'updateIncentive'])->whereNumber('payslipId')->name('monthly-payroll.incentive');
         Route::post('monthly-payroll/generate', [MonthlyPayrollController::class, 'generate'])->name('monthly-payroll.generate');
+        Route::post('monthly-payroll/records/{recordId}/regenerate', [MonthlyPayrollController::class, 'regenerate'])->whereNumber('recordId')->name('monthly-payroll.regenerate');
         Route::get('monthly-payroll/preview/{token}', [MonthlyPayrollController::class, 'preview'])->name('monthly-payroll.preview');
+        Route::get('monthly-payroll/preview/{token}/import-template', [MonthlyPayrollController::class, 'importTemplate'])->name('monthly-payroll.preview.import-template');
+        Route::post('monthly-payroll/preview/{token}/import', [MonthlyPayrollController::class, 'importPreview'])->name('monthly-payroll.preview.import');
         Route::post('monthly-payroll/preview/{token}/save', [MonthlyPayrollController::class, 'savePreview'])->name('monthly-payroll.preview.save');
+
+        /** Rest days allowed per month */
+        Route::get('monthly-rest-days', [\App\Http\Controllers\Web\MonthlyRestDayController::class, 'index'])->name('monthly-rest-days.index');
+        Route::put('monthly-rest-days', [\App\Http\Controllers\Web\MonthlyRestDayController::class, 'update'])->name('monthly-rest-days.update');
+        Route::put('monthly-rest-days/conditions', [\App\Http\Controllers\Web\MonthlyRestDayController::class, 'updateConditions'])->name('monthly-rest-days.conditions');
+        Route::post('monthly-rest-days/rules', [\App\Http\Controllers\Web\MonthlyRestDayController::class, 'storeRule'])->name('monthly-rest-days.rules.store');
+        Route::delete('monthly-rest-days/rules/{rule}', [\App\Http\Controllers\Web\MonthlyRestDayController::class, 'destroyRule'])->whereNumber('rule')->name('monthly-rest-days.rules.destroy');
 
         /** Payday Queue & Waiting Management System */
         Route::get('payroll-queue', [PayrollQueueController::class, 'index'])->name('payroll-queue.index');
@@ -806,8 +816,10 @@ Route::group([
         Route::get('employee-salaries/payroll/{payslipId}/print', [EmployeeSalaryController::class, 'printPayslip'])->name('employee-salary.payroll-print');
         Route::get('employee-salaries/payroll/{payslipId}/edit', [EmployeeSalaryController::class, 'editPayroll'])->name('employee-salary.payroll-edit');
         Route::put('employee-salaries/payroll/{payslipId}/update', [EmployeeSalaryController::class, 'updatePayroll'])->name('employee-salary.payroll-update');
+        Route::delete('employee-salaries/payroll/bulk-delete', [EmployeeSalaryController::class, 'bulkDeletePayroll'])->name('employee-salary.payroll-bulk-delete');
         Route::delete('employee-salaries/payroll/{payslipId}/delete', [EmployeeSalaryController::class, 'deletePayroll'])->name('employee-salary.payroll-delete');
 
+        Route::delete('employee-salaries/clear', [EmployeeSalaryController::class, 'clearSalaries'])->name('employee-salaries.clear');
         Route::get('employee-salaries/salary/create/{employeeId}', [EmployeeSalaryController::class, 'createSalary'])->name('employee-salaries.add');
         Route::post('employee-salaries/salary/{employeeId}', [EmployeeSalaryController::class, 'saveSalary'])->name('employee-salaries.store-salary');
         Route::get('employee-salaries/salary/edit/{employeeId}', [EmployeeSalaryController::class, 'editSalary'])->name('employee-salaries.edit-salary');

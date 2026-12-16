@@ -32,17 +32,20 @@ class MonthlyAttendanceBonusTest extends TestCase
         $this->travelTo(now()->setDate(2026, 11, 1)->startOfDay());
         Schema::create('users', function (Blueprint $t) {
             $t->id(); $t->string('name'); $t->string('username')->nullable(); $t->string('employee_code')->nullable();
-            $t->integer('company_id'); $t->integer('branch_id'); $t->integer('department_id'); $t->integer('post_id');
-            $t->date('joining_date')->nullable(); $t->softDeletes();
+            $t->integer('company_id'); $t->integer('branch_id'); $t->integer('department_id'); $t->integer('post_id'); $t->integer('office_time_id')->nullable();
+            $t->date('joining_date')->nullable(); $t->integer('is_active')->default(1); $t->string('status')->default('verified'); $t->softDeletes();
         });
         Schema::create('companies', function (Blueprint $t) { $t->id(); $t->text('weekend'); });
         Schema::create('branches', function (Blueprint $t) { $t->id(); $t->string('name'); });
         Schema::create('posts', function (Blueprint $t) { $t->id(); $t->string('post_name'); });
         Schema::create('departments', function (Blueprint $t) { $t->id(); $t->string('dept_name'); });
         Schema::create('attendances', function (Blueprint $t) {
-            $t->id(); $t->integer('user_id'); $t->date('attendance_date'); $t->integer('attendance_status');
+            $t->id(); $t->integer('user_id'); $t->date('attendance_date'); $t->integer('attendance_status'); $t->integer('office_time_id')->nullable();
             foreach (['check_in_at', 'check_out_at', 'night_checkin', 'night_checkout'] as $field) $t->string($field)->nullable();
         });
+        Schema::create('employee_salaries', function (Blueprint $t) { $t->id(); $t->integer('employee_id'); $t->decimal('monthly_basic_salary', 15, 2); $t->decimal('monthly_fixed_allowance', 15, 2); });
+        Schema::create('salary_revise_histories', function (Blueprint $t) { $t->id(); $t->integer('employee_id'); $t->date('date_from'); $t->decimal('base_monthly_salary', 15, 2); $t->decimal('base_monthly_allowance', 15, 2); });
+        Schema::create('office_times', function (Blueprint $t) { $t->id(); $t->string('opening_time'); $t->string('closing_time'); });
         Schema::create('holidays', function (Blueprint $t) { $t->id(); $t->integer('company_id'); $t->integer('is_active'); $t->date('event_date'); });
         Schema::create('leave_types', function (Blueprint $t) { $t->id(); $t->string('name'); $t->string('slug'); });
         Schema::create('leave_requests_master', function (Blueprint $t) {
@@ -114,6 +117,36 @@ class MonthlyAttendanceBonusTest extends TestCase
         DB::table('attendances')->where('attendance_date', '2026-10-02')->update(['check_out_at' => '17:00:00', 'attendance_status' => 0]);
         $this->assertSame(0.0, $this->amount());
         DB::table('attendances')->where('attendance_date', '2026-10-02')->delete();
+        $this->assertSame(0.0, $this->amount());
+    }
+
+    public function test_conditions_change_amounts_and_requirements(): void
+    {
+        Schema::create('monthly_rest_day_settings', function (Blueprint $t) { $t->id(); $t->integer('enabled')->default(1); $t->string('start_month')->default('2026-10'); $t->text('rules')->nullable(); $t->string('updated_by')->nullable(); $t->timestamps(); });
+        Schema::table('employee_payslips', function (Blueprint $t) { if (!Schema::hasColumn('employee_payslips', 'rest_day_details')) $t->text('rest_day_details')->nullable(); });
+        DB::table('monthly_rest_day_settings')->insert(['id' => 1]);
+        $rules = fn (array $changes) => app(\App\Services\Payroll\PayrollRuleService::class)->save($changes, 'test');
+        $this->assertSame(20.0, $this->amount());
+        $rules(['bonus_default' => 25, 'bonus_rates' => []]);
+        $this->assertSame(25.0, $this->amount());
+        $rules(['bonus_rates' => [['match' => 'department', 'text' => 'Sal', 'amount' => 40]]]);
+        $this->assertSame(40.0, $this->amount());
+        $rules(['reward' => 'extra']);
+        $this->assertSame(0.0, $this->amount());
+        DB::table('attendances')->where('attendance_date', '2026-10-05')->update(['check_out_at' => null]);
+        $rules([]);
+        $this->assertSame(0.0, $this->amount());
+        $rules(['bonus_missed_days' => 1]);
+        $this->assertSame(20.0, $this->amount());
+        $rules(['bonus_require_checkout' => false]);
+        $this->assertSame(20.0, $this->amount());
+        DB::table('time_leaves')->insert(['requested_by' => 20, 'issue_date' => '2026-10-07', 'status' => 'approved']);
+        $this->assertSame(0.0, $this->amount());
+        $rules(['bonus_require_checkout' => false, 'bonus_allow_time_leave' => true]);
+        DB::table('leave_types')->insert(['id' => 1, 'name' => 'Day Off', 'slug' => 'day-off']);
+        DB::table('leave_requests_master')->insert(['requested_by' => 20, 'leave_type_id' => 1, 'leave_from' => '2026-10-06', 'leave_to' => '2026-10-06', 'status' => 'approved']);
+        $this->assertSame(20.0, $this->amount());
+        $rules(['bonus_require_checkout' => false, 'bonus_max_day_off' => 0]);
         $this->assertSame(0.0, $this->amount());
     }
 

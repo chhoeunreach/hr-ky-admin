@@ -6,6 +6,7 @@ use App\Helpers\AppHelper;
 
 use App\Enum\PayslipStatusEnum;
 use App\Models\EmployeePayslip;
+use App\Services\Payroll\MonthlyRestDayService;
 use Illuminate\Support\Facades\DB;
 
 class EmployeePayslipRepository
@@ -108,6 +109,10 @@ class EmployeePayslipRepository
             ->leftJoin('over_time_settings','over_time_employees.over_time_setting_id','over_time_settings.id')
             ->leftJoin('salary_revise_histories', 'employee_payslips.employee_id', '=', 'salary_revise_histories.employee_id');
 
+
+        if (app(MonthlyRestDayService::class)->ready()) {
+            $employeePayslipData->addSelect('employee_payslips.rest_day_details');
+        }
 
         if(!empty($payslipId)){
             $employeePayslipData = $employeePayslipData->where('employee_payslips.id',$payslipId)->first();

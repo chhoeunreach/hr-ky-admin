@@ -297,7 +297,7 @@
                                         <div class="col-lg-8">
                                             <small style="color:#e82e5f;">{{ __('index.deduction') }}*</small><br><label class="mb-0 fw-bold">{{ __('index.absent') }}</label>
                                             @if($payrollData['payslipData']->salary_cycle == 'monthly')
-                                                {{ __('index.absent_deduction_formula') }}
+                                                @include('admin.payroll.restDays.deductions', ['payslip' => $payrollData['payslipData']])
                                             @else
                                                 {{ __('index.weekly_absent_deduction_formula') }}
                                             @endif

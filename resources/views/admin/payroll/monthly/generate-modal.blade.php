@@ -8,6 +8,7 @@
             <div class="modal-header"><h5 class="modal-title" id="monthlyPayrollGenerateTitle">{{ __('index.monthly_payroll_generate_preview') }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ __('index.close') }}"></button></div>
             <div class="modal-body">
                 <p class="text-muted small">{{ __('index.monthly_payroll_generate_help') }}</p>
+                @can('edit_payroll')<p class="text-muted small">{{ __('index.monthly_payroll_import_hint') }}</p>@endcan
                 <div class="row g-3 mb-3">
                     <div class="col-sm-6"><label for="generatePayrollMonth" class="form-label">{{ __('index.month') }}</label><input id="generatePayrollMonth" type="month" name="month" class="form-control" value="{{ old('month', $filters['month']) }}" required></div>
                     <fieldset class="col-12">

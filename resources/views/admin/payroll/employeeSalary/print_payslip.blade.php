@@ -214,6 +214,9 @@
                     <th>{{ __('index.weekend') }}</th>
                     <td>{{ $payrollData['payslipData']->weekends }}</td>
                 </tr>
+                @if($payrollData['payslipData']->rest_day_details)
+                <tr><td colspan="12">@include('admin.payroll.restDays.summary', ['restDays' => $payrollData['payslipData']->rest_day_details])</td></tr>
+                @endif
             @endif
 
 
@@ -375,7 +378,7 @@
             <tr>
                 <th>{{ __('index.absent_deduction') }}<span style="font-weight: normal">
                             @if($payrollData['payslipData']->salary_cycle == 'monthly')
-                            {{ __('index.absent_deduction_formula') }}
+                            @include('admin.payroll.restDays.deductions', ['payslip' => $payrollData['payslipData']])
                         @else
                             {{ __('index.weekly_absent_deduction_formula') }}
                         @endif</span>

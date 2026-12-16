@@ -600,8 +600,18 @@ class GeneratePayrollService
                         $unpaidLeaveDays = $leaveData->where('leave_type', 'unpaid')->sum('total_days');
                         $totalAbsentLeaveFee = 0;
                         $absentDays = 0;
+                        $restDayService = app(MonthlyRestDayService::class);
+                        $restDays = null;
+                        if (!$isBsEnabled && $employeePayrollData[0]->payroll_type != 'hourly') {
+                            $restDays = $restDayService->calculate((int) $employee->employee_id,
+                                date('Y-m', strtotime($firstDay)), (float) $monthlyBasicSalary + (float) $monthlyFixedAllowance);
+                        }
                         if (isset($filterData['attendance'])) {
-                            if($employeePayrollData[0]->payroll_type == 'hourly'){
+                            if ($restDays !== null) {
+                                // Covers every day not worked, including unpaid leave.
+                                $absentDays = $restDays['excess'] + $restDays['not_employed'];
+                                $totalAbsentLeaveFee = $restDays['deduction'];
+                            }elseif($employeePayrollData[0]->payroll_type == 'hourly'){
 
                                 $lessWorkHours = $monthlyWorkingHours - ($monthlyWorkedHours/60);
 
@@ -612,6 +622,8 @@ class GeneratePayrollService
                                 }else{
                                     $absentDays = $attendanceData['totalAbsent'];
                                 }
+                                // Working on a leave day must not become negative absence, which would add pay.
+                                $absentDays = max(0, $absentDays);
 
                                 $totalAbsentLeaveFee = ($deductionFee * $absentDays)
                                     + MonthlyUnpaidLeaveCalculator::amount((float) $grossSalary, (float) $unpaidLeaveDays);
@@ -626,6 +638,7 @@ class GeneratePayrollService
                             }
 
                         }
+                        $monthSalary += $restDays['extra_amount'] ?? 0;
 
                         /** adjust absent days as paid */
 //                            if ($filterData['absent_paid'] == 1) {
@@ -686,7 +699,7 @@ class GeneratePayrollService
                         $totalAdvanceSalary = 0;
                         $advanceSalaryIds = [];
                         if ($filterData['include_advance_salary'] == 1) {
-                            $advanceSalary = $this->advanceSalaryService->getEmployeeApprovedAdvanceSalaries($employee->employee_id,$firstDay,30);
+                            $advanceSalary = $this->advanceSalaryService->getEmployeeAdvancesReleasedBetween($employee->employee_id, $firstDay, $lastDay);
                             $totalAdvanceSalary = $advanceSalary->sum('released_amount'); // Sum of total_expense
                             $advanceSalaryIds = $advanceSalary->pluck('id')->toArray(); // Array of TADA ids
                             $monthSalary -= $totalAdvanceSalary;
@@ -748,6 +761,10 @@ class GeneratePayrollService
                             'pf_contribution'=>$pfContribution,
                         ];
 
+                        if ($restDayService->ready()) {
+                            $employeePayslipData['rest_day_details'] = $restDays;
+                        }
+
                         $employeePaySlip = $this->payslipRepository->getEmployeePayslipData($employee->employee_id, $firstDay, $lastDay);
 
 
@@ -799,6 +816,10 @@ class GeneratePayrollService
                                         $this->additionalRepository->store($employeePayslipDetail);
 
                                     }
+                                }
+
+                                if ($restDays !== null) {
+                                    $restDayService->addEarning($employeeSalaryData, $restDays);
                                 }
 
                             }
