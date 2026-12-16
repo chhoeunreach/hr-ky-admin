@@ -95,7 +95,7 @@ class AttendanceMonthlyLateExcuseTest extends TestCase
         foreach (range(101, 130) as $id) DB::table('users')->insert(['id' => $id, 'company_id' => 1, 'status' => 'verified', 'is_active' => 1, 'name' => 'Same name']);
 
         $chunk = function (int $offset, int $limit): array {
-            $request = \Illuminate\Http\Request::create('/', 'GET', ['month' => '2026-10', 'offset' => $offset, 'limit' => $limit]);
+            $request = \Illuminate\Http\Request::create('/', 'GET', ['month' => '2026-10', 'per_page' => 'all', 'offset' => $offset, 'limit' => $limit]);
             $html = app(AttendanceMonthlyController::class)->index($request)->getContent();
             preg_match_all('/data-monthly-employee-row="(\d+)"/', $html, $ids);
             preg_match_all('/monthly-row-number-value">(\d+)</', $html, $numbers);

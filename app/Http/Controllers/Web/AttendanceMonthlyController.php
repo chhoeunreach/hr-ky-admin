@@ -49,7 +49,7 @@ class AttendanceMonthlyController extends Controller
             'department_id' => $departmentIds,
             'shift_id' => $shiftIds,
             'search' => trim((string) $request->query('search', '')),
-            'per_page' => $request->query('per_page', 'all'),
+            'per_page' => $request->query('per_page', 25),
         ];
 
         $filter['per_page'] = $this->resolvePerPage($filter['per_page']);
