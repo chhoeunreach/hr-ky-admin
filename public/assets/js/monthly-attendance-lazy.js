@@ -117,7 +117,7 @@ window.createMonthlyRowLoader = function ({ onRowsAdded }) {
             if (entries.some((entry) => entry.isIntersecting)) {
                 loadMore();
             }
-        }, { rootMargin: '600px 0px' });
+        }, { rootMargin: '1500px 0px' });
         watch();
     };
 

@@ -13,3 +13,10 @@
 
     RewriteRule ^ index.php [L]
 </IfModule>
+
+# Compress pages and assets; large tables shrink to a small fraction of their size.
+<IfModule mod_deflate.c>
+    <IfModule mod_filter.c>
+        AddOutputFilterByType DEFLATE text/html text/css text/plain application/javascript text/javascript application/json image/svg+xml
+    </IfModule>
+</IfModule>

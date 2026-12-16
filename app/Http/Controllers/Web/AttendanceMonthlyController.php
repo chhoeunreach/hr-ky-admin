@@ -118,20 +118,32 @@ class AttendanceMonthlyController extends Controller
             return $this->exportBonusXlsx($rows, $month);
         }
 
-        if ($filter['per_page'] === 'all' && $request->query('offset') !== null) {
-            return $this->lazyRows($request, $filter, $month);
-        }
+        $summaryPending = false;
 
         if ($filter['per_page'] === 'all') {
-            // Totals cover every employee; only the first rows are rendered, the rest load on scroll.
-            $employees = $this->filteredEmployees($filter)->get();
-            $rows = $this->buildRows($employees, $month);
-            $summary = $this->summary($rows);
+            if ($request->query('offset') !== null) {
+                return $this->lazyRows($request, $filter, $month);
+            }
+
+            if ($request->boolean('summary')) {
+                return view('admin.attendance.partials.monthly-summary', [
+                    'summary' => $this->summary($this->buildRows($this->filteredEmployees($filter)->get(), $month)),
+                    'calendarDays' => $this->calendarDays($month),
+                    'month' => $month,
+                ]);
+            }
+
+            // Only the first rows are built here; the others load on scroll and the totals when they are opened.
             $employeeRow = (int) $request->query('employee_row');
-            $visibleRows = $employeeRow > 0
-                ? $rows->filter(fn ($row) => (int) $row['employee']->id === $employeeRow)
-                : $rows->take(self::LAZY_ROWS);
-            $monthlyRows = new LengthAwarePaginator($visibleRows->values(), $rows->count(), self::LAZY_ROWS, 1);
+            $total = $this->filteredEmployees($filter)->count();
+            $employees = $this->filteredEmployees($filter)
+                ->when($employeeRow > 0, fn ($query) => $query->whereKey($employeeRow))
+                ->limit(self::LAZY_ROWS)
+                ->get();
+            $rows = $this->buildRows($employees, $month);
+            $summaryPending = $employees->count() < $total;
+            $summary = $this->summary($rows, $total);
+            $monthlyRows = new LengthAwarePaginator($rows->values(), $total, self::LAZY_ROWS, 1);
         } else {
             $employees = $this->filteredEmployees($filter)
                 ->paginate($filter['per_page'])
@@ -154,8 +166,12 @@ class AttendanceMonthlyController extends Controller
             ->orderBy('name')
             ->pluck('name', 'id');
 
+        $rowsHtml = $this->renderRows($monthlyRows, $monthlyRows->firstItem() ?? 1, $summary['employees'], $month);
+
         return view('admin.attendance.monthly', compact(
             'monthlyRows',
+            'rowsHtml',
+            'summaryPending',
             'calendarDays',
             'summary',
             'filter',
@@ -173,12 +189,20 @@ class AttendanceMonthlyController extends Controller
         $limit = max(1, min(100, (int) $request->query('limit', self::LAZY_ROWS)));
         $employees = $this->filteredEmployees($filter);
 
-        return view('admin.attendance.partials.monthly-rows', [
-            'totalEmployees' => (clone $employees)->count(),
-            'rows' => $this->buildRows($employees->offset($offset)->limit($limit)->get(), $month),
-            'rowStart' => $offset + 1,
-            'month' => $month,
-        ]);
+        return response($this->renderRows(
+            $this->buildRows($employees->clone()->offset($offset)->limit($limit)->get(), $month),
+            $offset + 1,
+            $employees->count(),
+            $month
+        ));
+    }
+
+    private function renderRows(iterable $rows, int $rowStart, int $totalEmployees, Carbon $month): string
+    {
+        $html = view('admin.attendance.partials.monthly-rows', compact('rows', 'rowStart', 'totalEmployees', 'month'))->render();
+
+        // Indentation is about a third of these very repetitive rows.
+        return preg_replace('/\s*\n\s*/', "\n", $html) ?? $html;
     }
 
     public function filterOptions(Request $request)
