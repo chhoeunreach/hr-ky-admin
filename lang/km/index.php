@@ -2915,6 +2915,7 @@ return [
     'choose_employee_from_list' => 'ជ្រើសរើសបុគ្គលិកពីបញ្ជី',
     'select_conversation_start_chat' => 'ជ្រើសរើសការសន្ទនាពីខាងឆ្វេងដើម្បីចាប់ផ្តើមជជែក។',
     'loading_more' => 'កំពុងផ្ទុកបន្ថែម...',
+    'load_more_failed_retry' => 'ផ្ទុកបន្ថែមមិនបាន។ សូមព្យាយាមម្ដងទៀត',
     'end_of_list' => 'ចុងបញ្ចប់នៃបញ្ជី',
 
     /* D Card Print Studio */

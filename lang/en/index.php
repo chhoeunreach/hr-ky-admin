@@ -2845,6 +2845,7 @@ return [
     'choose_employee_from_list' => 'Choose an employee from the list',
     'select_conversation_start_chat' => 'Select a conversation from the left to start chatting.',
     'loading_more' => 'Loading more...',
+    'load_more_failed_retry' => 'Could not load more. Try again',
     'end_of_list' => 'End of list',
 
     /* D Card Print Studio */

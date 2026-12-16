@@ -31,6 +31,9 @@ class AttendanceMonthlyController extends Controller
 {
     use \App\Services\Attendance\MonthlyAttendanceRules;
 
+    /** Employees rendered at a time when "All" rows load on scroll. */
+    private const LAZY_ROWS = 25;
+
     public function index(Request $request)
     {
         $this->authorizeMonthlyAttendance();
@@ -46,7 +49,7 @@ class AttendanceMonthlyController extends Controller
             'department_id' => $departmentIds,
             'shift_id' => $shiftIds,
             'search' => trim((string) $request->query('search', '')),
-            'per_page' => $request->query('per_page', 25),
+            'per_page' => $request->query('per_page', 'all'),
         ];
 
         $filter['per_page'] = $this->resolvePerPage($filter['per_page']);
@@ -115,11 +118,20 @@ class AttendanceMonthlyController extends Controller
             return $this->exportBonusXlsx($rows, $month);
         }
 
+        if ($filter['per_page'] === 'all' && $request->query('offset') !== null) {
+            return $this->lazyRows($request, $filter, $month);
+        }
+
         if ($filter['per_page'] === 'all') {
+            // Totals cover every employee; only the first rows are rendered, the rest load on scroll.
             $employees = $this->filteredEmployees($filter)->get();
             $rows = $this->buildRows($employees, $month);
             $summary = $this->summary($rows);
-            $monthlyRows = $this->paginateRows($rows, $filter['per_page']);
+            $employeeRow = (int) $request->query('employee_row');
+            $visibleRows = $employeeRow > 0
+                ? $rows->filter(fn ($row) => (int) $row['employee']->id === $employeeRow)
+                : $rows->take(self::LAZY_ROWS);
+            $monthlyRows = new LengthAwarePaginator($visibleRows->values(), $rows->count(), self::LAZY_ROWS, 1);
         } else {
             $employees = $this->filteredEmployees($filter)
                 ->paginate($filter['per_page'])
@@ -153,6 +165,20 @@ class AttendanceMonthlyController extends Controller
             'shifts',
             'leaveTypes'
         ));
+    }
+
+    private function lazyRows(Request $request, array $filter, Carbon $month)
+    {
+        $offset = max(0, (int) $request->query('offset'));
+        $limit = max(1, min(100, (int) $request->query('limit', self::LAZY_ROWS)));
+        $employees = $this->filteredEmployees($filter);
+
+        return view('admin.attendance.partials.monthly-rows', [
+            'totalEmployees' => (clone $employees)->count(),
+            'rows' => $this->buildRows($employees->offset($offset)->limit($limit)->get(), $month),
+            'rowStart' => $offset + 1,
+            'month' => $month,
+        ]);
     }
 
     public function filterOptions(Request $request)
@@ -302,7 +328,8 @@ class AttendanceMonthlyController extends Controller
                         ->orWhere('username', 'like', $search);
                 });
             })
-            ->orderBy('name');
+            ->orderBy('name')
+            ->orderBy('id');
     }
 
     private function buildRows(Collection $employees, Carbon $month): Collection
@@ -1043,26 +1070,6 @@ class AttendanceMonthlyController extends Controller
         $perPage = (int) $perPage;
 
         return in_array($perPage, [10, 25, 50, 100], true) ? $perPage : 25;
-    }
-
-    private function paginateRows(Collection $rows, int|string $perPage): LengthAwarePaginator
-    {
-        if ($perPage === 'all') {
-            $paginator = new LengthAwarePaginator($rows->values(), $rows->count(), max($rows->count(), 1), 1, [
-                'path' => request()->url(),
-            ]);
-
-            return $paginator->withQueryString();
-        }
-
-        $page = LengthAwarePaginator::resolveCurrentPage();
-        $items = $rows->slice(($page - 1) * $perPage, $perPage)->values();
-
-        $paginator = new LengthAwarePaginator($items, $rows->count(), $perPage, $page, [
-            'path' => request()->url(),
-        ]);
-
-        return $paginator->withQueryString();
     }
 
     private function paginateRowsForEmployees(Collection $rows, LengthAwarePaginator $employees): LengthAwarePaginator
