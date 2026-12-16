@@ -77,36 +77,102 @@ class PresenceTelegramTest extends TestCase
         $this->presence = app(PresenceService::class);
     }
 
-    public function test_outside_alert_retries_the_failed_pin_and_links_to_the_employee_map(): void
+    public function test_outside_alert_is_one_named_map_and_only_retries_the_chat_that_failed(): void
     {
-        $pinsForSecondChat = 0;
-        Http::fake(function (Request $request) use (&$pinsForSecondChat) {
-            if (str_ends_with($request->url(), '/sendLocation') && (string) $request['chat_id'] === '-1002') {
-                if (++$pinsForSecondChat === 1) {
-                    return Http::response(['ok' => false, 'description' => 'Temporary failure'], 500);
-                }
-            }
-
-            return Http::response(['ok' => true, 'result' => ['message_id' => 1]]);
+        $secondChatFails = true;
+        Http::fake(function (Request $request) use (&$secondChatFails) {
+            return $secondChatFails && (string) $request['chat_id'] === '-1002'
+                ? Http::response(['ok' => false, 'description' => 'Temporary failure'], 500)
+                : Http::response(['ok' => true, 'result' => ['message_id' => 1]]);
         });
 
         $result = $this->presence->handlePing($this->employee, 11.56, 104.92, 10);
         $this->assertSame('outside', $result['status']);
         $this->assertNull(EmployeePresenceEvent::sole()->telegram_sent_at);
         $this->assertNull(EmployeePresenceState::sole()->outside_alerted_at);
-        Http::assertSentCount(4);
+        // One map for the first chat; a map and its text fallback for the failing chat.
+        $this->assertSame([['sendVenue', '-1001'], ['sendVenue', '-1002'], ['sendMessage', '-1002']], $this->sentCalls());
+        Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/sendVenue')
+            && $request['title'] === '⚠️ Test employee'
+            && str_contains($request['address'], '1112m / រង្វង់ 100m')
+            && str_contains($request['address'], 'Office')
+            && $request['reply_markup']['inline_keyboard'][0][0]['url'] === route('admin.live-map', ['employee_id' => 9, 'date' => '2026-12-10']));
 
+        $secondChatFails = false;
         $this->travel(61)->seconds();
         $this->assertSame(1, $this->presence->sweep()['outside_alerts']);
         $this->assertNotNull(EmployeePresenceEvent::sole()->telegram_sent_at);
         $this->assertNotNull(EmployeePresenceState::sole()->outside_alerted_at);
-        Http::assertSentCount(5);
-        Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/sendMessage')
-            && str_contains($request['text'], e(route('admin.live-map', ['employee_id' => 9, 'date' => '2026-12-10']))));
+        $this->assertSame(['sendVenue', '-1002'], $this->sentCalls()[3]);
 
         $this->presence->handlePing($this->employee, 11.57, 104.92, 10);
         $this->assertSame(0, $this->presence->sweep()['outside_alerts']);
-        Http::assertSentCount(5);
+        Http::assertSentCount(4);
+    }
+
+    public function test_returned_and_signal_lost_alerts_are_single_maps_naming_the_employee(): void
+    {
+        Http::fake(['*' => Http::response(['ok' => true, 'result' => ['message_id' => 1]])]);
+        $this->subscribeOneChat();
+
+        $this->presence->handlePing($this->employee, 11.56, 104.92, 10);
+        $this->travel(25)->minutes();
+        $this->presence->handlePing($this->employee, 11.55, 104.92, 10);
+        $this->travel(31)->minutes();
+        $this->assertSame(1, $this->presence->sweep()['signal_lost_alerts']);
+
+        $this->assertSame(array_fill(0, 3, ['sendVenue', '-1001']), $this->sentCalls());
+        Http::assertSent(fn (Request $request) => $request['title'] === '✅ Test employee'
+            && str_contains($request['address'], 'នៅក្រៅ 25 នាទី'));
+        Http::assertSent(fn (Request $request) => $request['title'] === '📵 Test employee'
+            && str_contains($request['address'], 'ទីតាំងចុងក្រោយ 10:25'));
+    }
+
+    public function test_rejected_map_falls_back_to_one_text_message_with_a_map_link(): void
+    {
+        $this->subscribeOneChat();
+        DB::table('users')->update(['name' => 'A & <B>']);
+        Http::fake(fn (Request $request) => str_ends_with($request->url(), '/sendVenue')
+            ? Http::response(['ok' => false, 'description' => 'Bad Request: BUTTON_URL_INVALID'], 400)
+            : Http::response(['ok' => true, 'result' => ['message_id' => 1]]));
+
+        $this->presence->handlePing($this->employee->fresh(), 11.56, 104.92, 10);
+
+        $this->assertSame([['sendVenue', '-1001'], ['sendMessage', '-1001']], $this->sentCalls());
+        $this->assertNotNull(EmployeePresenceEvent::sole()->telegram_sent_at);
+        Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/sendMessage')
+            && str_contains($request['text'], 'A &amp; &lt;B&gt;')
+            && str_contains($request['text'], 'maps?q=11.56,104.92')
+            && str_contains($request['text'], e(route('admin.live-map', ['employee_id' => 9, 'date' => '2026-12-10']))));
+    }
+
+    public function test_chat_with_locations_turned_off_receives_only_text(): void
+    {
+        Http::fake(['*' => Http::response(['ok' => true, 'result' => ['message_id' => 1]])]);
+        $this->subscribeOneChat(sendLocation: 0);
+
+        $this->presence->handlePing($this->employee, 11.56, 104.92, 10);
+
+        $this->assertSame([['sendMessage', '-1001']], $this->sentCalls());
+        Http::assertNotSent(fn (Request $request) => str_contains($request['text'], 'maps?q='));
+    }
+
+    private function subscribeOneChat(int $sendLocation = 1): void
+    {
+        DB::table('telegram_groups')->update([
+            'chat_ids' => json_encode(['-1001']),
+            'event_keys' => json_encode([
+                TelegramGroup::EVENT_PRESENCE_OUTSIDE_ZONE,
+                TelegramGroup::EVENT_PRESENCE_RETURNED,
+                TelegramGroup::EVENT_PRESENCE_SIGNAL_LOST,
+            ]),
+            'send_location' => $sendLocation,
+        ]);
+    }
+
+    private function sentCalls(): array
+    {
+        return Http::recorded()->map(fn (array $call) => [basename($call[0]->url()), (string) $call[0]['chat_id']])->values()->all();
     }
 
     public function test_sweep_skips_an_open_attendance_after_working_hours(): void

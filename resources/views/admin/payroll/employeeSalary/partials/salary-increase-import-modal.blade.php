@@ -27,6 +27,7 @@
                                 <label class="form-label" for="salaryIncreaseImportFile">{{ __('index.file') }}</label>
                                 <input class="form-control" id="salaryIncreaseImportFile" type="file" name="file" accept=".csv,.xlsx,.txt" required>
                             </div>
+                            @include('admin.payroll.employeeSalary.partials.salary-increase-import-fields', ['prefix' => 'salaryIncreaseModal'])
                             <p class="small text-muted">{{ __('index.salary_increase_import_help') }}</p>
                             <p class="small mb-2">{{ __('index.salary_increase_import_history_note') }}</p>
                             <a href="{{ asset('templates/employee_salary_increase_import_template.csv') }}" download>{{ __('index.download') }} CSV</a>

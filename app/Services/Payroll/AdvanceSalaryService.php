@@ -3,6 +3,7 @@
 namespace App\Services\Payroll;
 
 use App\Models\AdvanceSalaryAttachment;
+use App\Models\EmployeePayslip;
 use App\Repositories\AdvanceSalaryAttachmentRepository;
 use App\Repositories\AdvanceSalaryRepository;
 use App\Traits\ImageService;
@@ -223,6 +224,20 @@ class AdvanceSalaryService
     public function advanceSalarySettlement($employeePaySlipDetail, $updateData)
     {
        return $this->advanceSalaryRepo->settlement($employeePaySlipDetail, $updateData);
+    }
+
+    /** A loan is deducted from the salary of the month it was released in. */
+    public function getEmployeeAdvancesReleasedBetween($employeeId, string $firstDay, string $lastDay)
+    {
+        $rules = app(PayrollRuleService::class)->all();
+        if ($rules['loan'] !== 'carry') return $this->advanceSalaryRepo->getUnsettledReleasedBetween($employeeId, $firstDay, $lastDay);
+
+        // Older loans are included, except those that another payslip of the employee already deducts.
+        $from = min($rules['loan_from'] ? $rules['loan_from'].'-01' : '1970-01-01', date('Y-m-d', strtotime($firstDay)));
+        $deducted = EmployeePayslip::withoutGlobalScopes()->where('employee_id', $employeeId)->whereNotNull('advance_salary_ids')
+            ->where('salary_from', '!=', date('Y-m-d', strtotime($firstDay)))
+            ->get(['id', 'advance_salary_ids'])->flatMap(fn ($payslip) => (array) $payslip->advance_salary_ids)->all();
+        return $this->advanceSalaryRepo->getUnsettledReleasedBetween($employeeId, $from, $lastDay)->whereNotIn('id', $deducted)->values();
     }
 
     public function getEmployeeApprovedAdvanceSalaries($employeeId,$firstDay, $days)

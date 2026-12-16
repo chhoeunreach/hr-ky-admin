@@ -119,3 +119,83 @@ manual លើកទឹកចិត្ត bonus. Preview rolls these changes back
 reviewed amount. Paid/locked payslips and existing saved monthly records retain
 their recorded amounts. The live report displays recorded amounts until a new
 preview is generated; viewing a report never changes salary.
+
+## Import into a preview
+
+Users who also have `edit_payroll` can correct a generated preview from Excel or
+CSV before saving: **Generate Preview → Download Excel → edit → Import → review →
+Save payroll**. Rows match by `username` and/or លេខ; headings may be the Khmer
+report labels or the column keys.
+
+- A blank cell keeps the generated value. Changed earnings and deductions move
+  gross and net by the difference.
+- Filled ប្រាក់សរុប, ប្រាក់ត្រូវបើក and កាត់ cells are used exactly. They are blank
+  in the downloaded file so that they recalculate.
+- ខ្ចីលុយ is never imported; it comes from released loans.
+- A verified, active employee of a previewed branch who was left out (for example
+  without attendance) is added when ប្រាក់ខែគោល or ប្រាក់ត្រូវបើក is given.
+- Saved, locked and paid payroll is skipped. Any invalid row rejects the file.
+- A later file replaces only the employees it contains. A new preview starts
+  without imports.
+
+Save writes the imported amounts to the payslip (`queue_payroll_adjustments`,
+gross, net and bonus) and to the monthly record, whose options list
+`imported_employee_ids` and `import_created_employee_ids`.
+
+## Monthly rest days
+
+`Payroll > Payroll Policy Panel` (`manage_monthly_rest_days`) sets how many days an employee may rest in a month.
+Run `php artisan migrate` first. The rule is created switched off, and payroll keeps the earlier calculation until it is enabled.
+
+- Allowance: employee exception for the month, then employee exception for every month, then month rule, then the default (2).
+  It is prorated for the part of the month the employee was employed.
+- Days not worked: every employed day without attendance, whatever the leave type. Company weekends and public holidays do not count.
+- Fewer days than allowed: (basic + increases) / 30 x unused days x multiplier, stored as the `ប្រាក់ថ្ងៃថែម` earning.
+  It is used only when that policy is chosen, instead of the `មិនឈប់` bonus. Nothing is paid until the month has ended.
+- Day Off and paid leave (leave type with `leave_allocated` above 0) are never deducted, even above the allowance. They do reduce the extra days.
+- Unpaid leave and absence: (basic + increases) / 30 x days left after the allowance not used by Day Off, stored in `absent_deduction`. It replaces the earlier absence and unpaid leave deductions.
+- That deduction is listed by type: unpaid leave, absence without leave, and days outside employment. If the amount is later edited or imported, only the total is shown.
+- Hourly and weekly payroll do not use the rule.
+- The figures used are saved in `employee_payslips.rest_day_details`. Existing payslips are not recalculated by a monthly run.
+
+## Payroll conditions
+
+The same page holds the other conditions of the monthly payroll, stored as JSON in `monthly_rest_day_settings.rules` and read through `PayrollRuleService`. Anything not changed uses `PayrollRuleService::defaults()`, so the numbers in this document are the defaults. Editing needs `manage_monthly_rest_days` and access to every branch.
+
+- Reward, one of two: the fixed `មិនឈប់` bonus (default), or unused rest days x daily rate x multiplier. Months before the rest day start month always use the bonus.
+- Bonus: standard amount, amounts by position (exact) or department (contains), whether check-out is needed, whether time leave cancels it, days without a full scan, maximum Day Off days.
+- Rest day calculation: salary divisor (0 = days in the month), pay deducted per unpaid leave, absence and extra Day Off day, rounding of each deduction type and of the extra pay. Days outside employment always use the days in the month.
+- Loans: released in the month (default), or also older unsettled loans that no other payslip of the employee deducts, optionally from a given month.
+- Increases imported without a date, minutes before a check-in is late, and employees without a joining date.
+
+Conditions apply when payroll is generated. Saved records and payslips are not recalculated; a preview opened before a change has to be generated again.
+
+## Row order, salary parts and warnings
+
+Rows are ordered by department name (departments repeat per branch, so the name is used, not the id), then employee. Employees without a department come last. Screen, preview, print, CSV and Excel share this order.
+
+Basic salary and increase are the amounts in force at the end of the month. They are shown only when they add up to the gross on the payslip; otherwise the cells stay blank. Records saved before this change stay blank.
+
+Basic salary (ប្រាក់ខែគោល) includes every increase of earlier months. An increase whose start date is in the month is shown apart as តម្លើងថ្មី and is not part of the basic salary shown. Screen, print, CSV, Excel and the import use these two amounts. Increases imported without a date have `salary_revise_histories.date_automatic` set and count as earlier ones, except a row that is new in a later full list or in a list of new increases.
+
+Employees who attended in the month but have no salary are added with zero amounts and no full-month bonus. After their salary is entered, delete and generate the list again, or import the amount into the preview.
+
+The list warns about negative net pay, zero gross, and active employees who attended in the month but have no row (no salary, or no joining date, which the generator requires).
+
+Approved loans that are not settled are deducted from the salary of the month they were released in. Older unsettled loans are not carried into later months. Increases imported without a start date count from the previous month until the employee's payslip for that month is approved or paid, then from the current month.
+
+A saved list also warns when the salary set for an employee no longer matches the list, as long as the payslip is still `generated`.
+
+## Delete and generate again
+
+A saved record can be recalculated with its own settings (requires `generate_payroll` and `delete_payroll`). The button opens a preview; the old record and its payslips are deleted only in the transaction that saves the new one. It is refused when any payslip is in review, approved or paid.
+
+Generating a month that is already saved does the same for users with `delete_payroll`, when one branch is chosen or the salaries of that branch changed after it was saved. Lists with approved or paid payslips are shown as saved.
+
+## Pay sheet
+
+The screen and the printed page/PDF use `sheetColumns()` and `sheetRow()` in `MonthlyPayrollReportService`. CSV and Excel keep the 28 detail columns, and so do saved records and the import.
+
+Each row adds up to net pay. An amount without its own column is printed as "ផ្សេងៗ" in the last cell. The loan cell is the amount deducted, not the amount released. Scan counts come from `MonthlyAttendanceCountService`: early is before opening, late is more than 15 minutes after opening, early out is before closing and late scan is after closing. They are saved with the record; older records read them from attendance.
+
+`?view=list` shows one row per saved record (month and branch) with totals, payment progress read from the payslips, and links to the full list, print and Excel.

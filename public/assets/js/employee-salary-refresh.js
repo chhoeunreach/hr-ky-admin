@@ -91,7 +91,8 @@
         if (sort) {
             event.preventDefault();
             const url = formUrl();
-            url.searchParams.set('name_direction', sort.dataset.salarySort);
+            url.searchParams.set('sort', sort.dataset.salarySort);
+            url.searchParams.set('direction', sort.dataset.direction);
             refresh(url);
             return;
         }

@@ -1,9 +1,11 @@
 (() => {
     const save = document.querySelector('[data-payroll-preview-save]');
-    save?.addEventListener('submit', () => {
-        save.querySelector('[type="submit"]').disabled = true;
-        save.setAttribute('aria-busy', 'true');
-    });
+    const importer = document.querySelector('[data-payroll-preview-import]');
+    // Importing and saving use the same preview, so only one may be submitted.
+    [save, importer].forEach(target => target?.addEventListener('submit', () => {
+        [save, importer].forEach(item => { if (item) item.querySelector('[type="submit"]').disabled = true; });
+        target.setAttribute('aria-busy', 'true');
+    }));
     const modal = document.getElementById('monthlyPayrollGenerateModal');
     const form = modal?.querySelector('[data-payroll-generate-form]');
     if (!modal || !form) return;

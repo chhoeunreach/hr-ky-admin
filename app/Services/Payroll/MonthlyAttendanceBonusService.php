@@ -14,12 +14,16 @@ class MonthlyAttendanceBonusService
 {
     private const NAMES = ['មិនឈប់', 'attendance bonus'];
 
+    public function __construct(private PayrollRuleService $rules, private MonthlyRestDayService $restDays) {}
+
     public function rate(string $position, string $department): float
     {
+        $rules = $this->rules->all();
         $position = trim($position);
-        if ($position === 'ថ្នាក់ដឹកនាំ') return 50.0;
-        if ($position === 'ប្រធាន' || str_contains($department, 'ជាង')) return 30.0;
-        return 20.0;
+        foreach ($rules['bonus_rates'] as $rate) {
+            if ($rate['match'] === 'position' ? $position === $rate['text'] : str_contains($department, $rate['text'])) return (float) $rate['amount'];
+        }
+        return (float) $rules['bonus_default'];
     }
 
     public function amount(User $employee, string $month): float
@@ -27,8 +31,11 @@ class MonthlyAttendanceBonusService
         $start = Carbon::createFromFormat('!Y-m', $month)->startOfMonth();
         $end = $start->copy()->endOfMonth();
         // A partially completed month is not a full month, even with no absence so far.
-        if ($end->isFuture() || !$employee->company_id || !$employee->joining_date
-            || Carbon::parse($employee->joining_date)->gt($start)) return 0.0;
+        if ($end->isFuture() || !$employee->company_id) return 0.0;
+        $rules = $this->rules->all();
+        if ($employee->joining_date ? Carbon::parse($employee->joining_date)->gt($start) : !$rules['include_without_joining_date']) return 0.0;
+        // Unused rest days are paid instead of the bonus, in the months that use the rest day calculation.
+        if ($rules['reward'] === 'extra' && $this->restDays->appliesTo($month)) return 0.0;
 
         $weekends = DB::table('companies')->where('id', $employee->company_id)->value('weekend');
         if ($weekends === null) return 0.0;
@@ -45,7 +52,7 @@ class MonthlyAttendanceBonusService
             ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()])->get()
             ->groupBy(fn ($row) => Carbon::parse($row->attendance_date)->toDateString());
 
-        $workingDays = 0;
+        $workingDays = $daysOff = $missed = 0;
         for ($day = $start->copy(); $day->lte($end); $day->addDay()) {
             $date = $day->toDateString();
             if (in_array($day->dayOfWeek, $weekends, true) || in_array($date, $holidays, true)) continue;
@@ -53,12 +60,17 @@ class MonthlyAttendanceBonusService
             // An approved scheduled day off is not an absence or a leave day.
             $dayOff = $dayLeaves->contains(fn ($leave) => $leave->status === 'approved'
                 && (str_contains(mb_strtolower($leave->name ?? ''), 'day off') || $leave->slug === 'day-off'));
-            if ($dayOff) continue;
+            if ($dayOff) {
+                if ($rules['bonus_max_day_off'] !== null && ++$daysOff > $rules['bonus_max_day_off']) return 0.0;
+                continue;
+            }
             $workingDays++;
-            if ($dayLeaves->isNotEmpty() || in_array($date, $timeLeaves, true)) return 0.0;
+            if ($dayLeaves->isNotEmpty() || (!$rules['bonus_allow_time_leave'] && in_array($date, $timeLeaves, true))) return 0.0;
             $rows = $attendances->get($date, collect());
             if (!$rows->contains(fn ($row) => $row->check_in_at || $row->night_checkin)
-                || !$rows->contains(fn ($row) => $row->check_out_at || $row->night_checkout)) return 0.0;
+                || ($rules['bonus_require_checkout'] && !$rows->contains(fn ($row) => $row->check_out_at || $row->night_checkout))) {
+                if (++$missed > $rules['bonus_missed_days']) return 0.0;
+            }
         }
         if (!$workingDays) return 0.0;
         return $this->rate((string) $employee->post?->post_name, (string) $employee->department?->dept_name);

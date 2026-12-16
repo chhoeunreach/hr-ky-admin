@@ -151,7 +151,7 @@ class PresenceService
             if ($state->outside_since && $state->outside_alerted_at) {
                 $minutes = (int)$state->outside_since->diffInMinutes($now);
                 $event = $this->event($user,$attendance->id,'presence_returned',$now,$latitude,$longitude,$distance,$minutes);
-                $this->notify($event,$user,TelegramGroup::EVENT_PRESENCE_RETURNED,'✅ ត្រឡប់ចូលរង្វង់ការងារ​វិញ');
+                $this->notify($event, $user, TelegramGroup::EVENT_PRESENCE_RETURNED, '✅', 'ត្រឡប់ចូលរង្វង់ការងារវិញ', ["⏱ នៅក្រៅ {$minutes} នាទី"]);
             }
             $state->outside_since = null;
             $state->outside_alerted_at = null;
@@ -367,7 +367,8 @@ class PresenceService
             if (!$state->last_ping_at || $state->signal_lost_alerted_at || $state->last_ping_at->gt(now()->subMinutes($settings['signal_lost_minutes']))) continue;
             $state->signal_lost_alerted_at=now(); $state->save();
             $event=$this->event($state->user,$state->attendance_id,'presence_signal_lost',now(),$state->last_latitude,$state->last_longitude,$state->last_distance_m);
-            $this->notify($event,$state->user,TelegramGroup::EVENT_PRESENCE_SIGNAL_LOST,'📵 <b>បាត់សញ្ញាទីតាំងក្នុងម៉ោងការងារ</b>' . "\n👤 ".e($state->user->name));
+            $this->notify($event, $state->user, TelegramGroup::EVENT_PRESENCE_SIGNAL_LOST, '📵', 'បាត់សញ្ញាទីតាំងក្នុងម៉ោងការងារ',
+                ['🕑 ទីតាំងចុងក្រោយ ' . $state->last_ping_at->format('H:i')]);
             $counts['signal_lost_alerts']++;
         }
         return $counts;
@@ -416,15 +417,14 @@ class PresenceService
                 return false;
             }
 
-            $message = '⚠️ <b>ចេញក្រៅរង្វង់ការងារ</b>' . "\n👤 " . e($user->name)
-                . "\n📏 ចម្ងាយ {$event->distance_m}m / រង្វង់ {$current->allowed_radius_m}m";
             $date = $now->toDateString();
             $trackingUrl = route('admin.live-map', [
                 'employee_id' => $user->id,
                 'date' => AppHelper::ifDateInBsEnabled() ? AppHelper::dateInYmdFormatEngToNep($date) : $date,
             ]);
 
-            if (!$this->notify($event, $user, TelegramGroup::EVENT_PRESENCE_OUTSIDE_ZONE, $message, $trackingUrl, "presence-event:{$event->id}")) {
+            if (!$this->notify($event, $user, TelegramGroup::EVENT_PRESENCE_OUTSIDE_ZONE, '⚠️', 'ចេញក្រៅរង្វង់ការងារ',
+                ["📏 ចម្ងាយ {$event->distance_m}m / រង្វង់ {$current->allowed_radius_m}m"], $trackingUrl, "presence-event:{$event->id}")) {
                 return false;
             }
 
@@ -509,12 +509,18 @@ class PresenceService
         return EmployeePresenceEvent::create(['user_id'=>$user->id,'attendance_id'=>$attendanceId,'event_type'=>$type,'occurred_at'=>$at,'latitude'=>$lat,'longitude'=>$lon,'distance_m'=>$distance,'outside_minutes'=>$minutes]);
     }
 
-    protected function notify(EmployeePresenceEvent $event, User $user, string $key, string $message, ?string $trackingUrl = null, ?string $deliveryKey = null): bool
+    /** The map card names the employee; the text version is used when a chat has maps off or the card fails. */
+    protected function notify(EmployeePresenceEvent $event, User $user, string $key, string $icon, string $headline, array $details, ?string $trackingUrl = null, ?string $deliveryKey = null): bool
     {
         try {
+            if ($user->branch?->name) {
+                $details[] = '🏢 ' . $user->branch->name;
+            }
+            $message = "{$icon} <b>{$headline}</b>\n👤 " . implode("\n", array_map('e', [$user->name, ...$details]));
+            $venue = ['title' => "{$icon} {$user->name}", 'address' => implode(' · ', [$headline, ...$details])];
             $sent = $this->telegram->sendToAction($key, $message, 'HTML', $user->branch?->name,
                 $user->department?->dept_name, $event->latitude, $event->longitude,
-                trackingUrl: $trackingUrl, deliveryKey: $deliveryKey);
+                trackingUrl: $trackingUrl, deliveryKey: $deliveryKey, venue: $venue);
             if ($sent) {
                 $event->forceFill(['telegram_sent_at'=>now()])->save();
                 return true;

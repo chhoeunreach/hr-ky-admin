@@ -13,6 +13,7 @@
             <a class="btn btn-primary btn-sm" href="{{ route('admin.payroll-queue.index', ['month' => $filters['month'], 'branch_id' => $filters['branch_id']]) }}">
                 <i data-feather="users" class="me-1"></i>{{ __('index.payroll_queue_system') }}
             </a>
+            @can('manage_monthly_rest_days')<a class="btn btn-outline-primary btn-sm" href="{{ route('admin.monthly-rest-days.index') }}"><i data-feather="settings" class="me-1"></i>{{ __('rest_days.title') }}</a>@endcan
             @can('view_payroll_list')<a class="btn btn-outline-primary btn-sm" href="{{ route('admin.employee-salary.payroll') }}">{{ __('index.monthly_payroll_manage') }}</a>@endcan
         </div>
     </div>

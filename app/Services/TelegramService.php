@@ -56,7 +56,8 @@ class TelegramService
         array $photoPaths = [],
         ?string $trackingUrl = null,
         array $additionalBranchNames = [],
-        ?string $deliveryKey = null
+        ?string $deliveryKey = null,
+        ?array $venue = null
     ): bool {
         $branchName = trim((string) $branchName);
         $departmentName = trim((string) $departmentName);
@@ -80,7 +81,28 @@ class TelegramService
             $topicId = $recipient['topic_id'] ?? $recipient['group']?->topic_id;
             $recipientKey = $deliveryKey === null ? null
                 : 'telegram:delivery:' . $deliveryKey . ':' . hash('sha256', "{$chatId}:{$topicId}");
+            $sendVenue = $venue !== null && $latitude !== null && $longitude !== null && $recipient['send_location'];
+            if ($sendVenue) {
+                if ($recipientKey !== null && Cache::has($recipientKey . ':message')) {
+                    continue;
+                }
+                $button = ($recipient['send_tracking_link'] ?? true) && (string) $trackingUrl !== ''
+                    ? ['text' => implode(' ', $this->trackingLabel($actionKey)), 'url' => $trackingUrl]
+                    : null;
+                if ($this->sendVenue($chatId, $latitude, $longitude, $venue['title'], $venue['address'], $topicId, $button)) {
+                    if ($recipientKey !== null) {
+                        Cache::put($recipientKey . ':message', true, now()->addDay());
+                    }
+                    continue;
+                }
+            }
+
             $text = $messageText;
+            if ($sendVenue) {
+                // The map card failed: deliver one text message that still carries the location.
+                $mapUrl = "https://www.google.com/maps?q={$latitude},{$longitude}";
+                $text .= "\n🗺 " . ($parseMode === 'HTML' ? "<a href=\"{$mapUrl}\">បើកផែនទី Google Maps</a>" : $mapUrl);
+            }
             if ($recipient['send_location'] && $mapLink !== null) {
                 $text .= "\n" . $mapLink;
             }
@@ -100,7 +122,7 @@ class TelegramService
             }
             $allOk = $allOk && $messageOk;
 
-            if ($latitude !== null && $longitude !== null && $recipient['send_location']) {
+            if (!$sendVenue && $latitude !== null && $longitude !== null && $recipient['send_location']) {
                 if ($recipientKey === null) {
                     $this->sendLocationPin($chatId, $latitude, $longitude, $topicId);
                 } elseif ($messageOk && !Cache::has($recipientKey . ':pin')) {
@@ -285,15 +307,7 @@ class TelegramService
             return null;
         }
 
-        $isDelivery = $actionKey === TelegramGroup::ACTION_DELIVERY
-            || TelegramGroup::parentActionForEvent($actionKey) === TelegramGroup::ACTION_DELIVERY;
-        // Go Out links are also attached to attendance scans made during a Go Out trip.
-        [$icon, $label] = $isDelivery
-            ? ['📍', 'តាមដានការដឹកជញ្ជូន (Live tracking)']
-            : ['🧭', 'តាមដានការងារចេញក្រៅ (Live tracking)'];
-        if ($actionKey === TelegramGroup::EVENT_PRESENCE_OUTSIDE_ZONE) {
-            [$icon, $label] = ['📍', 'តាមដានទីតាំងបុគ្គលិក (Live tracking)'];
-        }
+        [$icon, $label] = $this->trackingLabel($actionKey);
 
         if ($parseMode !== 'HTML') {
             return "{$icon} {$label}: {$trackingUrl}";
@@ -302,6 +316,21 @@ class TelegramService
         $url = $this->escapeHtml($trackingUrl);
 
         return "{$icon} <a href=\"{$url}\">{$label}</a>";
+    }
+
+    private function trackingLabel(string $actionKey): array
+    {
+        if ($actionKey === TelegramGroup::EVENT_PRESENCE_OUTSIDE_ZONE) {
+            return ['📍', 'តាមដានទីតាំងបុគ្គលិក (Live tracking)'];
+        }
+
+        $isDelivery = $actionKey === TelegramGroup::ACTION_DELIVERY
+            || TelegramGroup::parentActionForEvent($actionKey) === TelegramGroup::ACTION_DELIVERY;
+
+        // Go Out links are also attached to attendance scans made during a Go Out trip.
+        return $isDelivery
+            ? ['📍', 'តាមដានការដឹកជញ្ជូន (Live tracking)']
+            : ['🧭', 'តាមដានការងារចេញក្រៅ (Live tracking)'];
     }
 
     private function branchRouteMapLink(string $actionKey, ?float $latitude, ?float $longitude, ?string $parseMode): ?string
@@ -614,6 +643,28 @@ class TelegramService
         $response = $this->post('sendLocation', $payload, ['chatId' => $chatId]);
 
         return $response?->successful() ?? false;
+    }
+
+    /** Sends a map with its own plain-text title and address, as a single message. */
+    public function sendVenue(string $chatId, float $latitude, float $longitude, string $title, string $address, ?int $messageThreadId = null, ?array $button = null): bool
+    {
+        $payload = [
+            'chat_id' => $chatId,
+            'latitude' => $latitude,
+            'longitude' => $longitude,
+            'title' => $title,
+            'address' => $address,
+        ];
+
+        if ($messageThreadId !== null && $messageThreadId > 0) {
+            $payload['message_thread_id'] = $messageThreadId;
+        }
+
+        if ($button !== null) {
+            $payload['reply_markup'] = ['inline_keyboard' => [[$button]]];
+        }
+
+        return $this->post('sendVenue', $payload, ['chatId' => $chatId])?->successful() ?? false;
     }
 
     public function sendPhoto(string $chatId, string $photoPath, ?string $caption = null, ?string $parseMode = null, ?int $messageThreadId = null): ?int

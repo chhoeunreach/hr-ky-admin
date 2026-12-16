@@ -210,14 +210,25 @@
 
     <section>
         <div class="card">
-            <div class="card-header">
+            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <h6 class="card-title mb-0">{{ __('index.generated_salary_lists') }}</h6>
+                @can('delete_payroll')
+                    <form id="payrollBulkDelete" action="{{ route('admin.employee-salary.payroll-bulk-delete') }}" method="post">
+                        @method('DELETE')
+                        @csrf
+                        <input type="hidden" name="payslip_ids">
+                        <button type="submit" class="btn btn-danger btn-sm" disabled>{{ __('index.payroll_delete_selected') }} (<span data-selected-count>0</span>)</button>
+                    </form>
+                @endcan
             </div>
             <div class="card-body">
                 <div class="table-responsive">
                     <table id="dataTableExample" class="table">
                         <thead>
                         <tr>
+                            @can('delete_payroll')
+                                <th><input type="checkbox" class="form-check-input" id="payrollSelectAll" aria-label="{{ __('index.select_all') }}" title="{{ __('index.select_all') }}"></th>
+                            @endcan
                             <th>#</th>
                             <th>{{ __('index.employee_name') }}</th>
                             <th class="text-center">{{ __('index.net_salary') }}</th>
@@ -231,6 +242,13 @@
                         <tbody>
                         @forelse($payrolls['employeeSalary'] as $payroll)
                             <tr class="alert alert-{{ $payroll['status'] == \App\Enum\PayslipStatusEnum::generated->value ? 'secondary' : ($payroll['status'] == \App\Enum\PayslipStatusEnum::review->value ? 'warning' : ($payroll['status'] == \App\Enum\PayslipStatusEnum::locked->value ? 'danger' : 'success')) }}">
+                                @can('delete_payroll')
+                                    <td>
+                                        @if($payroll['status'] == \App\Enum\PayslipStatusEnum::generated->value)
+                                            <input type="checkbox" class="form-check-input payroll-select" value="{{ $payroll['id'] }}" aria-label="{{ __('index.select') }} {{ $payroll['employee_name'] }}">
+                                        @endif
+                                    </td>
+                                @endcan
                                 <td>#</td>
                                 <td>{{ $payroll['employee_name'] }}</td>
                                 <td class="text-center">{{ $currency.' '.$payroll['net_salary'] }}</td>
@@ -319,6 +337,16 @@
 
 @section('scripts')
     @include('admin.payroll.employeeSalary.common.scripts')
+    @can('delete_payroll')
+        <script src="{{ asset('assets/js/payroll-bulk-delete.js') }}?v={{ filemtime(public_path('assets/js/payroll-bulk-delete.js')) }}"></script>
+        <script>
+            initPayrollBulkDelete({
+                title: @json(__('index.payroll_bulk_delete_confirm')),
+                yes: @json(__('index.yes')),
+                no: @json(__('index.no')),
+            });
+        </script>
+    @endcan
 
     <script>
 

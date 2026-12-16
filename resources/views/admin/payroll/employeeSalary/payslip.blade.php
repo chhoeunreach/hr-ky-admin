@@ -143,6 +143,9 @@
                                 <span>{{ $payrollData['payslipData']->weekends }}</span>
                             </div>
                         </div>
+                        @if($payrollData['payslipData']->rest_day_details)
+                        <p class="mb-4">@include('admin.payroll.restDays.summary', ['restDays' => $payrollData['payslipData']->rest_day_details])</p>
+                        @endif
                     @endif
                     <div class="payroll-fil border-bottom mb-4">
                         <div class="row">
@@ -375,7 +378,7 @@
                                     <div class="col-lg-9">
                                         <small style="color:#e82e5f;">{{ __('index.deduction') }}*</small><br><label class="mb-0 fw-bold">{{ __('index.absent') }}</label>
                                         @if($payrollData['payslipData']->salary_cycle == 'monthly')
-                                            {{ __('index.absent_deduction_formula') }}
+                                            @include('admin.payroll.restDays.deductions', ['payslip' => $payrollData['payslipData']])
                                         @else
                                             {{ __('index.weekly_absent_deduction_formula') }}
                                         @endif

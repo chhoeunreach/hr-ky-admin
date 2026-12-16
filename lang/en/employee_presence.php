@@ -69,4 +69,6 @@ return [
     'location_sending'=>'Updating location…','location_paused'=>'Location updates are paused.',
     'location_sent'=>'Location updated during your work mission.',
     'ready_status'=>'Ready for your work mission','waiting_for_movement'=>'Waiting for enough movement before the next update.',
+    'yesterday' => 'Yesterday',
+    'custom_date' => 'Custom Date',
 ];

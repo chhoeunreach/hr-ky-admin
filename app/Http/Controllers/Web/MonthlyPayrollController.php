@@ -3,12 +3,15 @@
 namespace App\Http\Controllers\Web;
 
 use App\Exports\EmployeeSalaryTableExport;
+use App\Exports\MonthlyPayrollImportTemplateExport;
 use App\Helpers\AppHelper;
 use App\Http\Controllers\Controller;
+use App\Imports\MonthlyPayrollPreviewImport;
 use App\Models\Branch;
 use App\Models\Department;
 use App\Models\EmployeePayslip;
 use App\Models\MonthlyPayrollRecord;
+use App\Services\Payroll\MonthlyPayrollImportService;
 use App\Services\Payroll\MonthlyPayrollReportService;
 use App\Services\Payroll\MonthlyPayrollRecordService;
 use App\Traits\CustomAuthorizesRequests;
@@ -70,7 +73,7 @@ class MonthlyPayrollController extends Controller
             'status' => ['nullable', 'in:generated,review,locked,paid'], 'per_page' => ['nullable', 'in:10,25,50,100,all'],
             'export' => ['nullable', 'in:csv,excel,print,pdf'], 'orientation' => ['nullable', 'in:portrait,landscape'],
             'paper' => ['nullable', 'in:A3,A4'],
-            'view' => ['nullable', 'in:monthly,yearly'], 'year' => ['nullable', 'integer', 'between:2000,2100'],
+            'view' => ['nullable', 'in:monthly,yearly,list'], 'year' => ['nullable', 'integer', 'between:2000,2100'],
         ]);
         if ($request->filled('export')) $this->authorize('export_monthly_payroll');
         $allowedBranchId = AppHelper::employeeBranchFilter();
@@ -79,6 +82,10 @@ class MonthlyPayrollController extends Controller
             'department_id' => $request->input('department_id'), 'q' => trim((string) $request->input('q')),
             'status' => $request->input('status'), 'per_page' => $request->input('per_page') ?: '25', 'export' => $request->input('export')];
         $year = (int) ($request->input('year') ?: substr($filters['month'], 0, 4));
+        if ($request->input('view') === 'list') {
+            $branches = Branch::query()->when($allowedBranchId, fn ($q) => $q->whereKey($allowedBranchId))->orderBy('name')->get(['id', 'name']);
+            return view('admin.payroll.monthly.list', ['lists' => $service->savedLists($filters, $year)] + compact('branches', 'filters', 'year'));
+        }
         if ($request->input('view') === 'yearly') {
             $filters['month'] = sprintf('%04d-%02d', $year, (int) substr($filters['month'], 5));
             $branches = Branch::query()->when($allowedBranchId, fn ($q) => $q->whereKey($allowedBranchId))->orderBy('name')->get(['id', 'name']);
@@ -96,9 +103,10 @@ class MonthlyPayrollController extends Controller
             }
             return view('admin.payroll.monthly.export', $report + compact('currency', 'service', 'filters') + [
                 'format' => $filters['export'], 'orientation' => $request->input('orientation') ?: 'landscape',
-                'paper' => $request->input('paper') ?: 'A3']);
+                'paper' => $request->input('paper') ?: 'A4']);
         }
-        $data = $report + compact('filters', 'currency', 'service');
+        $data = $report + compact('filters', 'currency', 'service') + [
+            'missingEmployees' => $service->missingEmployees($report, $filters), 'changedSalaries' => $service->changedSalaries($report)];
         if ($request->header('X-Monthly-Payroll-Fragment') === '1') return view('admin.payroll.monthly.fragment', $data);
         $branches = Branch::query()->when($allowedBranchId, fn ($q) => $q->whereKey($allowedBranchId))->orderBy('name')->get(['id', 'name']);
         $departments = Department::query()->when($allowedBranchId, fn ($q) => $q->where('branch_id', $allowedBranchId))->orderBy('dept_name')->get(['id', 'dept_name', 'branch_id']);
@@ -126,11 +134,27 @@ class MonthlyPayrollController extends Controller
         if ($branches->isEmpty()) throw \Illuminate\Validation\ValidationException::withMessages(['branch_ids' => __('index.monthly_payroll_no_branches')]);
         $options = ['absent_paid' => 0, 'approved_paid_leaves' => 0];
         foreach (['attendance', 'include_tds', 'include_ssf', 'include_pf', 'include_tada', 'include_advance_salary'] as $key) $options[$key] = (int) ($data[$key] ?? 0);
-        $batch = $service->previewBranches($data['month'], $branches, $options, AppHelper::getCompanyPaymentCurrencySymbol());
+        $batch = $service->previewBranches($data['month'], $branches, $options, AppHelper::getCompanyPaymentCurrencySymbol(),
+            auth('admin')->check() || (bool) auth()->user()?->can('delete_payroll'));
+        return $this->openPreview($batch, $data['return_view'] ?? 'monthly');
+    }
+
+    /** Recalculate a saved list. Nothing is deleted until the new preview is saved. */
+    public function regenerate(int $recordId, MonthlyPayrollRecordService $service)
+    {
+        $this->authorize('view_monthly_payroll');
+        $this->authorize('generate_payroll');
+        $this->authorize('delete_payroll');
+        $record = MonthlyPayrollRecord::findOrFail($recordId);
+        abort_unless(AppHelper::canAccessBranch($record->branch_id), 403);
+        $payload = $service->previewReplacement($record, Branch::findOrFail($record->branch_id), AppHelper::getCompanyPaymentCurrencySymbol());
+        return $this->openPreview(['payloads' => [$payload], 'emptyBranches' => []], 'monthly');
+    }
+
+    private function openPreview(array $batch, string $returnView)
+    {
         $token = (string) Str::uuid();
-        Cache::put('monthly-payroll-preview:'.$token, [
-            'owner' => $this->previewOwner(), 'return_view' => $data['return_view'] ?? 'monthly',
-        ] + $batch, now()->addMinutes(30));
+        Cache::put('monthly-payroll-preview:'.$token, ['owner' => $this->previewOwner(), 'return_view' => $returnView] + $batch, now()->addMinutes(30));
         return redirect()->route('admin.monthly-payroll.preview', ['token' => $token]);
     }
 
@@ -163,17 +187,56 @@ class MonthlyPayrollController extends Controller
         $returnUrl = route('admin.monthly-payroll.index', ['month' => $payload['month'], 'branch_id' => $branchId,
             'view' => $preview['return_view'], 'year' => substr($payload['month'], 0, 4)]);
         return view('admin.payroll.monthly.preview', array_replace($report, [
+            'missingEmployees' => $service->missingEmployees($report, $filters),
             'isSavedReport' => false, 'isPreview' => true, 'currency' => $payload['currency'],
             'service' => $service, 'filters' => $filters, 'token' => $token, 'payload' => $payload, 'returnUrl' => $returnUrl,
             'branchPreviews' => $payloads, 'emptyBranches' => $preview['emptyBranches'] ?? [],
+            'importedIds' => collect($payloads)->flatMap(fn ($item) => array_keys($item['imports'] ?? []))->all(),
             'canSave' => collect($payloads)->contains(fn ($item) => empty($item['already_saved'])),
         ]));
+    }
+
+    public function importTemplate(string $token, MonthlyPayrollImportService $service)
+    {
+        $preview = $this->previewData($token);
+        $this->authorize('edit_payroll');
+        $template = $service->template($preview['payloads']);
+        return Excel::download(new MonthlyPayrollImportTemplateExport($template['headings'], $template['rows']),
+            'monthly-payroll-import-'.$preview['payloads'][0]['month'].'.xlsx');
+    }
+
+    public function importPreview(Request $request, string $token, MonthlyPayrollImportService $importer, MonthlyPayrollRecordService $service)
+    {
+        $preview = $this->previewData($token);
+        $this->authorize('edit_payroll');
+        $request->validate(['file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:5120']]);
+        try {
+            $sheet = Excel::toArray(new MonthlyPayrollPreviewImport(), $request->file('file'))[0] ?? [];
+        } catch (\Throwable $exception) {
+            report($exception);
+            throw ValidationException::withMessages(['file' => __('index.monthly_payroll_import_unreadable')]);
+        }
+        $result = $importer->parse($sheet, $preview['payloads']);
+        foreach ($preview['payloads'] as &$payload) {
+            $imports = $result['imports'][(int) $payload['branch_id']] ?? [];
+            if (!$imports) continue;
+            // A later file replaces only the employees it contains.
+            $payload = $service->preview($payload['month'], Branch::findOrFail($payload['branch_id']), $payload['options'],
+                $payload['currency'], $imports + ($payload['imports'] ?? []), $payload['replaces'] ?? null);
+        }
+        unset($payload);
+        Cache::put('monthly-payroll-preview:'.$token, $preview, now()->addMinutes(30));
+        $message = __('index.monthly_payroll_imported', ['count' => $result['imported']]);
+        if ($result['skipped']) $message .= ' '.__('index.monthly_payroll_import_skipped', ['count' => $result['skipped']]);
+        if ($result['ignored']) $message .= ' '.__('index.monthly_payroll_import_ignored', ['columns' => implode(', ', $result['ignored'])]);
+        return redirect()->route('admin.monthly-payroll.preview', ['token' => $token])->with('success', $message);
     }
 
     public function savePreview(string $token, MonthlyPayrollRecordService $service)
     {
         $preview = $this->previewData($token);
         $data = $preview['payloads'][0];
+        if (array_filter(array_column($preview['payloads'], 'replaces'))) $this->authorize('delete_payroll');
         $service->saveBranches($preview['payloads']);
         Cache::forget('monthly-payroll-preview:'.$token);
         return redirect()->route('admin.monthly-payroll.index', [

@@ -21,6 +21,7 @@ class AppServiceProvider extends ServiceProvider
     public function register()
     {
         $this->app->scoped(\App\Services\SellOut\CommissionSettingsService::class);
+        $this->app->scoped(\App\Services\Payroll\PayrollRuleService::class);
     }
 
     /**

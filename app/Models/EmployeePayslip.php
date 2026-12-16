@@ -24,12 +24,14 @@ class EmployeePayslip extends Model
     protected $casts = [
         'tada_ids' => 'array',
         'queue_payroll_adjustments' => 'array',
+        'rest_day_details' => 'array',
         'advance_salary_ids' => 'array',
     ];
 
     protected $fillable = [
 
         'queue_payroll_adjustments',
+        'rest_day_details',
         'employee_id',
         'paid_on',
         'status',

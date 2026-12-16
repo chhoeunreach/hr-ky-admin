@@ -116,3 +116,6 @@
 .monthly-incentive-editor strong { margin-bottom: 8px; font-size: 12px; }
 .monthly-incentive-editor label { margin-bottom: 5px; font-size: 11px; }
 .monthly-incentive-editor small { margin-top: 7px; color: var(--bs-secondary-color, #64748b); font-size: 10px; font-weight: 400; }
+.monthly-payroll-table .salary-note { min-width: 230px; color: #173bff; }
+.monthly-payroll-table thead .salary-note { color: #573b27; }
+.monthly-payroll-table tbody td:not(.money):not(.monthly-name):not(.incentive) { white-space: nowrap; }

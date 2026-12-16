@@ -16,6 +16,7 @@ use App\Imports\EmployeeBasicSalaryImport;
 use App\Imports\EmployeeSalaryIncreaseImport;
 use App\Models\Company;
 use App\Models\EmployeeAccount;
+use App\Models\EmployeePayslip;
 use App\Models\EmployeePayslipDetail;
 use App\Models\EmployeeSalary;
 use App\Models\OfficeTime;
@@ -102,7 +103,7 @@ class EmployeeSalaryController extends Controller
             'employee_name' => ['nullable', 'string', 'max:200'], 'q' => ['nullable', 'string', 'max:200'],
             'payment_type' => ['nullable', 'in:monthly,weekly'], 'salary_status' => ['nullable', 'in:configured,missing'],
             'per_page' => ['nullable', 'in:10,25,50,100,all'], 'export' => ['nullable', 'in:csv,excel,print,pdf,json'],
-            'name_direction' => ['nullable', 'in:asc,desc'],
+            'sort' => ['nullable', \Illuminate\Validation\Rule::in(array_keys(UserRepository::SALARY_SORTS))], 'direction' => ['nullable', 'in:asc,desc'],
             'orientation' => ['nullable', 'in:portrait,landscape'], 'columns' => ['nullable', 'array', 'min:1'],
             'columns.*' => ['string', \Illuminate\Validation\Rule::in(array_keys($this->salaryTableColumns()))],
         ]);
@@ -124,7 +125,7 @@ class EmployeeSalaryController extends Controller
                 'q' => trim((string) $request->input('q', '')),
                 'payment_type' => $request->input('payment_type'), 'salary_status' => $request->input('salary_status'),
                 'per_page' => $request->input('per_page') ?: '25', 'exporting' => $request->filled('export'),
-                'name_direction' => $request->input('name_direction') ?: 'asc',
+                'sort' => $request->input('sort') ?: 'employee', 'direction' => $request->input('direction') ?: 'asc',
             ];
             if(!auth('admin')->check() && auth()->check() && !AppHelper::canAccessAllBranches()){
                 $filterParameters['branch_id'] = AppHelper::employeeBranchFilter($request->input('branch_id'));
@@ -554,6 +555,37 @@ class EmployeeSalaryController extends Controller
         }
     }
 
+    public function bulkDeletePayroll(Request $request): RedirectResponse
+    {
+        $this->authorize('delete_payroll');
+        // One comma-separated field keeps large selections clear of PHP's max_input_vars limit.
+        $request->validate(['payslip_ids' => ['required', 'string', 'regex:/^\d+(,\d+)*$/']]);
+        $ids = array_values(array_unique(array_map('intval', explode(',', $request->input('payslip_ids')))));
+
+        try {
+            $deleted = DB::transaction(function () use ($ids) {
+                // The branch scope on the model hides payslips the user may not manage.
+                $payslips = EmployeePayslip::whereIn('id', $ids)->lockForUpdate()->get();
+                if ($payslips->isEmpty() || $payslips->contains(fn ($payslip) => $payslip->status !== PayslipStatusEnum::generated->value)) {
+                    return 0;
+                }
+                foreach ($payslips as $payslip) {
+                    $this->payslipDetailRepository->deleteByPayslipId($payslip->id);
+                    $this->additionalRepository->deleteByPayslipId($payslip->id);
+                    $this->payslipRepository->delete($payslip);
+                }
+                return $payslips->count();
+            });
+        } catch (Exception $exception) {
+            return redirect()->route('admin.employee-salary.payroll')->with('danger', $exception->getMessage());
+        }
+
+        // Do not return to the filtered URL: opening it generates the payslips again.
+        return $deleted
+            ? redirect()->route('admin.employee-salary.payroll')->with('success', __('index.payroll_bulk_deleted', ['count' => $deleted]))
+            : redirect()->route('admin.employee-salary.payroll')->with('danger', __('index.payroll_bulk_delete_error'));
+    }
+
     private function filterComponentsByType($components, $type): array
     {
         return array_filter($components, function ($value) use ($type) {
@@ -876,6 +908,23 @@ class EmployeeSalaryController extends Controller
         }
     }
 
+    /** Clears the increases, or the basic salary and the increases, of the selected employees. */
+    public function clearSalaries(Request $request): RedirectResponse|\Illuminate\Http\JsonResponse
+    {
+        $this->authorize('delete_salary');
+        // One comma-separated field keeps large selections clear of PHP's max_input_vars limit.
+        $data = $request->validate([
+            'employee_ids' => ['required', 'string', 'regex:/^\d+(,\d+)*$/'],
+            'scope' => ['required', 'in:increases,all'],
+        ]);
+        $ids = array_values(array_unique(array_map('intval', explode(',', $data['employee_ids']))));
+        $result = app(\App\Services\Payroll\EmployeeSalaryManagementService::class)->clear($ids, $data['scope'] === 'all');
+        $message = __('index.salary_clear_done_'.$data['scope'], ['count' => $result['cleared']]);
+        if ($result['skipped']) $message .= ' '.__('index.salary_clear_skipped', ['count' => count($result['skipped']), 'employees' => implode(', ', $result['skipped'])]);
+        return $request->expectsJson() ? response()->json(['message' => $message])
+            : redirect()->route('admin.employee-salaries.index')->with('success', $message);
+    }
+
     public function getWeeks($year)
     {
         $this->authorize('view_payroll_list');
@@ -980,7 +1029,7 @@ class EmployeeSalaryController extends Controller
         return view($this->view.'imports.basic-salary');
     }
 
-    public function importBasicSalaries(Request $request): RedirectResponse
+    public function importBasicSalaries(Request $request): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $this->authorize('import_basic_salary');
         $validated = $request->validate([
@@ -994,18 +1043,14 @@ class EmployeeSalaryController extends Controller
                 $validated['existing_action'],
             );
             DB::transaction(fn () => Excel::import($import, $request->file('file')));
-            if ($request->expectsJson()) {
-                return response()->json([
-                    'message' => __('index.employee_basic_salary_imported', [
-                        'imported' => $import->importedRows,
-                        'skipped' => $import->skippedRows,
-                    ]),
-                ]);
-            }
-            return redirect()->route('admin.employee-salaries.index')->with('success', __('index.employee_basic_salary_imported', [
+            $message = __('index.employee_basic_salary_imported', [
                 'imported' => $import->importedRows,
                 'skipped' => $import->skippedRows,
-            ]));
+            ]).$import->unmatchedMessage();
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $message]);
+            }
+            return redirect()->route('admin.employee-salaries.index')->with('success', $message);
         } catch (Exception $exception) {
             Log::error('Employee basic salary import failed', ['message' => $exception->getMessage()]);
             if ($request->expectsJson()) {
@@ -1049,19 +1094,39 @@ class EmployeeSalaryController extends Controller
         return view($this->view.'imports.salary-increases', compact('exactTimeReady'));
     }
 
-    public function importSalaryIncreases(Request $request): RedirectResponse
+    public function importSalaryIncreases(Request $request): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $this->authorize('import_salary_increase');
         abort_unless(Schema::hasColumn('salary_revise_histories', 'effective_at')
             && Schema::hasColumn('salary_revise_histories', 'recorded_at'), 503, __('index.salary_exact_time_migration_required'));
-        $request->validate(['file' => ['required', 'file', 'mimes:xlsx,csv,txt']]);
+        $validated = $request->validate([
+            'file' => ['required', 'file', 'mimes:xlsx,csv,txt'],
+            'list_type' => ['nullable', 'in:complete,new'],
+            'default_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+        ]);
 
         try {
-            DB::transaction(fn () => Excel::import(new EmployeeSalaryIncreaseImport(app(\App\Services\Payroll\EmployeeSalaryManagementService::class)), $request->file('file')));
-            if ($request->expectsJson()) {
-                return response()->json(['message' => __('index.salary_increases_imported')]);
+            $import = new EmployeeSalaryIncreaseImport(
+                app(\App\Services\Payroll\EmployeeSalaryManagementService::class),
+                ($validated['list_type'] ?? 'new') === 'complete',
+                isset($validated['default_date']) ? \Carbon\Carbon::parse($validated['default_date']) : null,
+            );
+            DB::transaction(fn () => Excel::import($import, $request->file('file')));
+            $message = __('index.salary_increases_imported', ['count' => $import->importedRows]).$import->unmatchedMessage();
+            if ($import->deletedRows) $message .= ' '.__('index.salary_increases_deleted', ['count' => $import->deletedRows]);
+            if ($import->duplicates) {
+                $message .= ' '.__('index.salary_increases_duplicates', [
+                    'count' => count($import->duplicates),
+                    'employees' => implode(', ', array_slice($import->duplicates, 0, 10)).(count($import->duplicates) > 10 ? ', …' : ''),
+                ]);
             }
-            return redirect()->route('admin.employee-salaries.index')->with('success', __('index.salary_increases_imported'));
+            if ($import->review) {
+                $message .= ' '.__('index.salary_increases_review', ['count' => count($import->review), 'employees' => implode(', ', $import->review)]);
+            }
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $message]);
+            }
+            return redirect()->route('admin.employee-salaries.index')->with('success', $message);
         } catch (Exception $exception) {
             Log::error('Employee salary increase import failed', ['message' => $exception->getMessage()]);
             if ($request->expectsJson()) {
