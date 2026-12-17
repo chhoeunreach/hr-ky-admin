@@ -77,6 +77,15 @@ class PresenceTelegramTest extends TestCase
         $this->presence = app(PresenceService::class);
     }
 
+    /**
+     * PresenceService caches lookups for one request, so each call here gets a
+     * fresh instance, as a new request or sweep run would.
+     */
+    private function presence(): PresenceService
+    {
+        return $this->presence = app(PresenceService::class);
+    }
+
     public function test_outside_alert_is_one_named_map_and_only_retries_the_chat_that_failed(): void
     {
         $secondChatFails = true;
@@ -86,7 +95,7 @@ class PresenceTelegramTest extends TestCase
                 : Http::response(['ok' => true, 'result' => ['message_id' => 1]]);
         });
 
-        $result = $this->presence->handlePing($this->employee, 11.56, 104.92, 10);
+        $result = $this->presence()->handlePing($this->employee, 11.56, 104.92, 10);
         $this->assertSame('outside', $result['status']);
         $this->assertNull(EmployeePresenceEvent::sole()->telegram_sent_at);
         $this->assertNull(EmployeePresenceState::sole()->outside_alerted_at);
@@ -100,13 +109,13 @@ class PresenceTelegramTest extends TestCase
 
         $secondChatFails = false;
         $this->travel(61)->seconds();
-        $this->assertSame(1, $this->presence->sweep()['outside_alerts']);
+        $this->assertSame(1, $this->presence()->sweep()['outside_alerts']);
         $this->assertNotNull(EmployeePresenceEvent::sole()->telegram_sent_at);
         $this->assertNotNull(EmployeePresenceState::sole()->outside_alerted_at);
         $this->assertSame(['sendVenue', '-1002'], $this->sentCalls()[3]);
 
-        $this->presence->handlePing($this->employee, 11.57, 104.92, 10);
-        $this->assertSame(0, $this->presence->sweep()['outside_alerts']);
+        $this->presence()->handlePing($this->employee, 11.57, 104.92, 10);
+        $this->assertSame(0, $this->presence()->sweep()['outside_alerts']);
         Http::assertSentCount(4);
     }
 
@@ -115,11 +124,11 @@ class PresenceTelegramTest extends TestCase
         Http::fake(['*' => Http::response(['ok' => true, 'result' => ['message_id' => 1]])]);
         $this->subscribeOneChat();
 
-        $this->presence->handlePing($this->employee, 11.56, 104.92, 10);
+        $this->presence()->handlePing($this->employee, 11.56, 104.92, 10);
         $this->travel(25)->minutes();
-        $this->presence->handlePing($this->employee, 11.55, 104.92, 10);
+        $this->presence()->handlePing($this->employee, 11.55, 104.92, 10);
         $this->travel(31)->minutes();
-        $this->assertSame(1, $this->presence->sweep()['signal_lost_alerts']);
+        $this->assertSame(1, $this->presence()->sweep()['signal_lost_alerts']);
 
         $this->assertSame(array_fill(0, 3, ['sendVenue', '-1001']), $this->sentCalls());
         Http::assertSent(fn (Request $request) => $request['title'] === '✅ Test employee'
@@ -136,7 +145,7 @@ class PresenceTelegramTest extends TestCase
             ? Http::response(['ok' => false, 'description' => 'Bad Request: BUTTON_URL_INVALID'], 400)
             : Http::response(['ok' => true, 'result' => ['message_id' => 1]]));
 
-        $this->presence->handlePing($this->employee->fresh(), 11.56, 104.92, 10);
+        $this->presence()->handlePing($this->employee->fresh(), 11.56, 104.92, 10);
 
         $this->assertSame([['sendVenue', '-1001'], ['sendMessage', '-1001']], $this->sentCalls());
         $this->assertNotNull(EmployeePresenceEvent::sole()->telegram_sent_at);
@@ -151,7 +160,7 @@ class PresenceTelegramTest extends TestCase
         Http::fake(['*' => Http::response(['ok' => true, 'result' => ['message_id' => 1]])]);
         $this->subscribeOneChat(sendLocation: 0);
 
-        $this->presence->handlePing($this->employee, 11.56, 104.92, 10);
+        $this->presence()->handlePing($this->employee, 11.56, 104.92, 10);
 
         $this->assertSame([['sendMessage', '-1001']], $this->sentCalls());
         Http::assertNotSent(fn (Request $request) => str_contains($request['text'], 'maps?q='));
@@ -182,12 +191,12 @@ class PresenceTelegramTest extends TestCase
         DB::table('app_settings')->where('slug', PresenceService::SETTING_SLUG)
             ->update(['value' => json_encode(['grace_minutes' => 2, 'signal_lost_minutes' => 5])]);
 
-        $this->presence->handlePing($this->employee, 11.56, 104.92, 10);
+        $this->presence()->handlePing($this->employee, 11.56, 104.92, 10);
         $this->travel(3)->minutes();
-        $this->assertSame(['outside_alerts' => 0, 'signal_lost_alerts' => 0], $this->presence->sweep());
+        $this->assertSame(['outside_alerts' => 0, 'signal_lost_alerts' => 0], $this->presence()->sweep());
 
         $this->travel(3)->minutes();
-        $this->assertSame(['outside_alerts' => 0, 'signal_lost_alerts' => 0], $this->presence->sweep());
+        $this->assertSame(['outside_alerts' => 0, 'signal_lost_alerts' => 0], $this->presence()->sweep());
         $this->assertSame(0, EmployeePresenceEvent::count());
         Http::assertNothingSent();
     }
@@ -195,7 +204,7 @@ class PresenceTelegramTest extends TestCase
     public function test_zone_requires_the_gps_accuracy_range_to_be_entirely_on_one_side_of_the_boundary(): void
     {
         Http::fake();
-        $ping = fn (float $meters, ?float $accuracy) => $this->presence->handlePing(
+        $ping = fn (float $meters, ?float $accuracy) => $this->presence()->handlePing(
             $this->employee, 11.55 + rad2deg($meters / 6371000), 104.92, $accuracy
         );
 
@@ -206,7 +215,7 @@ class PresenceTelegramTest extends TestCase
         $this->assertSame('unknown', $ping(300, null)['status']);
         $this->assertSame('unknown', $ping(300, 0)['status']);
         $this->assertSame('unknown', $ping(300, 101)['status']);
-        $this->assertSame(0, $this->presence->sweep()['outside_alerts']);
+        $this->assertSame(0, $this->presence()->sweep()['outside_alerts']);
         $this->assertSame(0, EmployeePresenceEvent::count());
         Http::assertNothingSent();
 
@@ -224,24 +233,24 @@ class PresenceTelegramTest extends TestCase
         Http::fake();
         DB::table('app_settings')->where('slug', PresenceService::SETTING_SLUG)
             ->update(['value' => json_encode(['working_hours_only' => false, 'respect_approved_leave' => false])]);
-        $this->assertSame(120, $this->presence->configFor($this->employee)['tracking_valid_for_seconds']);
+        $this->assertSame(120, $this->presence()->configFor($this->employee)['tracking_valid_for_seconds']);
 
-        $result = $this->presence->handlePing($this->employee, 11.56, 104.92, 10, now()->subMinutes(3));
+        $result = $this->presence()->handlePing($this->employee, 11.56, 104.92, 10, now()->subMinutes(3));
         $this->assertSame('unknown', $result['status']);
         $this->assertSame(0, DB::table('employee_presence_locations')->count());
 
         DB::unprepared("CREATE TABLE time_leaves (requested_by INTEGER, status TEXT, issue_date TEXT, start_time TEXT, end_time TEXT)");
         DB::table('time_leaves')->insert(['requested_by' => 9, 'status' => 'approved', 'issue_date' => now()->toDateString(), 'start_time' => '10:01:00', 'end_time' => '10:02:00']);
-        $this->assertSame(60, $this->presence->configFor($this->employee)['tracking_valid_for_seconds']);
+        $this->assertSame(60, $this->presence()->configFor($this->employee)['tracking_valid_for_seconds']);
         $this->travel(1)->minutes();
-        $this->assertFalse($this->presence->configFor($this->employee)['tracking']);
-        $this->assertFalse($this->presence->handlePing($this->employee, 11.56, 104.92, 10)['tracking']);
+        $this->assertFalse($this->presence()->configFor($this->employee)['tracking']);
+        $this->assertFalse($this->presence()->handlePing($this->employee, 11.56, 104.92, 10)['tracking']);
         $this->travel(1)->minutes();
-        $this->assertTrue($this->presence->configFor($this->employee)['tracking']);
+        $this->assertTrue($this->presence()->configFor($this->employee)['tracking']);
 
         $this->travelTo(now()->setTime(17, 0));
-        $this->assertFalse($this->presence->configFor($this->employee)['tracking']);
-        $this->assertFalse($this->presence->handlePing($this->employee, 11.56, 104.92, 10)['tracking']);
+        $this->assertFalse($this->presence()->configFor($this->employee)['tracking']);
+        $this->assertFalse($this->presence()->handlePing($this->employee, 11.56, 104.92, 10)['tracking']);
         $this->assertSame(0, DB::table('employee_presence_locations')->count());
         Http::assertNothingSent();
     }
@@ -259,14 +268,14 @@ class PresenceTelegramTest extends TestCase
         DB::table('attendances')->where('id', 10)->update(['check_in_at' => '21:00:00']);
 
         $this->travelTo(now()->setTime(23, 59));
-        $this->assertSame(60, $this->presence->configFor($this->employee)['tracking_valid_for_seconds']);
+        $this->assertSame(60, $this->presence()->configFor($this->employee)['tracking_valid_for_seconds']);
         $this->travel(1)->minutes();
-        $this->assertSame('day_off', $this->presence->configFor($this->employee)['tracking_paused_reason']);
+        $this->assertSame('day_off', $this->presence()->configFor($this->employee)['tracking_paused_reason']);
 
         DB::table('holidays')->update(['is_active' => 0]);
-        $this->assertTrue($this->presence->configFor($this->employee)['tracking']);
+        $this->assertTrue($this->presence()->configFor($this->employee)['tracking']);
         $this->travelTo(now()->setTime(5, 0));
-        $this->assertFalse($this->presence->configFor($this->employee)['tracking']);
+        $this->assertFalse($this->presence()->configFor($this->employee)['tracking']);
     }
 
     public function test_mobile_presence_endpoints_exchange_a_work_window_and_enforce_it_on_every_report(): void

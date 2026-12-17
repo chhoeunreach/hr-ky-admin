@@ -71,6 +71,7 @@ class CommunityFeatureTest extends TestCase
         (require __DIR__.'/../../database/migrations/2026_11_13_000001_create_social_story_reactions.php')->up();
         (require __DIR__.'/../../database/migrations/2026_11_14_000001_add_social_post_background.php')->up();
         (require __DIR__.'/../../database/migrations/2026_11_14_000002_add_social_feed_performance_indexes.php')->up();
+        (require __DIR__.'/../../database/migrations/2026_12_17_000001_create_social_user_blocks.php')->up();
         Gate::before(fn ($user,$ability) => in_array($ability,$this->abilities,true));
         Passport::actingAs(User::findOrFail(10));
         Route::middleware(\Illuminate\Routing\Middleware\SubstituteBindings::class)->group(function () {
@@ -242,6 +243,63 @@ class CommunityFeatureTest extends TestCase
         $this->assertDatabaseHas('social_post_preferences', [
             'social_post_id'=>$post->id, 'user_id'=>10,
         ]);
+    }
+    public function test_blocking_hides_posts_comments_and_stories_until_unblocked(): void
+    {
+        $this->grantFeed();
+        $this->abilities[]='social_feed.stories.view';
+        $post=$this->makePost();
+        $mine=$this->makePost(['user_id'=>11,'body'=>'Mine']);
+        \App\Models\SocialComment::create(['social_post_id'=>$mine->id,'user_id'=>10,'body'=>'Rude comment']);
+        \App\Models\SocialStory::create(['company_id'=>1,'user_id'=>10,'media_type'=>'text','body'=>'Story','expires_at'=>now()->addHour()]);
+        Passport::actingAs(User::findOrFail(11));
+
+        $this->postJson('/api/social-users/11/block')->assertStatus(422);
+        $this->postJson('/api/social-users/12/block')->assertNotFound();
+        $this->postJson('/api/social-users/10/block')->assertOk()->assertJsonPath('blocked',true);
+        $this->postJson('/api/social-users/10/block')->assertOk();
+
+        $this->getJson('/api/social-feed')->assertOk()->assertJsonCount(1,'data')->assertJsonPath('data.0.id',$mine->id);
+        $this->getJson('/api/social-feed/'.$mine->id.'/comments')->assertOk()->assertJsonCount(0,'data');
+        $this->getJson('/api/social-stories')->assertOk()->assertJsonCount(0,'data');
+        $this->getJson('/api/social-blocked-users')->assertOk()->assertJsonPath('data.0.id',10);
+
+        $this->deleteJson('/api/social-users/10/block')->assertOk()->assertJsonPath('blocked',false);
+        $this->getJson('/api/social-feed')->assertOk()->assertJsonCount(2,'data');
+        $this->getJson('/api/social-feed/'.$mine->id.'/comments')->assertOk()->assertJsonCount(1,'data');
+
+        Passport::actingAs(User::findOrFail(10));
+        $this->getJson('/api/social-feed')->assertOk()->assertJsonCount(2,'data');
+        $this->assertNotNull($post);
+    }
+
+    public function test_blocking_covers_shares_direct_links_notifications_and_former_employees(): void
+    {
+        $this->grantFeed();
+        $this->abilities[]='social_feed.stories.view';
+        $this->abilities[]='social_feed.notifications';
+        DB::table('users')->insert(['id'=>13,'name'=>'Sharer','company_id'=>1,'role_id'=>2]);
+        $blocked=$this->makePost(['body'=>'Abusive']);
+        $share=$this->makePost(['user_id'=>13,'body'=>'Look at this','original_post_id'=>$blocked->id]);
+        $story=\App\Models\SocialStory::create(['company_id'=>1,'user_id'=>10,'media_type'=>'text','body'=>'Story','expires_at'=>now()->addHour()]);
+        \App\Models\SocialNotification::create(['user_id'=>11,'actor_id'=>10,'social_post_id'=>$blocked->id,'type'=>'comment','data'=>[]]);
+        // A system notification has no actor and must stay visible.
+        \App\Models\SocialNotification::create(['user_id'=>11,'actor_id'=>null,'social_post_id'=>$share->id,'type'=>'system','data'=>[]]);
+        Passport::actingAs(User::findOrFail(11));
+        $this->postJson('/api/social-users/10/block')->assertOk();
+
+        $feed=$this->getJson('/api/social-feed')->assertOk();
+        $ids=collect($feed->json('data'))->pluck('id')->all();
+        $this->assertSame([$share->id],$ids);
+        $this->assertNull(collect($feed->json('data'))->firstWhere('id',$share->id)['original']);
+        $this->getJson('/api/social-feed/'.$blocked->id)->assertNotFound();
+        $this->postJson('/api/social-stories/'.$story->id.'/view')->assertNotFound();
+        $this->getJson('/api/social-notifications')->assertOk()->assertJsonCount(1,'data')->assertJsonPath('data.0.type','system');
+
+        DB::table('users')->where('id',10)->update(['deleted_at'=>now()]);
+        $this->getJson('/api/social-blocked-users')->assertOk()->assertJsonPath('data.0.id',10);
+        $this->deleteJson('/api/social-users/10/block')->assertOk()->assertJsonPath('blocked',false);
+        $this->getJson('/api/social-blocked-users')->assertOk()->assertJsonCount(0,'data');
     }
     public function test_sharing_and_removed_original(): void
     {

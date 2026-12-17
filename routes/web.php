@@ -27,6 +27,8 @@ use App\Http\Controllers\Web\ClientController;
 use App\Http\Controllers\Web\CompanyController;
 use App\Http\Controllers\Web\CompanyDocumentController;
 use App\Http\Controllers\Web\ComplaintController;
+use App\Http\Controllers\Web\ContractRenewalController;
+use App\Http\Controllers\Web\EmployeeContractPortalController;
 use App\Http\Controllers\Web\DashboardController;
 use App\Http\Controllers\Web\DCardPrintController;
 use App\Http\Controllers\Web\DataExportController;
@@ -144,6 +146,19 @@ Route::get('payroll-queue/join/{token}', [PayrollQueueController::class, 'joinQu
 Route::post('payroll-queue/join/{token}', [PayrollQueueController::class, 'submitJoinQueue'])->name('payroll-queue.submit-join');
 Route::get('payroll-queue/ticket/{ticketId}', [PayrollQueueController::class, 'myTicket'])->name('payroll-queue.my-ticket');
 Route::get('payroll-queue/ticket/{ticketId}/status', [PayrollQueueController::class, 'ticketStatus'])->name('payroll-queue.ticket-status');
+
+/** Employee Contract Self-Service & Signed Links */
+Route::middleware(['web', 'signed'])->prefix('contract-renewal/view')->name('employee.contract.')->group(function () {
+    Route::get('{employee}', [EmployeeContractPortalController::class, 'signedView'])->name('signed');
+    Route::post('{employee}/acknowledge', [EmployeeContractPortalController::class, 'acknowledge'])->name('signed-acknowledge');
+    Route::post('{employee}/request-reschedule', [EmployeeContractPortalController::class, 'requestReschedule'])->name('signed-reschedule');
+});
+
+Route::middleware(['web', 'auth:web'])->prefix('employee')->name('employee.contract.')->group(function () {
+    Route::get('my-contract', [EmployeeContractPortalController::class, 'myContract'])->name('my');
+    Route::post('my-contract/acknowledge', [EmployeeContractPortalController::class, 'acknowledge'])->name('acknowledge');
+    Route::post('my-contract/request-reschedule', [EmployeeContractPortalController::class, 'requestReschedule'])->name('request-reschedule');
+});
 
 Route::group([
     'prefix' => 'admin',
@@ -420,6 +435,17 @@ Route::group([
             Route::delete('documents/{document}', [EmployeeProfileController::class, 'destroyDocument'])->name('documents.destroy');
             Route::post('contract', [EmployeeProfileController::class, 'saveContract'])->name('contract.save');
             Route::get('documents/{document}/download', [EmployeeProfileController::class, 'downloadDocument'])->name('documents.download');
+        });
+
+        /** Expiring Contracts & HR Renewal Appointments */
+        Route::prefix('contract-renewals')->name('contract-renewals.')->group(function () {
+            Route::get('/', [ContractRenewalController::class, 'index'])->name('index');
+            Route::post('{employee}/schedule', [ContractRenewalController::class, 'storeSchedule'])->name('schedule');
+            Route::post('appointments/{appointment}/reschedule', [ContractRenewalController::class, 'reschedule'])->name('reschedule');
+            Route::post('appointments/{appointment}/complete', [ContractRenewalController::class, 'complete'])->name('complete');
+            Route::post('appointments/{appointment}/cancel', [ContractRenewalController::class, 'cancel'])->name('cancel');
+            Route::get('appointments/{appointment}/history', [ContractRenewalController::class, 'history'])->name('history');
+            Route::get('{employee}/employee-preview', [ContractRenewalController::class, 'employeePreview'])->name('employee-preview');
         });
         Route::get('employees/calendar', [UserController::class, 'calendar'])->name('employees.calendar');
         Route::resource('employees', UserController::class);
@@ -1133,7 +1159,7 @@ Route::group([
             }
 
             return response('Log file not found', 404);
-        });
+        })->middleware('superAdmin'); // logs can contain tokens and personal data
 
         Route::get('attendance-settings', [AttendanceSettingController::class, 'index'])->name('attendance-settings.index');
         Route::put('attendance-settings', [AttendanceSettingController::class, 'update'])->name('attendance-settings.update');

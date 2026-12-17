@@ -82,8 +82,12 @@ class CompanyDocumentController extends Controller
         }
 
         // Sorting
+        // Both values reach SQL, so only known columns and directions are accepted.
         $sort = $request->get('sort', 'created_at');
-        $direction = $request->get('direction', 'desc');
+        if (!in_array($sort, ['created_at', 'updated_at', 'expiry_date', 'issue_date', 'title', 'doc_number'], true)) {
+            $sort = 'created_at';
+        }
+        $direction = strtolower((string) $request->get('direction', 'desc')) === 'asc' ? 'asc' : 'desc';
         if ($sort === 'expiry_date') {
             $query->orderByRaw('expiry_date IS NULL, expiry_date ' . $direction);
         } else {

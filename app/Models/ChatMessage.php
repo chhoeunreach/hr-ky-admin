@@ -16,6 +16,15 @@ class ChatMessage extends Model
     public const TYPE_VOICE = 'voice';
     public const TYPE_LOCATION = 'location';
 
+    /** Extensions a voice upload may be saved with; anything else is saved as m4a. */
+    public const SAFE_AUDIO_EXTENSIONS = ['m4a', 'mp3', 'wav', 'aac', 'webm', 'ogg', 'oga', 'opus', 'amr', '3gp', 'caf', 'flac'];
+
+    /** Extensions a document upload may have. Never let a client choose e.g. .php. */
+    public const SAFE_DOCUMENT_EXTENSIONS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'zip', 'rar'];
+
+    /** Extensions an image upload may be saved with. */
+    public const SAFE_IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
+
     public const SENDER_ADMIN = 'admin';
     public const SENDER_USER = 'user';
 
@@ -171,12 +180,36 @@ class ChatMessage extends Model
         $extension = strtolower($file instanceof UploadedFile
             ? $file->getClientOriginalExtension()
             : $file->getExtension());
-        $targetExtension = $extension === 'mp4' ? 'm4a' : ($extension ?: 'm4a');
+        // Only known audio extensions are kept, so a client cannot save e.g. .php.
+        $targetExtension = in_array($extension, self::SAFE_AUDIO_EXTENSIONS, true) ? $extension : 'm4a';
         $path = $directory . '/' . uniqid('chat_', true) . '.' . $targetExtension;
 
         Storage::disk('public')->put($path, file_get_contents($file->getRealPath()));
 
         return $path;
+    }
+
+    /**
+     * Stores a document under a random name with an allow-listed extension.
+     *
+     * @throws \InvalidArgumentException when the extension is not allowed
+     */
+    public static function storeDocumentUpload(UploadedFile $file, string $directory = 'chat/files'): string
+    {
+        $extension = strtolower($file->getClientOriginalExtension());
+        if (!in_array($extension, self::SAFE_DOCUMENT_EXTENSIONS, true)) {
+            throw new \InvalidArgumentException('The file must be a file of type: ' . implode(', ', self::SAFE_DOCUMENT_EXTENSIONS) . '.');
+        }
+
+        return Storage::disk('public')->putFileAs($directory, $file, uniqid('chat_', true) . '.' . $extension);
+    }
+
+    /** Returns the client's image extension when allow-listed, otherwise jpg. */
+    public static function safeImageExtension(UploadedFile $file): string
+    {
+        $extension = strtolower($file->getClientOriginalExtension());
+
+        return in_array($extension, self::SAFE_IMAGE_EXTENSIONS, true) ? $extension : 'jpg';
     }
 
     private static function normalizeStoragePathForMessageType(string $mediaPath, ?string $messageType = null): string

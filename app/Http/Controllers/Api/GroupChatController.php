@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Events\ChatMessageChanged;
 use App\Helpers\AppHelper;
 use App\Helpers\SMPush\SMPushHelper;
 use App\Http\Controllers\Controller;
+use App\Models\ChatMessage;
 use App\Models\GroupChat;
 use App\Models\GroupChatMember;
 use App\Models\GroupChatMessage;
@@ -483,6 +485,7 @@ class GroupChatController extends Controller
             $messageModels = GroupChatMessage::query()
                 ->with('sender:id,name,username,avatar')
                 ->where('group_chat_id', $id)
+                ->tap(fn ($query) => \App\Models\SocialUserBlock::excludeBlockedAuthors($query, (int) $userId, 'sender_id'))
                 ->orderBy('created_at')
                 ->get();
             $readersByMessage = DB::table('group_chat_message_reads')
@@ -542,6 +545,7 @@ class GroupChatController extends Controller
             ])->all();
             if ($rows !== []) {
                 DB::table('group_chat_message_reads')->insertOrIgnore($rows);
+                ChatMessageChanged::publish('group', $id, (int) $incomingIds->last());
             }
 
             return AppHelper::sendSuccessResponse('Messages marked as seen.', [
@@ -637,6 +641,8 @@ class GroupChatController extends Controller
 
             $group->update(['last_message_at' => $message->created_at]);
 
+            ChatMessageChanged::publish('group', (int) $group->id, (int) $message->id);
+
             $this->sendGroupPushNotification($group, $message, $userId);
 
             $message->load('sender:id,name,username,avatar');
@@ -676,7 +682,7 @@ class GroupChatController extends Controller
             };
 
             if ($type === 'image') {
-                $extension = strtolower($file->getClientOriginalExtension());
+                $extension = ChatMessage::safeImageExtension($file);
                 $fileName = uniqid('chat_', true) . '.' . $extension;
                 $path = $directory . '/' . $fileName;
 
@@ -693,7 +699,7 @@ class GroupChatController extends Controller
             } else {
                 $path = in_array($type, ['audio', 'voice'], true)
                     ? GroupChatMessage::storeVoiceUpload($file, $directory)
-                    : $file->store($directory, 'public');
+                    : ChatMessage::storeDocumentUpload($file, $directory);
                 $width = null;
                 $height = null;
             }
@@ -740,6 +746,7 @@ class GroupChatController extends Controller
                 'message' => $request->input('message'),
                 'meta' => $meta,
             ]);
+            ChatMessageChanged::publish('group', $id, $messageId);
 
             $message->load('sender:id,name,username,avatar');
 
@@ -773,6 +780,7 @@ class GroupChatController extends Controller
                 'map_url' => null,
                 'meta' => $meta,
             ]);
+            ChatMessageChanged::publish('group', $id, $messageId);
 
             $message->load('sender:id,name,username,avatar');
 
@@ -935,7 +943,7 @@ class GroupChatController extends Controller
 
         $imageExtensions = ['jpg', 'jpeg', 'png', 'webp'];
         $imageMimeTypes = ['image/jpeg', 'image/png', 'image/webp'];
-        $documentExtensions = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'zip', 'rar'];
+        $documentExtensions = ChatMessage::SAFE_DOCUMENT_EXTENSIONS;
 
         if (in_array($extension, $imageExtensions, true) || in_array($mimeType, $imageMimeTypes, true)) {
             $directory = 'chat/images';
@@ -959,7 +967,7 @@ class GroupChatController extends Controller
         $messageType = in_array($extension, $documentExtensions, true) ? 'file' : GroupChatMessage::TYPE_VOICE;
         $path = $messageType === GroupChatMessage::TYPE_VOICE
             ? GroupChatMessage::storeVoiceUpload($file, $directory)
-            : $file->store($directory, 'public');
+            : ChatMessage::storeDocumentUpload($file, $directory);
 
         return [
             $messageType,

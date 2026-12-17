@@ -21,6 +21,7 @@ class SocialStoryApiController extends Controller
         $stories = SocialStory::query()
             ->active()
             ->where('company_id', $companyId)
+            ->tap(fn ($query) => \App\Models\SocialUserBlock::excludeBlockedAuthors($query, (int) $request->user()->id))
             ->with([
                 'author:id,name,avatar,department_id',
                 'author.department:id,dept_name',
@@ -179,6 +180,7 @@ class SocialStoryApiController extends Controller
     {
         abort_unless((int) $story->company_id === $this->company($request), 404);
         if ($active) abort_unless($story->expires_at?->isFuture(), 404);
+        abort_if(\App\Models\SocialUserBlock::blocks((int) $request->user()->id, $story->user_id === null ? null : (int) $story->user_id), 404);
     }
 
     private function storyData(SocialStory $story, Request $request): array

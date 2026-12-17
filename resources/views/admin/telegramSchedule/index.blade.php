@@ -3,7 +3,7 @@
 @section('title', __('index.telegram_scheduled_reports'))
 
 @section('button')
-    @can('create_telegram_group')
+    @can('create_telegram_schedule')
         <a href="{{ route('admin.telegram-schedules.create') }}" data-open-telegram-schedule-modal data-telegram-schedule-modal-title="{{ __('index.add_telegram_schedule') }}">
             <button class="btn btn-sm btn-primary">
                 <i class="link-icon" data-feather="plus"></i> {{ __('index.add_telegram_schedule') }}
@@ -95,7 +95,7 @@
                     'directoryRecords' => $schedules,
                     'directoryTitle' => __('index.telegram_scheduled_reports'),
                     'directoryIcon' => 'clock',
-                    'directoryPermission' => 'create_telegram_group',
+                    'directoryPermission' => 'create_telegram_schedule',
                     'directoryAddUrl' => route('admin.telegram-schedules.create'),
                     'directoryAddTelegramScheduleModal' => true,
                     'directoryAddModalTitle' => __('index.add_telegram_schedule'),
@@ -119,7 +119,7 @@
                                 <th>{{ __('index.target_channels') }}</th>
                                 <th>{{ __('index.last_sent') }}</th>
                                 <th class="text-center">{{ __('index.status') }}</th>
-                                @canany(['edit_telegram_group','delete_telegram_group','test_telegram_group'])
+                                @canany(['edit_telegram_schedule','delete_telegram_schedule','send_telegram_schedule'])
                                     <th class="text-center" data-directory-actions>{{ __('index.action') }}</th>
                                 @endcanany
                             </tr>
@@ -241,7 +241,7 @@
                                         @endif
                                     </td>
                                     <td class="text-center">
-                                        @can('edit_telegram_group')
+                                        @can('edit_telegram_schedule')
                                             <label class="switch mb-0">
                                                 <input class="toggleScheduleStatus"
                                                        data-href="{{ route('admin.telegram-schedules.toggle-status', $schedule->id) }}"
@@ -254,10 +254,10 @@
                                             </span>
                                         @endcan
                                     </td>
-                                    @canany(['edit_telegram_group','delete_telegram_group','test_telegram_group'])
+                                    @canany(['edit_telegram_schedule','delete_telegram_schedule','send_telegram_schedule'])
                                         <td class="text-center">
                                             <div class="d-flex justify-content-center align-items-center gap-1">
-                                                @can('test_telegram_group')
+                                                @can('send_telegram_schedule')
                                                     <a href="javascript:void(0)"
                                                        data-href="{{ route('admin.telegram-schedules.send-now', $schedule->id) }}"
                                                        class="btn btn-xs btn-outline-primary btnSendScheduleNow"
@@ -265,7 +265,7 @@
                                                         <i class="link-icon" data-feather="send" style="width: 14px; height: 14px; pointer-events: none;"></i> {{ __('index.send_now') }}
                                                     </a>
                                                 @endcan
-                                                @can('edit_telegram_group')
+                                                @can('edit_telegram_schedule')
                                                     <a href="{{ route('admin.telegram-schedules.edit', $schedule->id) }}"
                                                        class="btn btn-xs btn-outline-info"
                                                        data-open-telegram-schedule-modal
@@ -274,7 +274,7 @@
                                                         <i class="link-icon" data-feather="edit" style="width: 14px; height: 14px; pointer-events: none;"></i>
                                                     </a>
                                                 @endcan
-                                                @can('delete_telegram_group')
+                                                @can('delete_telegram_schedule')
                                                     <a href="javascript:void(0)"
                                                        data-href="{{ route('admin.telegram-schedules.delete', $schedule->id) }}"
                                                        class="btn btn-xs btn-outline-danger btnDeleteSchedule"
@@ -291,7 +291,7 @@
                                     <td colspan="9" class="text-center py-4 text-muted">
                                         <div class="mb-2"><i data-feather="clock" style="width: 36px; height: 36px; stroke-width: 1.5;"></i></div>
                                         <div>{{ __('index.no_schedules_found') }}</div>
-                                        @can('create_telegram_group')
+                                        @can('create_telegram_schedule')
                                             <div class="mt-3">
                                                 <a href="{{ route('admin.telegram-schedules.create') }}"
                                                    data-open-telegram-schedule-modal

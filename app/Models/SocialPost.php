@@ -65,12 +65,14 @@ class SocialPost extends Model
         $query->whereDoesntHave('preferences', fn (Builder $preference) => $preference
             ->where('user_id', $user->id)
             ->whereNotNull('hidden_at'));
+        SocialUserBlock::excludeBlockedAuthors($query, (int) $user->id);
         return $query;
     }
 
     public function visibleTo(User $user): bool
     {
         if ($this->company_id === null || (string) $this->company_id !== (string) $user->company_id) return false;
+        if (SocialUserBlock::blocks((int) $user->id, $this->user_id === null ? null : (int) $this->user_id)) return false;
         $visibility = $this->visibility ?: 'company';
         if ($visibility === 'company') return true;
         if ($visibility === 'department') {

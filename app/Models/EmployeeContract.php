@@ -12,6 +12,7 @@ class EmployeeContract extends Model
     protected $fillable = [
         'employee_id',
         'contract_no',
+        'contract_type',
         'contract_date',
         'shop_name',
         'shop_address',
@@ -66,5 +67,11 @@ class EmployeeContract extends Model
     public function histories()
     {
         return $this->hasMany(EmployeeContractHistory::class, 'employee_contract_id', 'id');
+    }
+
+    public function renewalAppointments()
+    {
+        return $this->hasMany(ContractRenewalAppointment::class, 'employee_contract_id', 'id')
+            ->orderByDesc('id');
     }
 }

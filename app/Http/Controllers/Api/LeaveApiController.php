@@ -97,6 +97,8 @@ class LeaveApiController extends Controller
 
             $validatedData = $request->validated();
 
+            // Employees only submit requests; approval happens in the admin flow.
+            $validatedData['status'] = 'pending';
             $validatedData['requested_by'] = getAuthUserCode();
             $validatedData['branch_id'] = auth()->user()?->branch_id;
             $validatedData['department_id'] = auth()->user()?->department_id;

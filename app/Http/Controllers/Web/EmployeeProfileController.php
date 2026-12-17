@@ -1809,6 +1809,7 @@ class EmployeeProfileController extends Controller
 
         $data = $request->validate([
             'contract_no' => ['nullable', 'string', 'max:255'],
+            'contract_type' => ['nullable', Rule::in(['probation', 'fdc', 'udc'])],
             'contract_date' => ['nullable', 'date'],
             'shop_name' => ['nullable', 'string', 'max:255'],
             'shop_address' => ['nullable', 'string'],

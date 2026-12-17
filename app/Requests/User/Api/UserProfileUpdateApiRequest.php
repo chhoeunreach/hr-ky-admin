@@ -33,7 +33,7 @@ class UserProfileUpdateApiRequest extends FormRequest
             'dob' => 'sometimes|date|date_format:Y-m-d|before:today',
             'phone' => 'sometimes|numeric',
             'gender' => ['sometimes', 'string', Rule::in(User::GENDER)],
-            'avatar' => ['sometimes'],
+            'avatar' => ['sometimes', 'file', 'mimes:jpeg,png,jpg,webp', 'max:5048'],
         ];
 
     }

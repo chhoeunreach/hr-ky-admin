@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\NotificationApiController;
 use App\Http\Controllers\Api\ProjectApiController;
 use App\Http\Controllers\Api\ProjectManagementDashboardApiController;
 use App\Http\Controllers\Api\PushNotificationController;
+use App\Http\Controllers\Api\RealtimeConfigController;
 use App\Http\Controllers\Api\RepairPrice\RepairPriceAdminController;
 use App\Http\Controllers\Api\RepairPrice\RepairPriceController;
 use App\Http\Controllers\Api\ResignationApiController;
@@ -44,6 +45,7 @@ use App\Http\Controllers\Api\TelegramNotificationApiController;
 use App\Http\Controllers\Api\TrainingApiController;
 use App\Http\Controllers\Api\UserThemeController;
 use App\Http\Controllers\Api\UserProfileApiController;
+use App\Http\Controllers\Api\EmployeeContractApiController;
 use App\Http\Controllers\Api\WarningApiController;
 use App\Http\Controllers\Api\HrQueueApiController;
 use App\Http\Controllers\Api\PayrollQueueApiController;
@@ -52,8 +54,11 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\Auth\AuthApiController;
 
 /**   user login **/
-Route::post('login', [AuthApiController::class,'login']);
+// 5 attempts per minute per IP + username, against password guessing.
+Route::post('login', [AuthApiController::class,'login'])->middleware('throttle:mobile-login');
 Route::get('app-version', [DashboardApiController::class, 'appVersion']);
+Route::get('realtime/config', [RealtimeConfigController::class, 'show'])
+    ->middleware(['auth:api', 'app.security', 'permission']);
 Route::get('time', TimeApiController::class)->middleware('throttle:60,1,time:');
 Route::get('hr-ky-admin/d-card/me', [UserProfileApiController::class, 'dCardProfile'])
     ->middleware(['auth:api', 'app.security', 'permission', \App\Http\Middleware\MobileFunctionPermission::class]);
@@ -161,11 +166,20 @@ Route::group([
         Route::post('social-feed/{post}/poll/vote', 'vote');
         Route::post('social-feed/{post}/notifications', 'toggleNotifications');
         Route::post('social-feed/{post}/hide', 'hide');
+        Route::post('social-users/{user}/block', 'blockUser')->middleware('throttle:30,1');
+        Route::delete('social-users/{user}/block', 'unblockUser')->middleware('throttle:30,1');
+        Route::get('social-blocked-users', 'blockedUsers');
         Route::get('social-saved', 'saved');
         Route::get('social-search', 'search');
         Route::get('social-notifications', 'notifications');
         Route::post('social-notifications/{notification}/read', 'markNotificationRead');
         Route::post('social-notifications/read-all', 'markNotificationsRead');
+    });
+    Route::controller(\App\Http\Controllers\Api\UserBlockApiController::class)->group(function () {
+        Route::get('user-blocks', 'index');
+        Route::post('user-blocks', 'storeFromBody')->middleware('throttle:30,1');
+        Route::post('user-blocks/{user}', 'store')->middleware('throttle:30,1');
+        Route::delete('user-blocks/{user}', 'destroy')->middleware('throttle:30,1');
     });
     Route::controller(\App\Http\Controllers\Api\SocialStoryApiController::class)->group(function () {
         Route::get('social-stories', 'index');
@@ -186,6 +200,9 @@ Route::group([
     Route::post('users/change-password', [UserProfileApiController::class, 'changePassword']);
     Route::post('users/update-profile', [UserProfileApiController::class, 'updateUserProfile']);
     Route::post('users/update-fcm-token', [UserProfileApiController::class, 'updateFcmToken']);
+    Route::get('users/my-contract', [EmployeeContractApiController::class, 'show']);
+    Route::post('users/my-contract/acknowledge', [EmployeeContractApiController::class, 'acknowledge']);
+    Route::post('users/my-contract/request-reschedule', [EmployeeContractApiController::class, 'requestReschedule']);
     Route::get('user/theme', [UserThemeController::class, 'show']);
     Route::post('user/theme', [UserThemeController::class, 'update']);
     Route::get('users/profile-detail/{userId}', [UserProfileApiController::class, 'findEmployeeDetailById']);
@@ -228,6 +245,7 @@ Route::group([
     Route::post('employees/attendance',[AttendanceApiController::class, 'employeeAttendance']);
     Route::get('employees/attendance/presence/config', [\App\Http\Controllers\Api\PresenceApiController::class, 'config']);
     Route::post('employees/attendance/presence/ping', [\App\Http\Controllers\Api\PresenceApiController::class, 'ping'])->middleware('throttle:30,1');
+    Route::post('employees/attendance/presence/pings', [\App\Http\Controllers\Api\PresenceApiController::class, 'batch'])->middleware('throttle:30,1');
     Route::post('employees/attendance/presence/heartbeat', [\App\Http\Controllers\Api\PresenceApiController::class, 'heartbeat'])->middleware('throttle:30,1');
     Route::get('employees/attendance/popup-videos', [AttendanceApiController::class, 'activePopupVideos']);
 

@@ -2,6 +2,7 @@
 
 namespace App\Modules\DailyRecords;
 
+use App\Events\UserNotificationChanged;
 use App\Helpers\SMPush\SMPushHelper;
 use App\Helpers\SMPush\SMPushNotification;
 use Illuminate\Bus\Queueable;
@@ -62,6 +63,7 @@ final class SendRecordNotification implements ShouldQueue, ShouldBeUnique
             return;
         }
         [$id, $notice] = $delivery;
+        UserNotificationChanged::publish((int) $notice->user_id, (int) $id);
         $tokens = SMPushHelper::getUserFCMToken($notice->user_id);
         if ($tokens) {
             try {

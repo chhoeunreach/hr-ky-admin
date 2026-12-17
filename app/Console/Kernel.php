@@ -87,6 +87,11 @@ class Kernel extends ConsoleKernel
             ->everyMinute()
             ->withoutOverlapping(10);
 
+        // Daily contract expiration & HR appointment reminders at 08:30 AM
+        $schedule->command('contract-renewals:send-reminders')
+            ->dailyAt('08:30')
+            ->withoutOverlapping();
+
 
 
 

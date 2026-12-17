@@ -71,9 +71,9 @@ class EmployeePresenceController extends Controller
             'enabled'=>['nullable','boolean'],
             'grace_minutes'=>['required','integer','min:0','max:240'],
             'signal_lost_minutes'=>['required','integer','min:5','max:240'],
-            'ping_interval_seconds'=>['required','integer','min:15','max:600'],
+            'ping_interval_seconds'=>['required','integer','min:120','max:600'],
             'heartbeat_seconds'=>['required','integer','min:30','max:1800'],
-            'min_distance_meters'=>['required','integer','min:5','max:500'],
+            'min_distance_meters'=>['required','integer','min:50','max:500'],
             'history_retention_days'=>['required','integer','min:1','max:365'],
         ]);
         AppSetting::updateOrCreate(['slug'=>PresenceService::SETTING_SLUG],[
@@ -107,9 +107,9 @@ class EmployeePresenceController extends Controller
         if ($selectedUser) {
             $points = EmployeePresenceLocation::query()
                 ->where('user_id', $selectedUser->id)
-                ->whereBetween('recorded_at', [\Carbon\Carbon::parse($from)->startOfDay(), \Carbon\Carbon::parse($to)->endOfDay()])
-                ->orderBy('recorded_at')->limit(5000)->get([
-                    'recorded_at', 'latitude', 'longitude', 'accuracy_m', 'distance_m', 'status',
+                ->whereBetween('captured_at', [\Carbon\Carbon::parse($from)->startOfDay(), \Carbon\Carbon::parse($to)->endOfDay()])
+                ->orderBy('captured_at')->limit(5000)->get([
+                    'captured_at as recorded_at', 'latitude', 'longitude', 'accuracy_m', 'distance_m', 'status',
                 ]);
         }
 

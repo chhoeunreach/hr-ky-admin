@@ -69,7 +69,8 @@ class GroupChatMessage extends Model
         $extension = strtolower($file instanceof UploadedFile
             ? $file->getClientOriginalExtension()
             : $file->getExtension());
-        $targetExtension = $extension === 'mp4' ? 'm4a' : ($extension ?: 'm4a');
+        // Only known audio extensions are kept, so a client cannot save e.g. .php.
+        $targetExtension = in_array($extension, ChatMessage::SAFE_AUDIO_EXTENSIONS, true) ? $extension : 'm4a';
         $path = $directory . '/' . uniqid('chat_', true) . '.' . $targetExtension;
 
         Storage::disk('public')->put($path, file_get_contents($file->getRealPath()));

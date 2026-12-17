@@ -385,13 +385,16 @@ class TrainingController extends Controller
             // Render the blade template with data
             $htmlContent = View::make($template, $mailData)->render();
 
+            $fromAddress = config('mail.from.address');
+            $fromName = mb_encode_mimeheader((string) ($company->name ?: config('mail.from.name')), 'UTF-8');
+
             // Email headers
             $headers = [
                 'MIME-Version: 1.0',
                 'Content-Type: text/html; charset=UTF-8',
-                'From: '.$company->name.' <noreply@cnattendancev2.cyclonenepal.com>',
-                'Reply-To: "Support" <support@cnattendancev2.cyclonenepal.com>',
-                'Return-Path: noreply@cnattendancev2.cyclonenepal.com',
+                'From: '.$fromName.' <'.$fromAddress.'>',
+                'Reply-To: '.$fromAddress,
+                'Return-Path: '.$fromAddress,
                 'X-Mailer: PHP/' . phpversion()
             ];
             $headerString = implode("\r\n", $headers);

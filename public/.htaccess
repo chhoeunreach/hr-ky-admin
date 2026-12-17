@@ -3,6 +3,9 @@
 
     RewriteEngine On
 
+    # Uploaded files must never run as code, even if a script slipped through validation.
+    RewriteRule ^(storage|uploads)/.*\.(php[0-9]?|phtml|pht|phps|phar|shtml|cgi|pl|py|sh|asp|aspx|jsp)(/|$) - [F,NC,L]
+
     # Serve public storage files directly and never route them through Laravel.
     RewriteRule ^storage/ - [L]
 

@@ -19,7 +19,7 @@ class TelegramReportScheduleController extends Controller
 {
     public function index(Request $request): View
     {
-        $this->authorize('list_telegram_group');
+        $this->authorize('list_telegram_schedule');
 
         $query = TelegramReportSchedule::query();
 
@@ -92,7 +92,7 @@ class TelegramReportScheduleController extends Controller
 
     public function create(): View
     {
-        $this->authorize('create_telegram_group');
+        $this->authorize('create_telegram_schedule');
 
         $channels = TelegramGroup::where('is_active', true)->orderBy('name')->get();
         $branches = Schema::hasTable('branches') ? Branch::orderBy('name')->get() : collect();
@@ -109,7 +109,7 @@ class TelegramReportScheduleController extends Controller
 
     public function store(Request $request)
     {
-        $this->authorize('create_telegram_group');
+        $this->authorize('create_telegram_schedule');
 
         $validated = $this->validateSchedule($request);
         $schedule = TelegramReportSchedule::create($validated);
@@ -139,7 +139,7 @@ class TelegramReportScheduleController extends Controller
 
     public function edit(int $id): View
     {
-        $this->authorize('edit_telegram_group');
+        $this->authorize('edit_telegram_schedule');
 
         $schedule = TelegramReportSchedule::findOrFail($id);
         $channels = TelegramGroup::orderBy('name')->get();
@@ -158,7 +158,7 @@ class TelegramReportScheduleController extends Controller
 
     public function update(Request $request, int $id)
     {
-        $this->authorize('edit_telegram_group');
+        $this->authorize('edit_telegram_schedule');
 
         $schedule = TelegramReportSchedule::findOrFail($id);
         $validated = $this->validateSchedule($request);
@@ -189,7 +189,7 @@ class TelegramReportScheduleController extends Controller
 
     public function delete(int $id)
     {
-        $this->authorize('delete_telegram_group');
+        $this->authorize('delete_telegram_schedule');
 
         try {
             $schedule = TelegramReportSchedule::find($id);
@@ -224,7 +224,7 @@ class TelegramReportScheduleController extends Controller
 
     public function toggleStatus(int $id)
     {
-        $this->authorize('edit_telegram_group');
+        $this->authorize('edit_telegram_schedule');
 
         try {
             $schedule = TelegramReportSchedule::findOrFail($id);
@@ -260,7 +260,7 @@ class TelegramReportScheduleController extends Controller
 
     public function sendNow(int $id, TelegramScheduledReportBuilder $builder)
     {
-        $this->authorize('test_telegram_group');
+        $this->authorize('send_telegram_schedule');
 
         try {
             $schedule = TelegramReportSchedule::findOrFail($id);

@@ -185,6 +185,40 @@ class DashboardApiController extends Controller
 
             $dashboard['app_version'] = AppHelper::getAppVersionCheckData($currentAppVersion);
 
+            try {
+                if ($userDetail instanceof \App\Models\User) {
+                    $contractSnapshot = app(\App\Services\ContractRenewalService::class)->resolveEmployeeContractSnapshot($userDetail);
+                    $activeApt = $contractSnapshot['active_appointment'];
+                    $hasContractAlert = $contractSnapshot['is_expiring'] || $activeApt !== null;
+
+                    $dashboard['contract_renewal_alert'] = [
+                        'has_alert' => $hasContractAlert,
+                        'contract_no' => $contractSnapshot['contract_no'],
+                        'contract_type' => $contractSnapshot['contract_type'],
+                        'contract_type_label' => $contractSnapshot['contract_type_label'],
+                        'contract_end_date' => $contractSnapshot['effective_end_date']?->format('Y-m-d'),
+                        'days_remaining' => $contractSnapshot['days_remaining'],
+                        'is_expiring' => $contractSnapshot['is_expiring'],
+                        'is_urgent' => $contractSnapshot['is_urgent'],
+                        'is_expired' => $contractSnapshot['is_expired'],
+                        'appointment' => $activeApt ? [
+                            'id' => $activeApt->id,
+                            'status' => $activeApt->status,
+                            'status_label' => $activeApt->statusLabel(),
+                            'meeting_at' => $activeApt->meeting_at?->toIso8601String(),
+                            'meeting_at_formatted' => $activeApt->meeting_at?->format('d/m/Y H:i'),
+                            'previous_meeting_at_formatted' => $activeApt->previous_meeting_at?->format('d/m/Y H:i'),
+                            'meeting_location' => $activeApt->meeting_location,
+                            'reschedule_reason' => $activeApt->reschedule_reason,
+                            'reschedule_count' => $activeApt->reschedule_count,
+                            'employee_ack_at' => $activeApt->employee_ack_at?->toIso8601String(),
+                        ] : null,
+                    ];
+                }
+            } catch (\Throwable $e) {
+                $dashboard['contract_renewal_alert'] = null;
+            }
+
             if (isset($holiday)) {
                 $dashboard['recent_holiday'] = new HolidayResource($holiday);
             } else {

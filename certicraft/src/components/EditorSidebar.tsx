@@ -983,7 +983,7 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
           }`}
         >
           <Clock className="w-3.5 h-3.5 mb-0.5" />
-          <span>{uiLang === 'km' ? 'ឌីជីថល HR' : 'KNEAYERNG HRMS'}</span>
+          <span>{uiLang === 'km' ? 'KNEAYERNG HRMS' : 'KNEAYERNG HRMS'}</span>
         </button>
         <button
           type="button"

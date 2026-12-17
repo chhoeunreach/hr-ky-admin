@@ -23,17 +23,19 @@
                     @endif
                 </a>
             </li>
-            <li class="nav-item">
-                <a class="nav-link {{ request()->routeIs('admin.telegram-schedules.*') ? 'active' : '' }}"
-                   href="{{ route('admin.telegram-schedules.index') }}"
-                   style="font-size: 15px; font-weight: 500;">
-                    <i class="link-icon" data-feather="clock" style="width: 16px; height: 16px; margin-right: 6px;"></i>
-                    {{ __('index.telegram_scheduled_reports') ?? 'Scheduled Reports' }}
-                    @if(isset($totalSchedules))
-                        <span class="badge bg-info ms-1">{{ $totalSchedules }}</span>
-                    @endif
-                </a>
-            </li>
+            @can('list_telegram_schedule')
+                <li class="nav-item">
+                    <a class="nav-link {{ request()->routeIs('admin.telegram-schedules.*') ? 'active' : '' }}"
+                       href="{{ route('admin.telegram-schedules.index') }}"
+                       style="font-size: 15px; font-weight: 500;">
+                        <i class="link-icon" data-feather="clock" style="width: 16px; height: 16px; margin-right: 6px;"></i>
+                        {{ __('index.telegram_scheduled_reports') ?? 'Scheduled Reports' }}
+                        @if(isset($totalSchedules))
+                            <span class="badge bg-info ms-1">{{ $totalSchedules }}</span>
+                        @endif
+                    </a>
+                </li>
+            @endcan
         </ul>
     </div>
 </div>

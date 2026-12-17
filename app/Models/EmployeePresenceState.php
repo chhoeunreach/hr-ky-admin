@@ -13,6 +13,7 @@ class EmployeePresenceState extends Model
     protected $casts = [
         'outside_since' => 'datetime', 'outside_alerted_at' => 'datetime',
         'last_ping_at' => 'datetime', 'signal_lost_alerted_at' => 'datetime',
+        'last_location_captured_at' => 'datetime',
         'last_accuracy_m' => 'integer',
     ];
 

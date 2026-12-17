@@ -471,6 +471,21 @@ class RolePermissionHelper
                 "permission_groups_id" => 5
             ],
             [
+                "name" => "Contract Renewal & Appointments View",
+                "permission_key" => "contract_renewal.view",
+                "permission_groups_id" => 5
+            ],
+            [
+                "name" => "Contract Renewal Meeting Schedule & Reschedule",
+                "permission_key" => "contract_renewal.schedule",
+                "permission_groups_id" => 5
+            ],
+            [
+                "name" => "Contract Renewal Complete & Cancel",
+                "permission_key" => "contract_renewal.manage",
+                "permission_groups_id" => 5
+            ],
+            [
                 "name" => "Employee Leave Request Form View",
                 "permission_key" => "employee.leave_form.view",
                 "permission_groups_id" => 5
@@ -740,6 +755,31 @@ class RolePermissionHelper
             [
                 "name" => "Delete Telegram Group",
                 "permission_key" => "delete_telegram_group",
+                "permission_groups_id" => 6
+            ],
+            [
+                "name" => "List Telegram Scheduled Reports",
+                "permission_key" => "list_telegram_schedule",
+                "permission_groups_id" => 6
+            ],
+            [
+                "name" => "Create Telegram Scheduled Report",
+                "permission_key" => "create_telegram_schedule",
+                "permission_groups_id" => 6
+            ],
+            [
+                "name" => "Edit Telegram Scheduled Report",
+                "permission_key" => "edit_telegram_schedule",
+                "permission_groups_id" => 6
+            ],
+            [
+                "name" => "Delete Telegram Scheduled Report",
+                "permission_key" => "delete_telegram_schedule",
+                "permission_groups_id" => 6
+            ],
+            [
+                "name" => "Send Now Telegram Scheduled Report",
+                "permission_key" => "send_telegram_schedule",
                 "permission_groups_id" => 6
             ],
 

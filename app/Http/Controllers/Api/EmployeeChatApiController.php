@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Events\ChatMessageChanged;
 use App\Helpers\AppHelper;
 use App\Helpers\MobileChatHelper;
 use App\Helpers\SMPush\SMPushHelper;
@@ -315,6 +316,7 @@ class EmployeeChatApiController extends Controller
             });
 
             if ($sentMessage !== null) {
+                ChatMessageChanged::publish('conversation', (int) $conversation->id, (int) $sentMessage->id);
                 $this->sendEmployeeChatPushNotification($conversation, $sentMessage, $threadMeta);
             }
 
@@ -980,6 +982,11 @@ class EmployeeChatApiController extends Controller
         ChatMessage::query()
             ->whereIn('id', $messageIds)
             ->update(['is_read_by_user' => true]);
+
+        $conversationId = (int) (collect($messages)->first()?->conversation_id ?? 0);
+        if ($conversationId > 0) {
+            ChatMessageChanged::publish('conversation', $conversationId, (int) end($messageIds));
+        }
     }
 
     private function threadAdminId(ChatConversation $conversation, Request $request): ?int
