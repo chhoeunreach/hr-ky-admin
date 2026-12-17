@@ -159,4 +159,20 @@ class PublicEndpointHardeningTest extends TestCase
             $this->assertStringNotContainsString('<script', $html);
         }
     }
+
+    public function test_leave_reasons_cannot_break_out_of_the_monthly_attendance_cell(): void
+    {
+        $source = file_get_contents(resource_path('views/admin/attendance/partials/monthly-rows.blade.php'));
+        $this->assertSame(1, preg_match('/^\s*data-details=.*$/m', $source, $line));
+
+        foreach (["Pending - I'm sick", "x' onmouseover='alert(1)", 'ឈឺ "ក្បាល" & ក្អក'] as $reason) {
+            $html = \Illuminate\Support\Facades\Blade::render($line[0], ['day' => ['label' => 'Absent', 'details' => [$reason]]]);
+            $document = new \DOMDocument();
+            $document->loadHTML('<button ' . $html . '></button>');
+            $button = $document->getElementsByTagName('button')->item(0);
+
+            $this->assertSame(1, $button->attributes->length);
+            $this->assertSame([$reason], json_decode($button->getAttribute('data-details'), true));
+        }
+    }
 }

@@ -101,7 +101,7 @@
                         data-status-key="{{ $day['status'] }}"
                         data-approved-late="{{ !empty($day['approved_late']) ? '1' : '0' }}"
                         data-status="{{ $day['label'] }}"
-                        data-details='@json($day["details"] ?? array_merge([$day["label"]], array_column($day["indicators"] ?? [], "label")))'
+                        data-details='{{ json_encode($day["details"] ?? array_merge([$day["label"]], array_column($day["indicators"] ?? [], "label"))) }}'
                         data-indicators='@json($day["indicators"] ?? [])'
                         data-actions='@json($day["actions"] ?? [])'
                         data-approved-leaves='@json($day["approved_leaves"] ?? [])'
