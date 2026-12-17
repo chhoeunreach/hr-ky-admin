@@ -166,11 +166,20 @@ Route::group([
         Route::post('social-feed/{post}/poll/vote', 'vote');
         Route::post('social-feed/{post}/notifications', 'toggleNotifications');
         Route::post('social-feed/{post}/hide', 'hide');
+        Route::post('social-users/{user}/block', 'blockUser')->middleware('throttle:30,1');
+        Route::delete('social-users/{user}/block', 'unblockUser')->middleware('throttle:30,1');
+        Route::get('social-blocked-users', 'blockedUsers');
         Route::get('social-saved', 'saved');
         Route::get('social-search', 'search');
         Route::get('social-notifications', 'notifications');
         Route::post('social-notifications/{notification}/read', 'markNotificationRead');
         Route::post('social-notifications/read-all', 'markNotificationsRead');
+    });
+    Route::controller(\App\Http\Controllers\Api\UserBlockApiController::class)->group(function () {
+        Route::get('user-blocks', 'index');
+        Route::post('user-blocks', 'storeFromBody')->middleware('throttle:30,1');
+        Route::post('user-blocks/{user}', 'store')->middleware('throttle:30,1');
+        Route::delete('user-blocks/{user}', 'destroy')->middleware('throttle:30,1');
     });
     Route::controller(\App\Http\Controllers\Api\SocialStoryApiController::class)->group(function () {
         Route::get('social-stories', 'index');

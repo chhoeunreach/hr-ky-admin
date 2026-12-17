@@ -99,6 +99,21 @@ class PushNotificationController extends Controller
                 }
             }
 
+            if ($data['type'] === 'chat' && \App\Models\SocialUserBlock::migrated()) {
+                // Recipients who blocked the sender get no alert. The sender is
+                // not told, so blocking stays private.
+                $blockedBy = User::query()
+                    ->whereIn('username', $usernames)
+                    ->whereIn('id', fn ($query) => $query->select('user_id')->from('social_user_blocks')
+                        ->where('blocked_user_id', $request->user()->id))
+                    ->pluck('username')
+                    ->all();
+                $usernames = array_values(array_diff($usernames, $blockedBy));
+                if ($usernames === []) {
+                    return response()->json(['status' => true, 'message' => __('index.successfully_sent_notification'), 'status_code' => 200]);
+                }
+            }
+
             $messageType = $data['chat_message_type'] ?? $data['message_type'] ?? 'text';
             $notificationBody = match ($messageType) {
                 'image' => 'Sent a photo',

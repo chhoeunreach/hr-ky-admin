@@ -206,6 +206,15 @@ return [
         'SocialFeedApiController@vote' => ['social-feed', 'social_feed.vote'],
         'SocialFeedApiController@toggleNotifications' => ['social-feed', 'social_feed.follow'],
         'SocialFeedApiController@hide' => ['social-feed', 'social_feed.hide'],
+        // Every feed user can block others (App Store Guideline 1.2).
+        'SocialFeedApiController@blockUser' => ['social-feed', 'social_feed.view'],
+        'SocialFeedApiController@unblockUser' => ['social-feed', 'social_feed.view'],
+        'SocialFeedApiController@blockedUsers' => ['social-feed', 'social_feed.view'],
+        // Blocking is a safety control, so every signed-in employee can use it.
+        'UserBlockApiController@index' => null,
+        'UserBlockApiController@store' => null,
+        'UserBlockApiController@storeFromBody' => null,
+        'UserBlockApiController@destroy' => null,
         'CommunityMediaUploadApiController@initialize' => ['social-feed', 'social_feed.create'],
         'CommunityMediaUploadApiController@storeChunk' => ['social-feed', 'social_feed.create'],
         'CommunityMediaUploadApiController@complete' => ['social-feed', 'social_feed.create'],

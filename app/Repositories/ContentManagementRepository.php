@@ -54,6 +54,7 @@ class ContentManagementRepository
         return CompanyContentManagement::select($select)
             ->with($with)
             ->where('content_type',$contentType)
+            ->where('is_active', 1)
             ->first();
     }
 

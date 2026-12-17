@@ -3786,7 +3786,7 @@ return [
     'select_layout_model' => 'ជ្រើសរើសគំរូ Layout',
     'certificate_recipient' => 'ម្ចាស់ជ័យលាភី',
     'certificate_title_label' => 'ចំណងជើងវិញ្ញាបនបត្រ',
-    'digital_hr_hours' => 'ម៉ោងបណ្តុះបណ្តាលឌីជីថល HR',
+    'digital_hr_hours' => 'ម៉ោងបណ្តុះបណ្តាល KNEAYERNG HRMS',
     'certificate_signatories' => 'ហត្ថលេខីផ្លូវការ',
     'view_layout_model' => 'មើលគំរូ A4',
     'view_full_a4' => 'មើលទម្រង់ពេញ A4',

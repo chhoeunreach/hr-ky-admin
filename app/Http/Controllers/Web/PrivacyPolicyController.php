@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Models\Company;
 use App\Repositories\ContentManagementRepository;
 use Exception;
 
@@ -27,12 +28,25 @@ class PrivacyPolicyController extends Controller
             $with = ['company:name,id'];
             $privacyPolicy = $this->contentMgmtRepo->findPrivacyPolicyByContentType($contentType, $select,$with);
             if (!$privacyPolicy) {
-                throw new Exception(__('message.privacy_policy_not_found'));
+                // App stores require a public policy URL even before HR adds one.
+                return $this->defaultPolicy();
             }
             return view($this->view . 'index', compact('privacyPolicy'));
         } catch (Exception $exception) {
             abort(404, __('message.page_not_found'));
         }
+    }
+
+    private function defaultPolicy()
+    {
+        $company = Company::query()->orderBy('id')->first(['name', 'email']);
+
+        return view($this->view . 'default', [
+            'appName' => 'KY CHECKIN',
+            'companyName' => $company?->name ?: config('app.name'),
+            'contactEmail' => $company?->email ?: config('mail.from.address'),
+            'updated' => '17 December 2026',
+        ]);
     }
 
 }

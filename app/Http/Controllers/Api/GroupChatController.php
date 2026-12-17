@@ -485,6 +485,7 @@ class GroupChatController extends Controller
             $messageModels = GroupChatMessage::query()
                 ->with('sender:id,name,username,avatar')
                 ->where('group_chat_id', $id)
+                ->tap(fn ($query) => \App\Models\SocialUserBlock::excludeBlockedAuthors($query, (int) $userId, 'sender_id'))
                 ->orderBy('created_at')
                 ->get();
             $readersByMessage = DB::table('group_chat_message_reads')

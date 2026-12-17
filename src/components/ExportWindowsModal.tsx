@@ -669,7 +669,7 @@ const LARAVEL_BLADE_CODE = `<!DOCTYPE html>
             <div class="w-64 h-0.5 bg-[#C89B3C] mx-auto mt-2"></div>
         </div>
         <div class="border-2 border-[#C89B3C] px-6 py-2 bg-amber-50 max-w-md mx-auto">
-            <div class="font-cinzel text-xs font-bold text-amber-950">{{ $certificate['digitalHr']['trainingHours'] }}.0 ម៉ោងបណ្តុះបណ្តាលឌីជីថល HR</div>
+            <div class="font-cinzel text-xs font-bold text-amber-950">{{ $certificate['digitalHr']['trainingHours'] }}.0 ម៉ោងបណ្តុះបណ្តាល KNEAYERNG HRMS</div>
             <div class="text-[10px] text-slate-600">ID: {{ $certificate['digitalHr']['employeeId'] }} · {{ $certificate['digitalHr']['complianceStatus'] }}</div>
         </div>
         <div class="max-w-xl mx-auto">

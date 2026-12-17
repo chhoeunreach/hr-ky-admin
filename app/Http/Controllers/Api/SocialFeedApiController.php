@@ -10,6 +10,8 @@ use App\Models\SocialPost;
 use App\Models\SocialPostReport;
 use App\Models\SocialPostSave;
 use App\Models\SocialPostPreference;
+use App\Models\SocialUserBlock;
+use App\Models\User;
 use App\Models\SocialPoll;
 use App\Models\SocialPollVote;
 use App\Services\Community\CommunityMedia;
@@ -143,7 +145,7 @@ class SocialFeedApiController extends Controller
         $query = $this->feedOrder(SocialPost::query()->visibleTo($request->user())
             ->when($request->filled('user_id'), fn ($q) => $q->where('user_id', (int) $request->integer('user_id')))
             ->with(['author:id,name,avatar,department_id', 'author.department:id,dept_name', 'media', 'poll.options' => fn ($q) => $q->withCount('votes'), 'original' => fn ($q) => $q->with(['author:id,name,avatar,department_id', 'author.department:id,dept_name', 'media', 'poll.options' => fn ($inner) => $inner->withCount('votes')])->withCount(['comments', 'reactions', 'shares'])])
-            ->withCount(['comments', 'reactions', 'shares']));
+            ->withCount(['comments' => fn ($q) => SocialUserBlock::excludeBlockedAuthors($q, (int) $request->user()->id), 'reactions', 'shares']));
 
         $cursor = $this->decodeCursor($request->query('cursor'));
         if ($cursor !== null) {
@@ -257,7 +259,7 @@ class SocialFeedApiController extends Controller
     public function comments(Request $request, SocialPost $post)
     {
         $this->scoped($request, $post);
-        $comments = $post->comments()->whereNull('parent_id')->with(['author:id,name,avatar,department_id', 'author.department:id,dept_name'])->withCount(['replies', 'reactions'])->latest('id')->paginate(30);
+        $comments = SocialUserBlock::excludeBlockedAuthors($post->comments()->whereNull('parent_id'), (int) $request->user()->id)->with(['author:id,name,avatar,department_id', 'author.department:id,dept_name'])->withCount(['replies' => fn ($q) => SocialUserBlock::excludeBlockedAuthors($q, (int) $request->user()->id), 'reactions'])->latest('id')->paginate(30);
         $comments->setCollection($comments->getCollection()->map(fn ($comment) => $this->commentData($comment, $request)));
         return response()->json($comments);
     }
@@ -266,7 +268,7 @@ class SocialFeedApiController extends Controller
     {
         $this->scoped($request, $post);
         abort_unless((int) $comment->social_post_id === (int) $post->id, 404);
-        $replies = $comment->replies()->with(['author:id,name,avatar,department_id', 'author.department:id,dept_name'])->withCount(['reactions'])->latest('id')->paginate(30);
+        $replies = SocialUserBlock::excludeBlockedAuthors($comment->replies(), (int) $request->user()->id)->with(['author:id,name,avatar,department_id', 'author.department:id,dept_name'])->withCount(['reactions'])->latest('id')->paginate(30);
         $replies->setCollection($replies->getCollection()->map(fn ($reply) => $this->commentData($reply, $request)));
         return response()->json($replies);
     }
@@ -318,7 +320,7 @@ class SocialFeedApiController extends Controller
     public function reactions(Request $request, SocialPost $post)
     {
         $this->scoped($request, $post);
-        $items = $post->reactions()->with('user:id,name,avatar')->latest('id')->get()->map(fn ($reaction) => [
+        $items = SocialUserBlock::excludeBlockedAuthors($post->reactions(), (int) $request->user()->id)->with('user:id,name,avatar')->latest('id')->get()->map(fn ($reaction) => [
             'reaction' => $reaction->reaction,
             'user' => $this->author($reaction->user),
         ])->values();
@@ -449,10 +451,47 @@ class SocialFeedApiController extends Controller
         ]);
     }
 
+    /** Hides the user's posts, comments and stories from the requester. */
+    public function blockUser(Request $request, User $user)
+    {
+        $companyId = $this->company($request);
+        abort_unless((int) $user->company_id === $companyId, 404);
+        abort_if((int) $user->id === (int) $request->user()->id, 422, 'You cannot block yourself.');
+
+        SocialUserBlock::createOrFirst(
+            ['user_id' => $request->user()->id, 'blocked_user_id' => $user->id],
+            ['company_id' => $companyId],
+        );
+        FeedResponseCache::bump($companyId);
+
+        return response()->json(['blocked' => true, 'message' => 'User blocked.']);
+    }
+
+    /** Takes a raw id so people who have since left the company can still be unblocked. */
+    public function unblockUser(Request $request, int $user)
+    {
+        $companyId = $this->company($request);
+        SocialUserBlock::where('user_id', $request->user()->id)->where('blocked_user_id', $user)->delete();
+        FeedResponseCache::bump($companyId);
+
+        return response()->json(['blocked' => false, 'message' => 'User unblocked.']);
+    }
+
+    public function blockedUsers(Request $request)
+    {
+        $this->company($request);
+        $blocks = SocialUserBlock::where('user_id', $request->user()->id)
+            ->with(['blockedUser:id,name,avatar,department_id', 'blockedUser.department:id,dept_name'])
+            ->latest('id')
+            ->get();
+
+        return response()->json(['data' => $blocks->map(fn ($block) => ['id' => (int) $block->blocked_user_id] + $this->author($block->blockedUser))->values()]);
+    }
+
     public function notifications(Request $request)
     {
         $this->company($request);
-        $items = SocialNotification::where('user_id', $request->user()->id)->with('actor:id,name,avatar')->latest('id')->paginate(30);
+        $items = SocialUserBlock::excludeBlockedAuthors(SocialNotification::where('user_id', $request->user()->id), (int) $request->user()->id, 'actor_id')->with('actor:id,name,avatar')->latest('id')->paginate(30);
         $items->setCollection($items->getCollection()->map(fn ($notification) => ['id' => $notification->id, 'type' => $notification->type, 'data' => $notification->data, 'read_at' => $notification->read_at?->toIso8601String(), 'created_at' => $notification->created_at->toIso8601String(), 'actor' => $this->author($notification->actor), 'social_post_id' => $notification->social_post_id, 'social_comment_id' => $notification->social_comment_id]));
         return response()->json($items);
     }
@@ -473,7 +512,7 @@ class SocialFeedApiController extends Controller
 
     private function notify(int $userId, int $actorId, string $type, SocialPost $post, ?SocialComment $comment = null): void
     {
-        if ($userId === $actorId) return;
+        if ($userId === $actorId || SocialUserBlock::blocks($userId, $actorId)) return;
         SocialNotification::create(['user_id' => $userId, 'actor_id' => $actorId, 'social_post_id' => $post->id, 'social_comment_id' => $comment?->id, 'type' => $type, 'data' => ['post_id' => $post->id, 'comment_id' => $comment?->id]]);
     }
 
@@ -518,6 +557,6 @@ class SocialFeedApiController extends Controller
             ? ($this->preferences[$post->id] ?? null)
             : $post->preferences()->where('user_id', $request->user()->id)->first();
         $reactions = $this->reactionSummaries !== null ? ($this->reactionSummaries[$post->id] ?? []) : $post->reactions()->selectRaw('reaction, COUNT(*) as total')->groupBy('reaction')->pluck('total', 'reaction')->all();
-        return app(\App\Services\Community\UploadedMediaUrl::class)->payload(['id' => $post->id, 'body' => $post->body, 'location_name' => $post->location_name, 'media_type' => $post->media_type, 'background' => $post->background, 'media_url' => $post->media_url, 'playback_url' => $post->playback_url, 'thumbnail_url' => $post->thumbnail_url ?: $post->adaptive_thumbnail_url, 'duration_seconds' => $post->duration_seconds, 'aspect_ratio' => $post->aspect_ratio, 'media' => $post->media->map(fn ($media) => ['id' => $media->id, 'media_type' => $media->media_type, 'media_url' => $media->media_url, 'playback_url' => $media->playback_url, 'thumbnail_url' => $media->thumbnail_url ?: $media->adaptive_thumbnail_url, 'duration_seconds' => $media->duration_seconds, 'aspect_ratio' => $media->aspect_ratio, 'file_name' => $media->file_name])->values(), 'poll' => $this->pollData($post->poll, $request), 'author' => $this->author($post->author), 'created_at' => $post->created_at->toIso8601String(), 'updated_at' => $post->updated_at->toIso8601String(), 'comments_count' => (int) $post->comments_count, 'reactions_count' => (int) $post->reactions_count, 'shares_count' => (int) $post->shares_count, 'reactions' => (object) $reactions, 'my_reaction' => $this->reactionSummaries !== null ? ($this->myReactions[$post->id] ?? null) : $post->reactions()->where('user_id', $request->user()->id)->value('reaction'), 'visibility' => $post->visibility ?: 'company', 'is_announcement' => (bool) $post->is_announcement, 'is_pinned' => (bool) $post->pinned_at, 'is_saved' => $this->summaryHydrated ? in_array((int) $post->id, $this->savedIds, true) : SocialPostSave::where('social_post_id', $post->id)->where('user_id', $request->user()->id)->exists(), 'notifications_enabled' => (bool) ($preference?->notifications_enabled ?? false), 'is_hidden' => (bool) ($preference?->hidden_at), 'can_edit' => $own && Gate::allows('social_feed.edit'), 'can_delete' => $own && Gate::allows('social_feed.delete'), 'can_pin' => Gate::allows('social_feed.pin') || Gate::allows('social_feed.moderate'), 'can_report' => !$own && Gate::allows('social_feed.report'), 'can_change_audience' => $own, 'original_post_id' => $post->original_post_id, 'original' => $includeOriginal && $post->original ? $this->postData($post->original, $request, false) : null]);
+        return app(\App\Services\Community\UploadedMediaUrl::class)->payload(['id' => $post->id, 'body' => $post->body, 'location_name' => $post->location_name, 'media_type' => $post->media_type, 'background' => $post->background, 'media_url' => $post->media_url, 'playback_url' => $post->playback_url, 'thumbnail_url' => $post->thumbnail_url ?: $post->adaptive_thumbnail_url, 'duration_seconds' => $post->duration_seconds, 'aspect_ratio' => $post->aspect_ratio, 'media' => $post->media->map(fn ($media) => ['id' => $media->id, 'media_type' => $media->media_type, 'media_url' => $media->media_url, 'playback_url' => $media->playback_url, 'thumbnail_url' => $media->thumbnail_url ?: $media->adaptive_thumbnail_url, 'duration_seconds' => $media->duration_seconds, 'aspect_ratio' => $media->aspect_ratio, 'file_name' => $media->file_name])->values(), 'poll' => $this->pollData($post->poll, $request), 'author' => $this->author($post->author), 'created_at' => $post->created_at->toIso8601String(), 'updated_at' => $post->updated_at->toIso8601String(), 'comments_count' => (int) $post->comments_count, 'reactions_count' => (int) $post->reactions_count, 'shares_count' => (int) $post->shares_count, 'reactions' => (object) $reactions, 'my_reaction' => $this->reactionSummaries !== null ? ($this->myReactions[$post->id] ?? null) : $post->reactions()->where('user_id', $request->user()->id)->value('reaction'), 'visibility' => $post->visibility ?: 'company', 'is_announcement' => (bool) $post->is_announcement, 'is_pinned' => (bool) $post->pinned_at, 'is_saved' => $this->summaryHydrated ? in_array((int) $post->id, $this->savedIds, true) : SocialPostSave::where('social_post_id', $post->id)->where('user_id', $request->user()->id)->exists(), 'notifications_enabled' => (bool) ($preference?->notifications_enabled ?? false), 'is_hidden' => (bool) ($preference?->hidden_at), 'can_edit' => $own && Gate::allows('social_feed.edit'), 'can_delete' => $own && Gate::allows('social_feed.delete'), 'can_pin' => Gate::allows('social_feed.pin') || Gate::allows('social_feed.moderate'), 'can_report' => !$own && Gate::allows('social_feed.report'), 'can_block' => !$own && $post->user_id !== null && Gate::allows('social_feed.view'), 'can_change_audience' => $own, 'original_post_id' => $post->original_post_id, 'original' => $includeOriginal && $post->original && $post->original->visibleTo($request->user()) ? $this->postData($post->original, $request, false) : null]);
     }
 }
