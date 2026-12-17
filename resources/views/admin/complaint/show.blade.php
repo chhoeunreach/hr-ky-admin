@@ -74,7 +74,8 @@
                         <tr>
                             <th class="w-30">{{ __('index.message') }}</th>
                             <td>
-                                {!! $complaintDetail->message !!}
+                                {{-- Employees can submit this through the API, so it is shown as text, never as HTML. --}}
+                                {!! nl2br(e(\App\Helpers\AppHelper::htmlToPlainText($complaintDetail->message))) !!}
                             </td>
                         </tr>
                         @if(isset($complaintDetail->image))
@@ -131,7 +132,7 @@
 
                             @forelse($complaintDetail->complaintReply as $response)
 
-                                <textare class="form-control mb-2" readonly>{!! $response->message !!}</textare>
+                                <textarea class="form-control mb-2" readonly>{{ $response->message }}</textarea>
                                 <span class="">Response By: {{ $response?->employee?->name }}</span>
 
                             @empty
