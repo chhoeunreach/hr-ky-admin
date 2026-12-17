@@ -263,6 +263,7 @@ return [
         'AttendanceApiController@employeeAttendance' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
         'PresenceApiController@config' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
         'PresenceApiController@ping' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
+        'PresenceApiController@batch' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
         'PresenceApiController@heartbeat' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
         'AttendanceApiController@activePopupVideos' => ['attendance', 'mobile.menu.attendance'],
         'AttendanceApiController@activeBranchRoute' => ['attendance', 'mobile.function.Attendance.employeeAttendance'],
