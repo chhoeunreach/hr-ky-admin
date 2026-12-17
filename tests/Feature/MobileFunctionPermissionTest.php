@@ -8,6 +8,7 @@ use App\Http\Middleware\SPAuthGateMW;
 use App\Http\Middleware\SuperAdmin;
 use App\Models\User;
 use App\Services\Authorization\MobilePermissions;
+use App\Services\Attendance\PresenceService;
 use App\Services\Payroll\PayrollQueueService;
 use DomainException;
 use Illuminate\Support\Facades\Gate;
@@ -173,6 +174,31 @@ class MobileFunctionPermissionTest extends TestCase
             ->assertJsonPath('status', 'already_paid');
         $this->postJson('/api/v1/hr-queue/queue/call-next', ['counter_number' => 1])->assertForbidden();
         $this->postJson('/api/v1/hr-queue/payroll/disburse', ['ticket_id' => 1])->assertForbidden();
+    }
+
+    public function test_offline_presence_pings_sync_with_the_attendance_permission(): void
+    {
+        config(['app_security.enabled' => false]);
+        $this->withoutMiddleware(SPAuthGateMW::class);
+        $this->actingAs((new User)->forceFill(['id' => 10]), 'api');
+        $this->mock(PresenceService::class, function ($service): void {
+            $service->shouldReceive('handleBatch')->once()->andReturn(['accepted' => 1]);
+        });
+        $records = ['records' => [[
+            'client_record_id' => '0b6f7c1e-3c55-4d8a-9a51-1f2d3e4c5b6a',
+            'attendance_id' => 1,
+            'latitude' => 11.56,
+            'longitude' => 104.92,
+            'captured_at' => now()->toIso8601String(),
+        ]]];
+
+        $this->abilities = ['mobile.menu.attendance'];
+        $this->postJson('/api/employees/attendance/presence/pings', $records)->assertForbidden();
+
+        $this->abilities[] = 'mobile.function.Attendance.employeeAttendance';
+        $this->postJson('/api/employees/attendance/presence/pings', $records)
+            ->assertOk()
+            ->assertJsonPath('data.accepted', 1);
     }
 
     public function test_web_and_mobile_return_a_readable_error_for_an_ineligible_payroll_scan(): void
