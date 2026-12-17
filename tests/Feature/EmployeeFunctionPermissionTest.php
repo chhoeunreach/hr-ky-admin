@@ -176,7 +176,9 @@ class EmployeeFunctionPermissionTest extends TestCase
     public function test_shared_employee_selectors_require_a_related_function_permission(): void
     {
         foreach (['getAllCompanyEmployeeDetail', 'getAllBranchEmployees', 'getAllEmployeeByDepartmentId', 'getBranchEmployeeData'] as $method) {
-            Route::get('/_test/employee-selector/'.$method, fn () => app(UserController::class)->{$method}(1));
+            Route::get('/_test/employee-selector/'.$method, fn (Request $request) => $method === 'getBranchEmployeeData'
+                ? app(UserController::class)->{$method}($request, 1)
+                : app(UserController::class)->{$method}(1));
             $this->getJson('/_test/employee-selector/'.$method)->assertForbidden();
         }
         foreach (['fetchEmployeesByDepartment', 'fetchDepartmentEmployees'] as $method) {
@@ -215,7 +217,7 @@ class EmployeeFunctionPermissionTest extends TestCase
     {
         $flags = array_fill_keys(['canViewEmployment', 'canViewAttendanceDailyReport', 'canViewLeaveRecords',
             'canViewPerformance', 'canViewSalary', 'canViewGoal', 'canViewDocument', 'canViewTraining', 'canViewDiscipline'], false);
-        $overview = ['employment' => ['years_of_service' => null, 'employment_type' => null, 'status' => 'active'],
+        $overview = ['employment' => ['years_of_service' => null, 'total_employed_days' => null, 'employment_type' => null, 'status' => 'active'],
             'personal' => array_fill_keys(['name', 'english_name', 'gender', 'dob', 'phone', 'email', 'address', 'emergency_contact'], null)];
         // Omit restricted records entirely, so an accidental read also fails this test.
         foreach (['overview-kpi', 'overview-summaries'] as $partial) {

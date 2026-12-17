@@ -48,4 +48,33 @@ final class PrivacyPolicyPageTest extends TestCase
 
         $this->get('/privacy')->assertOk()->assertDontSee('Old draft', false)->assertSee('Information we collect');
     }
+
+    public function test_blank_hr_policy_falls_back_to_the_default(): void
+    {
+        DB::table('company_content_management')->insert([
+            'company_id' => 1, 'content_type' => 'app-policy', 'description' => '<p>&nbsp;<br></p>', 'is_active' => 1,
+        ]);
+
+        $this->get('/privacy')->assertOk()->assertSee('Information we collect');
+    }
+
+    public function test_hr_policy_renders_safely_when_company_relation_is_missing(): void
+    {
+        DB::table('company_content_management')->insert([
+            'company_id' => null, 'title' => 'Company App Policy', 'content_type' => 'app-policy', 'description' => '<p>Policy body without company</p>', 'is_active' => 1,
+        ]);
+
+        $this->get('/privacy')->assertOk()
+            ->assertSee('Company App Policy')
+            ->assertSee('Policy body without company', false)
+            ->assertSee('Knea Yerng');
+    }
+
+    public function test_default_policy_includes_khmer_section_and_deletion_guidance(): void
+    {
+        $this->get('/privacy')->assertOk()
+            ->assertSee('គោលការណ៍ឯកជនភាព')
+            ->assertSee('Your choices, rights, and account deletion')
+            ->assertSee('Official Android App Download');
+    }
 }

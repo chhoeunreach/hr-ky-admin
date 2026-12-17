@@ -42,6 +42,7 @@ class DepartmentEditModalTest extends TestCase
             $t->boolean('is_active')->default(true);
             $t->integer('created_by')->nullable(); $t->integer('updated_by')->nullable(); $t->timestamps();
         });
+        (require database_path('migrations/2026_12_05_000001_create_shared_department_groups.php'))->up();
         Schema::create('users', function (Blueprint $t) {
             $t->id(); $t->string('name'); $t->integer('company_id'); $t->integer('branch_id')->nullable();
             $t->integer('department_id')->nullable(); $t->string('avatar')->nullable();

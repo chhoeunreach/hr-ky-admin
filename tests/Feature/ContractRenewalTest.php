@@ -25,6 +25,10 @@ class ContractRenewalTest extends TestCase
     {
         parent::setUp();
         config(['app_security.enabled' => false]);
+        // Own in-memory database: other tests leave differently shaped tables
+        // (for example users without username) in the shared SQLite file.
+        config(['database.connections.sqlite.database' => ':memory:']);
+        DB::purge('sqlite');
 
         if (!Schema::hasTable('admins')) {
             Schema::create('admins', function (Blueprint $table) {
