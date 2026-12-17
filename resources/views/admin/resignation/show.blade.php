@@ -53,7 +53,7 @@
                         <tr>
                             <th class="w-30">{{ __('index.reason') }}</th>
                             <td>
-                                {!! $resignationDetail->reason !!}
+                                {!! nl2br(e(\App\Helpers\AppHelper::htmlToPlainText($resignationDetail->reason))) !!}
                             </td>
                         </tr>
                         @foreach(['returned_property' => 'company_property_returned', 'made_at' => 'made_at', 'letter_date' => 'date'] as $field => $label)

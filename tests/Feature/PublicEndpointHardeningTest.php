@@ -83,4 +83,43 @@ class PublicEndpointHardeningTest extends TestCase
             $this->assertSame(1, substr_count($html, '</textarea>'));
         }
     }
+
+    public function test_advance_salary_and_asset_notes_cannot_inject_html(): void
+    {
+        $advanceSalary = file_get_contents(resource_path('views/admin/payroll/advanceSalary/show.blade.php'));
+        $assetReturns = file_get_contents(resource_path('views/admin/assetManagement/assetDetail/return_list.blade.php'));
+
+        $this->assertSame(1, preg_match('/\{!! nl2br.*?!!\}/', $advanceSalary, $description));
+        $this->assertSame(2, preg_match_all('/data-notes="[^"]*"/', $assetReturns, $notes));
+        $this->assertStringNotContainsString('{!!', implode('', $notes[0]));
+
+        foreach (['<script>alert(1)</script>', '&lt;img src=x onerror=alert(1)&gt;', '" onmouseover="alert(1)'] as $payload) {
+            $html = \Illuminate\Support\Facades\Blade::render($description[0], ['advanceSalaryDetail' => (object) ['description' => $payload]]);
+            $this->assertDoesNotMatchRegularExpression('/<(script|img)/', $html);
+
+            foreach ($notes[0] as $attribute) {
+                $html = \Illuminate\Support\Facades\Blade::render("<a $attribute></a>", ['value' => (object) ['notes' => $payload]]);
+                $document = new \DOMDocument();
+                $document->loadHTML($html);
+                $link = $document->getElementsByTagName('a')->item(0);
+
+                $this->assertSame(1, $link->attributes->length);
+                $this->assertSame($payload, $link->getAttribute('data-notes'));
+            }
+        }
+    }
+
+    public function test_resignation_and_tada_text_cannot_inject_html(): void
+    {
+        foreach (['resignation' => ['resignationDetail', 'reason'], 'tada' => ['tadaDetail', 'description']] as $view => [$variable, $field]) {
+            $source = file_get_contents(resource_path("views/admin/$view/show.blade.php"));
+            $this->assertStringNotContainsString("{!! \$$variable->$field", preg_replace('/\s+/', ' ', $source));
+            $this->assertSame(1, preg_match('/\{!! nl2br.*?!!\}/', $source, $output));
+
+            foreach (['<script>alert(1)</script>', '&lt;img src=x onerror=alert(1)&gt;'] as $payload) {
+                $html = \Illuminate\Support\Facades\Blade::render($output[0], [$variable => (object) [$field => $payload]]);
+                $this->assertDoesNotMatchRegularExpression('/<(script|img)/', $html);
+            }
+        }
+    }
 }

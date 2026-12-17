@@ -80,7 +80,7 @@
                                                class="d-flex align-items-center justify-content-center show-assignment"
                                                data-asset="{{ $value->asset->name }}"
                                                data-employee="{{ $value->user->name }}"
-                                               data-notes="{!! $value->notes !!} "
+                                               data-notes="{{ $value->notes }}"
                                                data-status="{{ ucfirst($value->status) }}"
                                                data-assigned_date="{{ AppHelper::formatDateForView($value->assigned_date) }}"
                                                data-returned_date="{{ isset($value->returned_date) ? AppHelper::formatDateForView($value->returned_date) : '' }}"
@@ -134,7 +134,7 @@
                                                class="d-flex align-items-center justify-content-center show-repair-detail"
                                                data-asset="{{ $value->asset?->name }}"
                                                data-type="{{ $value->asset?->type?->name }}"
-                                               data-notes="{!! $value->notes !!} "
+                                               data-notes="{{ $value->notes }}"
                                                >
                                                 <i class="link-icon" data-feather="eye"></i>
                                             </a>
