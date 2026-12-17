@@ -348,7 +348,7 @@
                         <div class="text-muted small">${escapeHtml(meta || 'No department')}</div>
                     </div>
                 </div>
-                <div class="small mt-2">${escapeHtml(location.presence_status ? labels.gps_report_at : labels.map_check_in)} · ${escapeHtml(location.last_seen_human || '—')}</div>
+                <div class="small mt-2">${escapeHtml(location.location_source === 'gps' ? labels.gps_report_at : labels.map_check_in)} · ${escapeHtml(location.last_seen_human || '—')}</div>
                 ${location.presence_status ? `<div class="small">${escapeHtml(labels[location.presence_status])}</div>${zoneMeasurements(location)}` : ''}
                 <a class="small" target="_blank" rel="noopener" href="${escapeHtml(location.map_url)}">Google Maps</a>
             `;
@@ -423,7 +423,7 @@
             const activeClass = activeMarkerId === itemId ? ' active' : '';
             const zoneOrWorkStatus = location.presence_status || location.work_status;
             const locationText = location.has_location
-                ? `${location.presence_status ? '' : `${labels.map_check_in} · `}${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`
+                ? `${location.location_source === 'gps' ? '' : `${labels.map_check_in} · `}${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`
                 : '';
             const badgeClass = location.has_location ? 'bg-light text-dark' : 'bg-warning text-dark';
             const connectionBadge = location.is_online ? 'bg-success' : 'bg-secondary';

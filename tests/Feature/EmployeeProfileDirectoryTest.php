@@ -56,6 +56,7 @@ class EmployeeProfileDirectoryTest extends TestCase
             $table->id(); $table->integer('employee_id');
             foreach (['review_type', 'period_end', 'review_date', 'next_review_date', 'status'] as $column) $table->string($column)->nullable();
         });
+        (require database_path('migrations/2026_12_06_130000_create_employee_employment_periods_table.php'))->up();
         $this->actingAs((new User())->forceFill(['id' => 999, 'name' => 'HR']));
         Gate::before(fn ($user, $ability) => $ability === 'employee.profile.view');
         DB::table('users')->insert([

@@ -30,6 +30,8 @@ class WorkZoneDepartureTest extends TestCase
         DB::unprepared(<<<'SQL'
             CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, employee_code TEXT, branch_id INTEGER, deleted_at TEXT);
             CREATE TABLE branches (id INTEGER PRIMARY KEY, name TEXT);
+            CREATE TABLE departments (id INTEGER PRIMARY KEY, dept_name TEXT, branch_id INTEGER);
+            INSERT INTO departments VALUES (1, 'Sales', 1);
             INSERT INTO branches VALUES (1, 'HQ'), (2, 'Branch B');
             INSERT INTO users VALUES (1, 'Sokha', 'E001', 1, NULL), (2, 'Dara', 'E002', 2, NULL);
             SQL);

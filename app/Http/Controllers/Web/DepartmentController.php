@@ -170,12 +170,15 @@ class DepartmentController extends Controller
                     'is_active' => $validatedData['is_active'] ?? Department::IS_ACTIVE,
                 ]);
             }
+            // Bulk updates skip the model's updating hook, so record the editor here.
+            $editorId = auth()->user()?->id;
             $group->update([
                 'dept_name' => $validatedData['dept_name'],
                 'slug' => Str::slug($validatedData['dept_name']),
                 'address' => $validatedData['address'],
                 'phone' => $validatedData['phone'],
                 'is_active' => $validatedData['is_active'] ?? Department::IS_ACTIVE,
+                'updated_by' => $editorId,
             ]);
             Department::withoutGlobalScope('branch')->where('company_id', $companyId)->where('department_group_id', $group->id)->update([
                 'dept_name' => $validatedData['dept_name'],
@@ -183,6 +186,7 @@ class DepartmentController extends Controller
                 'address' => $validatedData['address'],
                 'phone' => $validatedData['phone'],
                 'is_active' => $validatedData['is_active'] ?? Department::IS_ACTIVE,
+                'updated_by' => $editorId,
             ]);
             $branchIds->each(function ($branchId) use ($validatedData, $companyId, $group) {
                 $department = Department::where('company_id', $companyId)
@@ -289,12 +293,15 @@ class DepartmentController extends Controller
             if ($duplicateGroup) {
                 throw ValidationException::withMessages(['dept_name' => 'A department with this name already exists in this company.']);
             }
+            // Bulk updates skip the model's updating hook, so record the editor here.
+            $editorId = auth()->user()?->id;
             $group->update([
                 'dept_name' => $validatedData['dept_name'],
                 'slug' => Str::slug($validatedData['dept_name']),
                 'address' => $validatedData['address'],
                 'phone' => $validatedData['phone'],
                 'is_active' => $validatedData['is_active'] ?? Department::IS_ACTIVE,
+                'updated_by' => $editorId,
             ]);
             Department::withoutGlobalScope('branch')->where('company_id', $companyId)->where('department_group_id', $group->id)->update([
                 'dept_name' => $validatedData['dept_name'],
@@ -302,6 +309,7 @@ class DepartmentController extends Controller
                 'address' => $validatedData['address'],
                 'phone' => $validatedData['phone'],
                 'is_active' => $validatedData['is_active'] ?? Department::IS_ACTIVE,
+                'updated_by' => $editorId,
             ]);
             $branchIds->each(function ($branchId) use ($validatedData, $oldDepartmentName, $departmentDetail, $group, $companyId) {
                 $department = Department::query()

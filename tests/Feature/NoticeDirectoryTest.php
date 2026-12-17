@@ -36,7 +36,8 @@ class NoticeDirectoryTest extends TestCase
         Schema::create('app_settings', function (Blueprint $t) {$t->string('slug'); $t->boolean('status');});
         Schema::create('companies', function (Blueprint $t) {$t->id(); $t->string('name');});
         Schema::create('branches', function (Blueprint $t) {$t->id(); $t->string('name'); $t->integer('company_id'); $t->boolean('is_active')->default(true);});
-        Schema::create('users', function (Blueprint $t) {$t->id(); $t->string('name'); $t->integer('company_id'); $t->softDeletes();});
+        Schema::create('users', function (Blueprint $t) {$t->id(); $t->string('name'); $t->integer('company_id'); $t->integer('branch_id')->nullable();
+            $t->integer('department_id')->nullable(); $t->integer('office_time_id')->nullable(); $t->softDeletes();});
         Schema::create('notices', function (Blueprint $t) {
             $t->id(); $t->string('title'); $t->text('description'); $t->dateTime('notice_publish_date');
             $t->integer('company_id'); $t->integer('branch_id'); $t->boolean('is_active')->default(true);
@@ -44,9 +45,17 @@ class NoticeDirectoryTest extends TestCase
         });
         Schema::create('notice_receivers', function (Blueprint $t) {$t->id(); $t->integer('notice_id'); $t->integer('notice_receiver_id');});
         (require database_path('migrations/2026_11_13_000003_create_notice_branches_table.php'))->up();
+        if (!Schema::hasTable('departments')) {
+            Schema::create('departments', function (Blueprint $t) {$t->id(); $t->string('dept_name'); $t->integer('company_id'); $t->integer('branch_id'); $t->boolean('is_active')->default(true);});
+        }
+        Schema::create('office_times', function (Blueprint $t) {$t->id(); $t->string('shift')->nullable(); $t->time('opening_time')->nullable(); $t->time('closing_time')->nullable();
+            $t->integer('company_id'); $t->integer('branch_id')->nullable(); $t->boolean('is_active')->default(true);});
+        (require database_path('migrations/2026_12_04_000001_add_department_and_office_time_to_notices.php'))->up();
         DB::table('companies')->insert(['id' => 1, 'name' => 'KY']);
         DB::table('branches')->insert([['id' => 1, 'name' => 'Main', 'company_id' => 1], ['id' => 2, 'name' => 'Other', 'company_id' => 1]]);
-        DB::table('users')->insert([['id' => 1, 'name' => 'Dara', 'company_id' => 1], ['id' => 2, 'name' => 'Sok', 'company_id' => 1]]);
+        // Receivers must belong to a selected branch.
+        DB::table('users')->insert([['id' => 1, 'name' => 'Dara', 'company_id' => 1, 'branch_id' => 1], ['id' => 2, 'name' => 'Sok', 'company_id' => 1, 'branch_id' => 1],
+            ['id' => 3, 'name' => 'Vanna', 'company_id' => 1, 'branch_id' => 2]]);
         $this->actingAs((new Admin())->forceFill(['id' => 1, 'company_id' => 1]), 'admin');
         Notice::clearBootedModels();
         Gate::before(fn () => $this->allowed);
@@ -146,7 +155,7 @@ class NoticeDirectoryTest extends TestCase
             ->assertSee('value="1" selected>Main', false)
             ->assertSee('value="2" selected>Other', false);
         $this->get('/_test/notices?branch_id=2')->assertOk()->assertSee('Main, Other');
-        $this->putJson('/_test/notices/1', $this->payload(['branch_ids' => [2]]))->assertOk();
+        $this->putJson('/_test/notices/1', $this->payload(['branch_ids' => [2], 'receiver' => [['notice_receiver_id' => 3]]]))->assertOk();
         $this->assertDatabaseCount('notice_branches', 1);
         $this->assertDatabaseHas('notice_branches', ['notice_id' => 1, 'branch_id' => 2]);
         $this->assertSame(0, app(NoticeRepository::class)->getAllCompanyNotices(['branch_id' => 1])->total());

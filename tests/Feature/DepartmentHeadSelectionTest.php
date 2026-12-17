@@ -42,6 +42,7 @@ class DepartmentHeadSelectionTest extends TestCase
             $table->boolean('is_active')->default(true);
             $table->timestamps();
         });
+        (require database_path('migrations/2026_12_05_000001_create_shared_department_groups.php'))->up();
         Schema::create('branches', function (Blueprint $table) {
             $table->id(); $table->string('name'); $table->integer('company_id');
         });

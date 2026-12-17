@@ -86,6 +86,10 @@ class LiveMapStatusTest extends TestCase
         $this->assertSame(11.56, $locations[1]['latitude']);
         $this->assertSame('inside', $locations[2]['presence_status']);
         $this->assertNull($locations[3]['presence_status']);
+        // A stale ping keeps its last GPS position, labelled as GPS, without a current zone.
+        $this->assertSame('gps', $locations[3]['location_source']);
+        $this->assertSame(11.56, $locations[3]['latitude']);
+        $this->assertSame('gps', $locations[1]['location_source']);
         $this->assertSame('signal_lost', $locations[3]['work_status']);
         $this->assertSame('not_checked_in', $locations[4]['work_status']);
         $this->assertFalse($locations[4]['is_online']);

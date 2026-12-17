@@ -204,7 +204,9 @@ class LiveMapController extends Controller
         $longitude = $hasPresenceCoordinates ? $presence->last_longitude : $attendance?->check_in_longitude;
         $hasLocation = $latitude !== null && $longitude !== null;
         $isOnline = $appOnline;
-        $zone = $hasPresenceCoordinates ? $presence->zoneStatus() : null;
+        // A stale ping keeps its last known position on the map, but its zone is
+        // not reported as current: HR would read "outside" as happening now.
+        $zone = $hasPresenceCoordinates && $workStatus === 'tracking' ? $presence->zoneStatus() : null;
         $updatedAt = $hasPresenceCoordinates
             ? ($presence->last_location_captured_at ?? $presence->last_ping_at)
             : $attendance?->updated_at;
@@ -229,6 +231,8 @@ class LiveMapController extends Controller
             'longitude' => $hasLocation ? (float) $longitude : null,
             'accuracy' => $hasPresenceCoordinates ? $presence->last_accuracy_m : null,
             'presence_status' => $zone,
+            // Where latitude/longitude come from: the last GPS ping or the check-in.
+            'location_source' => $hasPresenceCoordinates ? 'gps' : 'check_in',
             'distance_m' => $zone ? $presence->last_distance_m : null,
             'allowed_radius_m' => $zone ? $presence->allowed_radius_m : null,
             'battery_level' => null,
