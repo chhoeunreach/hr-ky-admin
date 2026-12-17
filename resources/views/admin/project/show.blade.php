@@ -85,7 +85,7 @@
                                 <span>{{ $projectDetail->getProjectProgressInPercentage() }} %</span>
                             </div>
                         </div>
-                        {!! $projectDetail->description !!}
+                        {!! nl2br(e(\App\Helpers\AppHelper::htmlToPlainText($projectDetail->description))) !!}
                     </div>
                 </div>
 

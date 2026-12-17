@@ -96,10 +96,10 @@
                     let commentDetail = response.data;
                     let id = commentDetail.id;
                     let commentId = commentDetail.comment_id;
-                    let avatar= commentDetail.avatar;
-                    let createdBy= commentDetail.created_by;
+                    let avatar = escapeHtml(commentDetail.avatar);
+                    let createdBy = escapeHtml(commentDetail.created_by);
                     let createdAt= commentDetail.created_at;
-                    let description = commentDetail.description;
+                    let description = escapeHtml(commentDetail.description);
                     let commentDeleteRoute = "{{ url('admin/task-comment/delete') }}" + '/' + id
                     let replyDeleteRoute = "{{url('admin/task-comment/reply/delete')}}" + '/' + id;
                     let mentioned = commentDetail.mentioned;
@@ -159,7 +159,7 @@
 
                         if(mentioned.length > 0){
                             mentioned.forEach(function(data) {
-                                let name = "@"+data.name+ " " ;
+                                let name = "@" + escapeHtml(data.name) + " ";
                                 $('#comment'+id+'').prepend('<span">'+ '<a href="#">'+ name +'</a>'+ '</span>');
                             });
                         }
@@ -193,7 +193,7 @@
 
                         if(mentioned.length > 0){
                             mentioned.forEach(function(data) {
-                                let name = "@"+data.name+ " " ;
+                                let name = "@" + escapeHtml(data.name) + " ";
                                 $('#reply'+id+'').prepend('<span">'+ '<a href="#">'+ name +'</a>'+ '</span>');
                             });
                         }

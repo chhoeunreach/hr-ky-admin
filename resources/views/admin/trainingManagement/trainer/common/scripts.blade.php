@@ -113,7 +113,7 @@
 
 
                 response.data.forEach(data => {
-                    $('#department_id').append(`<option value="${data.id}" ${data.id == departmentId ? 'selected' : ''}>${data.dept_name}</option>`);
+                    $('#department_id').append(`<option value="${data.id}" ${data.id == departmentId ? 'selected' : ''}>${escapeHtml(data.dept_name)}</option>`);
                 });
             } catch (error) {
                 $('#department_id').append('<option disabled>{{ __("index.error_loading_departments") }}</option>');
@@ -140,7 +140,7 @@
                 if (data.data && data.data.length > 0) {
                     // Populate dropdown with employee options
                     data.data.forEach(user => {
-                        $('#employee_id').append(`<option value="${user.id}" ${user.id == employeeId ? 'selected' : ''} >${user.name}</option>`);
+                        $('#employee_id').append(`<option value="${user.id}" ${user.id == employeeId ? 'selected' : ''} >${escapeHtml(user.name)}</option>`);
                     });
                 } else {
                     $('#employee_id').append('<option disabled>{{ __("index.no_employees_found") }}</option>');

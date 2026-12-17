@@ -76,16 +76,16 @@
         const branchId = "{{ $filterParameters['branch_id'] ?? null }}";
 
         // Normalize filter parameters to arrays of strings
-        const filterDepartmentIds = Array.isArray(JSON.parse('{!! json_encode($filterParameters['department_id'] ?? []) !!}'))
-            ? JSON.parse('{!! json_encode($filterParameters['department_id'] ?? []) !!}').map(String)
-            : [String(JSON.parse('{!! json_encode($filterParameters['department_id'] ?? []) !!}'))].filter(Boolean);
-        const filterEmployeeIds = Array.isArray(JSON.parse('{!! json_encode($filterParameters['employee_id'] ?? []) !!}'))
-            ? JSON.parse('{!! json_encode($filterParameters['employee_id'] ?? []) !!}').map(String)
-            : [String(JSON.parse('{!! json_encode($filterParameters['employee_id'] ?? []) !!}'))].filter(Boolean);
+        const filterDepartmentIds = Array.isArray(@json($filterParameters['department_id'] ?? []))
+            ? @json($filterParameters['department_id'] ?? []).map(String)
+            : [String(@json($filterParameters['department_id'] ?? []))].filter(Boolean);
+        const filterEmployeeIds = Array.isArray(@json($filterParameters['employee_id'] ?? []))
+            ? @json($filterParameters['employee_id'] ?? []).map(String)
+            : [String(@json($filterParameters['employee_id'] ?? []))].filter(Boolean);
 
         // Normalize form parameters (from $trainingDetail)
-        const formDepartmentIds = {!! isset($departmentIds) ? json_encode($departmentIds) : '[]' !!}.map(String);
-        const formEmployeeIds = {!! isset($employeeIds) ? json_encode($employeeIds) : '[]' !!}.map(String);
+        const formDepartmentIds = @json($departmentIds ?? []).map(String);
+        const formEmployeeIds = @json($employeeIds ?? []).map(String);
 
         // Determine which set of IDs to use based on context (filter vs form)
         const isFilterContext = {{ isset($filterParameters) && !isset($trainingDetail) ? 'true' : 'false' }};
@@ -113,7 +113,7 @@
                     response.types.forEach(type => {
                         $('#training_type_id').append(
                             `<option value="${type.id}" ${type.id == trainingTypeId ? 'selected' : ''}>
-                            ${type.title}
+                            ${escapeHtml(type.title)}
                         </option>`
                         );
                     });
@@ -129,7 +129,7 @@
                         if (!$('#department_id option[value="' + department.id + '"]').length) {
                             $('#department_id').append(`
                             <option value="${department.id}" ${isSelected ? "selected" : ""}>
-                                ${department.dept_name}
+                                ${escapeHtml(department.dept_name)}
                             </option>
                         `);
                         }
@@ -178,7 +178,7 @@
                     if (!currentOptions.includes(String(employee.id))) {
                         $('#employee_id').append(`
                         <option value="${employee.id}" ${isSelected ? "selected" : ""}>
-                            ${employee.name}
+                            ${escapeHtml(employee.name)}
                         </option>
                     `);
                     }
@@ -247,7 +247,7 @@
                     trainerIdDropdown.append('<option selected disabled>{{ __('index.select_trainer') }}</option>');
                     if (response.data && response.data.length > 0) {
                         response.data.forEach(function (data) {
-                            trainerIdDropdown.append('<option value="' + data.id + '">' + data.name + '</option>');
+                            trainerIdDropdown.append('<option value="' + data.id + '">' + escapeHtml(data.name) + '</option>');
                         });
                     } else {
                         trainerIdDropdown.append('<option disabled>{{ __('index.no_trainers_available') }}</option>');

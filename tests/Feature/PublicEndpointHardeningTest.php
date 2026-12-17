@@ -122,4 +122,41 @@ class PublicEndpointHardeningTest extends TestCase
             }
         }
     }
+
+    public function test_url_filters_cannot_break_out_of_page_scripts(): void
+    {
+        $payload = "'+alert(1)+'</script><script>alert(1)</script>";
+        $filters = array_fill_keys(['members', 'assigned_member', 'department_id', 'employee_id', 'participator', 'notice_receiver'], [$payload]);
+
+        foreach (['project', 'task', 'trainingManagement/training', 'complaint', 'event', 'notice', 'teamMeeting'] as $module) {
+            $source = file_get_contents(resource_path("views/admin/$module/common/scripts.blade.php"));
+            $this->assertGreaterThan(0, preg_match_all('/^.*\$filterParameters\[.*\?\? \[\]\).*$/m', $source, $lines), $module);
+
+            $html = \Illuminate\Support\Facades\Blade::render(implode("\n", $lines[0]), ['filterParameters' => $filters]);
+
+            $this->assertStringContainsString('alert(1)', $html, $module);
+            $this->assertStringNotContainsString("'+alert", $html, $module);
+            $this->assertStringNotContainsString('</script>', $html, $module);
+        }
+    }
+
+    public function test_profile_names_cannot_contain_html(): void
+    {
+        $rules = ['name' => (new \App\Requests\User\Api\UserProfileUpdateApiRequest())->rules()['name']];
+        $passes = fn (string $name) => validator(['name' => $name], $rules)->passes();
+
+        $this->assertTrue($passes('សុខ វិបុល'));
+        $this->assertTrue($passes("Anne-Marie O'Neil"));
+        $this->assertFalse($passes('<img src=x onerror=alert(1)>'));
+    }
+
+    public function test_project_task_and_training_descriptions_are_shown_as_text(): void
+    {
+        foreach (['project' => 'projectDetail', 'task' => 'taskDetail', 'trainingManagement/training' => 'trainingDetail'] as $view => $variable) {
+            $source = file_get_contents(resource_path("views/admin/$view/show.blade.php"));
+            $this->assertSame(1, preg_match('/\{!! nl2br.*?!!\}/', $source, $output));
+            $html = \Illuminate\Support\Facades\Blade::render($output[0], [$variable => (object) ['description' => '&lt;script&gt;alert(1)&lt;/script&gt;']]);
+            $this->assertStringNotContainsString('<script', $html);
+        }
+    }
 }

@@ -99,7 +99,7 @@
     $(document).ready(function () {
         const branchId = "{{ $filterParameters['branch_id'] ?? '' }}";
         const projectId = "{{ $filterParameters['project_name'] ?? '' }}";
-        const memberIds = JSON.parse('{!! json_encode($filterParameters['members'] ?? []) !!}');
+        const memberIds = @json($filterParameters['members'] ?? []);
         const isAdmin = {{ auth('admin')->check() ? 'true' : 'false' }};
         const defaultBranchId = {{ auth()->user()->branch_id ?? 'null' }};
 
@@ -118,7 +118,7 @@
                 if (response.projects && response.projects.length > 0) {
                     response.projects.forEach(project => {
                         $('#project_name').append(
-                            `<option value="${project.id}" ${project.id == projectId ? 'selected' : ''}>${project.name}</option>`
+                            `<option value="${project.id}" ${project.id == projectId ? 'selected' : ''}>${escapeHtml(project.name)}</option>`
                         );
                     });
                 } else {
@@ -149,7 +149,7 @@
                 response.members.forEach(data => {
                     $('#filter').append(
                         `<option value="${data.id}" ${memberIds.includes(String(data.id)) ? 'selected' : ''}>
-                        ${data.name}
+                        ${escapeHtml(data.name)}
                     </option>`
                     );
                 });

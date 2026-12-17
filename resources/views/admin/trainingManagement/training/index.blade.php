@@ -217,7 +217,7 @@
                 let employeeList = '<ul class="mb-0">';
                 data.forEach(training => {
                     if (training.employee && training.employee.name) {
-                        employeeList += `<li>${training.employee.name}</li>`;
+                        employeeList += `<li>${escapeHtml(training.employee.name)}</li>`;
                     }
                 });
                 employeeList += '</ul>';

@@ -223,7 +223,7 @@
         const branchId = "{{ $filterParameters['branch_id'] ?? null }}";
 
         // Ensure filter parameters are arrays and normalize to strings
-        const filterEmployeeIds = JSON.parse('{!! json_encode($filterParameters['notice_receiver'] ?? []) !!}');
+        const filterEmployeeIds = @json($filterParameters['notice_receiver'] ?? []);
         let receiverUserIds = [];
 
         // Handle both array and non-array filter parameters

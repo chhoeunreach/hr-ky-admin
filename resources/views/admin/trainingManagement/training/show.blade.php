@@ -87,7 +87,7 @@
                         <tr>
                             <th class="w-30">{{ __('index.description') }}</th>
                             <td>
-                                {!! $trainingDetail->description !!}
+                                {!! nl2br(e(\App\Helpers\AppHelper::htmlToPlainText($trainingDetail->description))) !!}
                             </td>
                         </tr>
 
