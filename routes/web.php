@@ -21,7 +21,6 @@ use App\Http\Controllers\Web\AppAppearanceController;
 use App\Http\Controllers\Web\ThemeModeController;
 use App\Http\Controllers\Web\CertificateController;
 use App\Http\Controllers\Web\AwardTypeController;
-use App\Http\Controllers\Web\BioAttendanceController;
 use App\Http\Controllers\Web\BonusController;
 use App\Http\Controllers\Web\BranchController;
 use App\Http\Controllers\Web\ClientController;
@@ -52,7 +51,6 @@ use App\Http\Controllers\Web\FaceKioskController;
 use App\Http\Controllers\Web\GeneralSettingController;
 use App\Http\Controllers\Web\HolidayController;
 use App\Http\Controllers\Web\HomeHighlightController;
-use App\Http\Controllers\Web\iclockController;
 use App\Http\Controllers\Web\LeaveApprovalController;
 use App\Http\Controllers\Web\LeaveController;
 use App\Http\Controllers\Web\LeaveTypeController;
@@ -102,7 +100,6 @@ use App\Http\Controllers\Web\ThemeSettingController;
 use App\Http\Controllers\Web\TimeLeaveController;
 use App\Http\Controllers\Web\TrackLocationController;
 use App\Http\Controllers\Web\TelegramEmployeeController;
-use App\Http\Controllers\Web\TelegramNotificationController;
 use App\Http\Controllers\Web\TelegramGroupController;
 use App\Http\Controllers\Web\TelegramNotificationRuleController;
 use App\Http\Controllers\Web\TelegramReportScheduleController;
@@ -127,18 +124,10 @@ Auth::routes([
 Route::get('/', function () {
     return redirect()->route('admin.login');
 });
-// Fingerprint-device user sync: super admin only (it can delete fingerprints).
-Route::middleware(['admin.auth', 'superAdmin'])->group(function () {
-    Route::get('/add-user', [iclockController::class, 'addUsers']);
-    Route::get('/remove-user/{id}', [iclockController::class, 'removeUser']);
-});
 Route::middleware('auth')->group(function () {
     Route::get('track-location', [TrackLocationController::class, 'index'])->name('track-location');
     Route::post('track-location/update', [TrackLocationController::class, 'update'])->name('track-location.update');
 });
-
-// routes/web.php
-Route::any('/iclock/cdata', [BioAttendanceController::class, 'handleDevice']);
 
 /** settings */
 
@@ -149,12 +138,8 @@ Route::get('staff-evaluations/ai-create', function () {
     return redirect()->route('admin.staff-evaluations.ai-create');
 });
 
-/** Telegram Notification (web) */
+/** Telegram webhook */
 Route::post('telegram/webhook', TelegramWebhookController::class)->name('telegram.webhook');
-// Sending to company Telegram groups requires an admin session.
-Route::post('telegram/notify', [TelegramNotificationController::class, 'send'])
-    ->middleware('admin.auth')
-    ->name('telegram.notify');
 
 /** Payday Queue Employee Routes */
 Route::get('payroll-queue/join/{token}', [PayrollQueueController::class, 'joinQueue'])->name('payroll-queue.join');
@@ -1319,6 +1304,10 @@ Route::get('/.well-known/assetlinks.json', [\App\Http\Controllers\Web\AppLinksWe
 Route::get('/.well-known/apple-app-site-association', [\App\Http\Controllers\Web\AppLinksWellKnownController::class, 'appleAppSiteAssociation'])
     ->name('app-links.aasa');
 
-Route::fallback(function() {
-    return view('errors.404');
+Route::fallback(function (\Illuminate\Http\Request $request) {
+    if ($request->is('api/*') || $request->expectsJson()) {
+        return response()->json(['status' => false, 'message' => 'Not found', 'status_code' => 404], 404);
+    }
+
+    return response()->view('errors.404', [], 404);
 });

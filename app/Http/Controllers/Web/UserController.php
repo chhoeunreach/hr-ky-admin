@@ -883,7 +883,7 @@ class UserController extends Controller
         try {
             $validatedData = $request->validated();
 
-            if (env('DEMO_MODE', false) && (in_array($id, [1, 2]))) {
+            if (config('app.demo_mode', false) && (in_array($id, [1, 2]))) {
                 throw new Exception(__('message.add_company_warning'), 400);
             }
 
@@ -990,7 +990,7 @@ class UserController extends Controller
     {
         $this->authorize('edit_employee');
         try {
-            if (env('DEMO_MODE', false)) {
+            if (config('app.demo_mode', false)) {
                 throw new Exception(__('message.add_company_warning'), 400);
             }
             DB::beginTransaction();
@@ -1040,7 +1040,7 @@ class UserController extends Controller
         $this->authorize('delete_employee');
         try {
 
-            if (env('DEMO_MODE', false)) {
+            if (config('app.demo_mode', false)) {
                 throw new Exception(__('message.add_company_warning'), 400);
             }
             $usersDetail = $this->userRepo->findUserDetailById($id);
@@ -1130,7 +1130,7 @@ class UserController extends Controller
         $this->authorize('change_password');
         try {
             $validatedData = $request->validated();
-            if (env('DEMO_MODE', false)) {
+            if (config('app.demo_mode', false)) {
                 throw new Exception(__('message.add_company_warning'), 400);
             }
 
@@ -1299,7 +1299,7 @@ class UserController extends Controller
     {
         $this->authorize('edit_employee');
         try {
-            if (env('DEMO_MODE', false)) {
+            if (config('app.demo_mode', false)) {
                 throw new Exception(__('message.add_company_warning'), 400);
             }
             DB::beginTransaction();

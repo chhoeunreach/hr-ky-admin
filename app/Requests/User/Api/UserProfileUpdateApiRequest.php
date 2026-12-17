@@ -27,7 +27,7 @@ class UserProfileUpdateApiRequest extends FormRequest
     public function rules()
     {
         return [
-            'name' => 'sometimes|string|max:100|min:2',
+            'name' => ['sometimes', 'string', 'max:100', 'min:2', 'not_regex:/[<>]/'],
             'email' => ['sometimes', 'email', Rule::unique('users')->ignore(getAuthUserCode())],
             'address' => 'sometimes|string|max:100',
             'dob' => 'sometimes|date|date_format:Y-m-d|before:today',

@@ -176,11 +176,11 @@
         // Variables for filter form
         const filterTaskId = "{{ $filterParameters['task_id'] ?? '' }}";
         const filterProjectId = "{{ $filterParameters['project_id'] ?? '' }}";
-        const filterMemberIds = {!! isset($filterParameters['assigned_member']) ? json_encode($filterParameters['assigned_member']) : '[]' !!};
+        const filterMemberIds = @json($filterParameters['assigned_member'] ?? []);
 
         // Variables for main form
         const mainProjectId = "{{ isset($taskDetail) ? $taskDetail->project_id : '' }}";
-        const mainMemberIds = {!! isset($memberId) ? json_encode($memberId) : '[]' !!};
+        const mainMemberIds = @json($memberId ?? []);
 
         // Use presence of #taskName to determine if it's the filter form
         const projectId = $('#taskName').length > 0 ? filterProjectId : mainProjectId;
@@ -223,7 +223,7 @@
                     response.projects.forEach(data => {
                         $('#project').append(`
                         <option value="${data.id}" ${projectId == data.id ? "selected" : ""}>
-                            ${data.name}
+                            ${escapeHtml(data.name)}
                         </option>
                     `);
                     });
@@ -263,7 +263,7 @@
                     response.members.forEach(data => {
                         $('#taskMember').append(`
                         <option value="${data.id}" ${normalizedMemberIds.includes(String(data.id)) ? 'selected' : ''}>
-                            ${data.name}
+                            ${escapeHtml(data.name)}
                         </option>
                     `);
                     });
@@ -281,7 +281,7 @@
                         response.tasks.forEach(data => {
                             $('#taskName').append(`
                             <option value="${data.id}" ${taskId == data.id ? 'selected' : ''}>
-                                ${data.name}
+                                ${escapeHtml(data.name)}
                             </option>
                         `);
                         });

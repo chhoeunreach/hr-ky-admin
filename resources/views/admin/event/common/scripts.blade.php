@@ -72,15 +72,15 @@
         const defaultBranchId = {{ auth()->user()->branch_id ?? 'null' }};
         const branchId = "{{ $filterParameters['branch_id'] ?? null }}";
 
-        const filterDepartmentIds = Array.isArray(JSON.parse('{!! json_encode($filterParameters['department_id'] ?? []) !!}'))
-            ? JSON.parse('{!! json_encode($filterParameters['department_id'] ?? []) !!}').map(String)
-            : [String(JSON.parse('{!! json_encode($filterParameters['department_id'] ?? []) !!}'))].filter(Boolean);
-        const filterEmployeeIds = Array.isArray(JSON.parse('{!! json_encode($filterParameters['employee_id'] ?? []) !!}'))
-            ? JSON.parse('{!! json_encode($filterParameters['employee_id'] ?? []) !!}').map(String)
-            : [String(JSON.parse('{!! json_encode($filterParameters['employee_id'] ?? []) !!}'))].filter(Boolean);
+        const filterDepartmentIds = Array.isArray(@json($filterParameters['department_id'] ?? []))
+            ? @json($filterParameters['department_id'] ?? []).map(String)
+            : [String(@json($filterParameters['department_id'] ?? []))].filter(Boolean);
+        const filterEmployeeIds = Array.isArray(@json($filterParameters['employee_id'] ?? []))
+            ? @json($filterParameters['employee_id'] ?? []).map(String)
+            : [String(@json($filterParameters['employee_id'] ?? []))].filter(Boolean);
 
-        const formDepartmentIds = {!! isset($departmentIds) ? json_encode($departmentIds) : '[]' !!}.map(String);
-        const formEmployeeIds = {!! isset($userIds) ? json_encode($userIds) : '[]' !!}.map(String);
+        const formDepartmentIds = @json($departmentIds ?? []).map(String);
+        const formEmployeeIds = @json($userIds ?? []).map(String);
 
         const isFilterContext = {{ isset($filterParameters) && !isset($trainingDetail) ? 'true' : 'false' }};
         const departmentIds = isFilterContext && filterDepartmentIds.length > 0 ? filterDepartmentIds : formDepartmentIds;

@@ -555,7 +555,7 @@ class CertificateController extends Controller
     public function show(Request $request, $id)
     {
         $templateId = $request->query('template_id') ?? $request->query('template');
-        $certificate = $this->getCertificateData($id);
+        $certificate = $this->issuedCertificateOrFail($id);
         $templates = CertificateTemplate::where('is_active', true)->orderBy('sort_order')->get();
 
         $activeTemplate = null;
@@ -593,7 +593,7 @@ class CertificateController extends Controller
      */
     public function downloadPdf($id)
     {
-        $certificate = $this->getCertificateData($id);
+        $certificate = $this->issuedCertificateOrFail($id);
 
         if (class_exists(\Barryvdh\DomPDF\Facade\Pdf::class)) {
             try {
@@ -617,7 +617,7 @@ class CertificateController extends Controller
      */
     public function verify($id)
     {
-        $certificate = $this->getCertificateData($id);
+        $certificate = $this->issuedCertificateOrFail($id);
 
         $verificationData = [
             'status' => 'authenticated',
@@ -742,6 +742,24 @@ class CertificateController extends Controller
                 'training_hours' => 45,
             ],
         ];
+    }
+
+    /**
+     * Public pages must never fall back to sample data: an unknown ID would be reported as valid.
+     */
+    private function issuedCertificateOrFail($id): array
+    {
+        $relations = ['user', 'branch', 'departmentRel'];
+        $record = Certificate::with($relations)->where('credential_id', $id)->first();
+
+        // MySQL casts "2-anything" to 2, so only look up the primary key for plain digits.
+        if (! $record && ctype_digit((string) $id)) {
+            $record = Certificate::with($relations)->find($id);
+        }
+
+        abort_if($record === null, 404);
+
+        return $record->toStudioPayload();
     }
 
     /**

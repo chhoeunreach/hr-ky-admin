@@ -153,15 +153,15 @@
         const branchId = "{{ $filterParameters['branch_id'] ?? null }}";
 
         // Ensure filter parameters are arrays and normalize to strings
-        const filterDepartmentIds = Array.isArray(JSON.parse('{!! json_encode($filterParameters['department_id'] ?? []) !!}'))
-            ? JSON.parse('{!! json_encode($filterParameters['department_id'] ?? []) !!}').map(String)
-            : [String(JSON.parse('{!! json_encode($filterParameters['department_id'] ?? []) !!}'))].filter(Boolean);
-        const filterEmployeeIds = Array.isArray(JSON.parse('{!! json_encode($filterParameters['employee_id'] ?? []) !!}'))
-            ? JSON.parse('{!! json_encode($filterParameters['participator'] ?? []) !!}').map(String)
-            : [String(JSON.parse('{!! json_encode($filterParameters['participator'] ?? []) !!}'))].filter(Boolean);
+        const filterDepartmentIds = Array.isArray(@json($filterParameters['department_id'] ?? []))
+            ? @json($filterParameters['department_id'] ?? []).map(String)
+            : [String(@json($filterParameters['department_id'] ?? []))].filter(Boolean);
+        const filterEmployeeIds = Array.isArray(@json($filterParameters['employee_id'] ?? []))
+            ? @json($filterParameters['participator'] ?? []).map(String)
+            : [String(@json($filterParameters['participator'] ?? []))].filter(Boolean);
 
-        const formDepartmentIds = {!! isset($departmentIds) ? json_encode($departmentIds) : '[]' !!}.map(String);
-        const formEmployeeIds = {!! isset($participatorIds) ? json_encode($participatorIds) : '[]' !!}.map(String);
+        const formDepartmentIds = @json($departmentIds ?? []).map(String);
+        const formEmployeeIds = @json($participatorIds ?? []).map(String);
 
         const departmentIds = filterDepartmentIds.length > 0 ? filterDepartmentIds : formDepartmentIds;
         let employeeIds = filterEmployeeIds.length > 0 ? filterEmployeeIds : formEmployeeIds; // Make this mutable

@@ -75,7 +75,7 @@ $status = [
                     </div>
 
                     <div class="card-body">
-                        {!!  $tadaDetail->description!!}
+                        {!! nl2br(e(\App\Helpers\AppHelper::htmlToPlainText($tadaDetail->description))) !!}
 
                         @if(isset($attachments) && count($attachments) > 0 )
                             <div class="border-top mt-3 pt-3">

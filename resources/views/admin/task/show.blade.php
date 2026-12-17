@@ -84,7 +84,7 @@
                                 <span>{{ $taskDetail->taskChecklists->count() > 0 ? $taskDetail->getTaskProgressInPercentage() : (($taskDetail->status === 'completed') ? 100 : 0) }} %</span>
                             </div>
                         </div>
-                        {!! $taskDetail->description !!}
+                        {!! nl2br(e(\App\Helpers\AppHelper::htmlToPlainText($taskDetail->description))) !!}
 
                         <div class="attachment">
                             <div class="row">

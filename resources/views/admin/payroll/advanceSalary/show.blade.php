@@ -44,7 +44,7 @@
                     </div>
 
                     <div class="card-body">
-                        {!!  $advanceSalaryDetail->description!!}
+                        {!! nl2br(e(\App\Helpers\AppHelper::htmlToPlainText($advanceSalaryDetail->description))) !!}
                         @if(isset($attachments) && count($attachments) > 0 )
                             <div class="salary-adv border-top pt-3 mt-3">
                                 <h6 class="mb-3">{{ __('index.proof_of_advance_salary_payment') }} </h6>

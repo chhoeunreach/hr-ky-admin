@@ -10,6 +10,7 @@ use App\Models\TelegramGroup;
 use App\Models\User;
 use App\Services\TelegramService;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -23,7 +24,23 @@ class PresenceService
         'min_distance_meters' => 50, 'history_retention_days' => 90,
     ];
 
+    /** Per-request caches to avoid repeating identical lookups for every user on a page. */
+    private array $scheduleCache = [];
+    private array $weekendCache = [];
+    private array $holidayCache = [];
+    private array $leaveCache = [];
+    private array $timeLeaveCache = [];
+    private array $tableCache = [];
+
     public function __construct(private readonly TelegramService $telegram) {}
+
+    private function hasTable(string $table): bool
+    {
+        if (! array_key_exists($table, $this->tableCache)) {
+            $this->tableCache[$table] = Schema::hasTable($table);
+        }
+        return $this->tableCache[$table];
+    }
 
     public function settings(): array
     {
@@ -87,6 +104,31 @@ class PresenceService
             if ($checkin->lte($now) && $checkin->gte($now->copy()->subHours(16))) return $row;
         }
         return null;
+    }
+
+    /**
+     * Batch version of openAttendance(): one query for a whole list of users instead of one per user.
+     * Returns a collection keyed by user_id with the same shape as openAttendance().
+     */
+    public function openAttendancesForUsers(array $userIds, Carbon $now): Collection
+    {
+        $userIds = array_values(array_unique(array_filter($userIds, static fn ($id) => $id !== null)));
+        if ($userIds === []) return collect();
+
+        $rows = DB::table('attendances')->whereIn('user_id', $userIds)->whereNotNull('check_in_at')->whereNull('check_out_at')
+            ->whereDate('attendance_date','>=',$now->copy()->subDay()->toDateString())->whereDate('attendance_date','<=',$now->toDateString())
+            ->orderByDesc('attendance_date')->orderByDesc('id')
+            ->get(['id','user_id','attendance_date','check_in_at','office_time_id']);
+
+        $result = collect();
+        foreach ($rows as $row) {
+            if ($result->has($row->user_id)) continue;
+            $checkin = Carbon::parse(substr((string)$row->attendance_date,0,10).' '.$row->check_in_at);
+            if ($checkin->lte($now) && $checkin->gte($now->copy()->subHours(16))) {
+                $result->put($row->user_id, $row);
+            }
+        }
+        return $result;
     }
 
     public function handleHeartbeat(User $user): array
@@ -437,8 +479,12 @@ class PresenceService
 
     public function workingWindow(User $user, object $attendance, Carbon $now): array
     {
-        $schedule = DB::table('office_times')->where('id', $attendance->office_time_id ?? $user->office_time_id)
-            ->first(['opening_time', 'closing_time']);
+        $scheduleId = $attendance->office_time_id ?? $user->office_time_id;
+        if (! array_key_exists($scheduleId, $this->scheduleCache)) {
+            $this->scheduleCache[$scheduleId] = DB::table('office_times')->where('id', $scheduleId)
+                ->first(['opening_time', 'closing_time']);
+        }
+        $schedule = $this->scheduleCache[$scheduleId];
         if (!$schedule?->opening_time || !$schedule->closing_time || $schedule->opening_time === $schedule->closing_time) {
             return ['outside_working_hours', null, null];
         }
@@ -460,20 +506,40 @@ class PresenceService
         $scheduledEnd = $end;
         $day = $now->toDateString();
         if ($user->company_id) {
-            $weekend = json_decode((string) DB::table('companies')->where('id', $user->company_id)->value('weekend'), true) ?: [];
-            if (in_array($now->dayOfWeek, array_map('intval', $weekend), true)
-                || DB::table('holidays')->where('company_id', $user->company_id)->where('event_date', $day)->where('is_active', 1)->exists()) {
+            if (! array_key_exists($user->company_id, $this->weekendCache)) {
+                $this->weekendCache[$user->company_id] = json_decode(
+                    (string) DB::table('companies')->where('id', $user->company_id)->value('weekend'), true
+                ) ?: [];
+            }
+            $holidayKey = $user->company_id . '|' . $day;
+            if (! array_key_exists($holidayKey, $this->holidayCache)) {
+                $this->holidayCache[$holidayKey] = DB::table('holidays')
+                    ->where('company_id', $user->company_id)->where('event_date', $day)->where('is_active', 1)->exists();
+            }
+            $weekend = $this->weekendCache[$user->company_id];
+            if (in_array($now->dayOfWeek, array_map('intval', $weekend), true) || $this->holidayCache[$holidayKey]) {
                 return ['day_off', null, $scheduledEnd];
             }
         }
-        if (Schema::hasTable('leave_requests_master') && DB::table('leave_requests_master')->where('requested_by', $user->id)
-            ->where('status', 'approved')->whereDate('leave_from', '<=', $day)->whereDate('leave_to', '>=', $day)->exists()) {
-            return ['approved_leave', null, $scheduledEnd];
+        $leaveKey = $user->id . '|' . $day;
+        if ($this->hasTable('leave_requests_master')) {
+            if (! array_key_exists($leaveKey, $this->leaveCache)) {
+                $this->leaveCache[$leaveKey] = DB::table('leave_requests_master')->where('requested_by', $user->id)
+                    ->where('status', 'approved')->whereDate('leave_from', '<=', $day)->whereDate('leave_to', '>=', $day)->exists();
+            }
+            if ($this->leaveCache[$leaveKey]) {
+                return ['approved_leave', null, $scheduledEnd];
+            }
         }
         $end = $end->min($now->copy()->startOfDay()->addDay());
-        if (Schema::hasTable('time_leaves')) {
-            $leave = DB::table('time_leaves')->where('requested_by', $user->id)->where('status', 'approved')
-                ->whereDate('issue_date', $day)->where('end_time', '>', $now->format('H:i:s'))->min('start_time');
+        if ($this->hasTable('time_leaves')) {
+            $timeLeaveKey = $leaveKey . '|' . $now->format('H:i:s');
+            if (! array_key_exists($timeLeaveKey, $this->timeLeaveCache)) {
+                $this->timeLeaveCache[$timeLeaveKey] = DB::table('time_leaves')->where('requested_by', $user->id)
+                    ->where('status', 'approved')->whereDate('issue_date', $day)
+                    ->where('end_time', '>', $now->format('H:i:s'))->min('start_time');
+            }
+            $leave = $this->timeLeaveCache[$timeLeaveKey];
             if ($leave !== null) {
                 $startOfLeave = Carbon::parse($day . ' ' . $leave, $now->timezone);
                 if ($startOfLeave->lte($now)) {

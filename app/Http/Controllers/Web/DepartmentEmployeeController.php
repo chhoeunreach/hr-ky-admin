@@ -72,7 +72,7 @@ class DepartmentEmployeeController extends Controller
     public function update(Request $request, $employee)
     {
         $this->authorize('edit_employee');
-        abort_if(env('DEMO_MODE', false) && in_array((int) $employee, [1, 2], true), 403, __('message.add_company_warning'));
+        abort_if(config('app.demo_mode', false) && in_array((int) $employee, [1, 2], true), 403, __('message.add_company_warning'));
         $user = DB::transaction(function () use ($request, $employee) {
             $user = $this->employeeQuery()->lockForUpdate()->findOrFail($employee);
             $data = $request->validate([

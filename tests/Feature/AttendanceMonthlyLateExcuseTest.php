@@ -85,6 +85,30 @@ class AttendanceMonthlyLateExcuseTest extends TestCase
         return $this->invoke('buildRows', collect([$this->employee]), Carbon::parse('2026-10-01'))->first();
     }
 
+    public function test_all_rows_are_served_in_chunks_without_gaps_or_duplicates_for_equal_names(): void
+    {
+        \Illuminate\Support\Facades\Gate::before(fn () => true);
+        Schema::create('users', function (Blueprint $table) {
+            $table->id(); $table->integer('company_id'); $table->string('status'); $table->boolean('is_active'); $table->string('name'); $table->softDeletes();
+            foreach (['email', 'employee_code', 'username', 'avatar', 'phone', 'branch_id', 'department_id', 'post_id', 'office_time_id', 'online_status'] as $column) $table->string($column)->nullable();
+        });
+        foreach (range(101, 130) as $id) DB::table('users')->insert(['id' => $id, 'company_id' => 1, 'status' => 'verified', 'is_active' => 1, 'name' => 'Same name']);
+
+        $chunk = function (int $offset, int $limit): array {
+            $request = \Illuminate\Http\Request::create('/', 'GET', ['month' => '2026-10', 'per_page' => 'all', 'offset' => $offset, 'limit' => $limit]);
+            $html = app(AttendanceMonthlyController::class)->index($request)->getContent();
+            preg_match_all('/data-monthly-employee-row="(\d+)"/', $html, $ids);
+            preg_match_all('/monthly-row-number-value">(\d+)</', $html, $numbers);
+            return [array_map('intval', $ids[1]), array_map('intval', $numbers[1])];
+        };
+
+        [$firstIds, $firstNumbers] = $chunk(0, 25);
+        [$lastIds, $lastNumbers] = $chunk(25, 25);
+        $this->assertSame(range(101, 130), [...$firstIds, ...$lastIds]);
+        $this->assertSame(range(1, 30), [...$firstNumbers, ...$lastNumbers]);
+        $this->assertSame([], $chunk(30, 25)[0]);
+    }
+
     public function test_pending_review_and_approved_time_leave_exclude_only_their_days_from_late(): void
     {
         foreach (['pending', 'review', 'approved'] as $index => $status) {
@@ -264,7 +288,7 @@ class AttendanceMonthlyLateExcuseTest extends TestCase
         $this->timeLeave('2026-10-01', 'approved');
         $this->timeLeave('2026-10-02', 'pending');
         $row = $this->row();
-        $template = file_get_contents(resource_path('views/admin/attendance/monthly.blade.php'));
+        $template = file_get_contents(resource_path('views/admin/attendance/partials/monthly-rows.blade.php'));
         preg_match('/data-approved-late-days="[^"]*"/', $template, $match);
         $html = \Illuminate\Support\Facades\Blade::render($match[0], ['row' => $row]);
         preg_match('/data-approved-late-days="([^"]*)"/', $html, $payload);

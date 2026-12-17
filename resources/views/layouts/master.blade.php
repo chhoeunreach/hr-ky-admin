@@ -164,6 +164,10 @@
 
 <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.3/dist/cdn.min.js"></script>
 
+<script>
+    // Use for any server or user text that is placed inside an HTML string.
+    window.escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
+</script>
 @yield('scripts')
 <script src="{{ asset('assets/vendors/select2/select2.min.js') }}"></script>
 

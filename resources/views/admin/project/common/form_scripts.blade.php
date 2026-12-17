@@ -61,7 +61,7 @@
                     $('#address').val('');
                     $('#country').val('');
                     $('#avatar').val('');
-                    $('#client_id').append('<option value="' + response.data.id + '" selected>' + response.data.name + '</option>');
+                    $('#client_id').append('<option value="' + response.data.id + '" selected>' + escapeHtml(response.data.name) + '</option>');
                     setTimeout(function () {
                             $('#addslider').modal('hide');
                         }, 600
@@ -127,7 +127,7 @@
                 if (response.clients && response.clients.length > 0) {
                     response.clients.forEach(client => {
                         $('#client_id').append(
-                            `<option value="${client.id}" ${client.id == clientId ? 'selected' : ''}>${client.name}</option>`
+                            `<option value="${client.id}" ${client.id == clientId ? 'selected' : ''}>${escapeHtml(client.name)}</option>`
                         );
                     });
                 } else {
@@ -141,7 +141,7 @@
                     response.departments.forEach(data => {
                         const isSelected = departmentIds.includes(String(data.id));
                         $('#department_ids').append(
-                            `<option value="${data.id}" ${isSelected ? "selected" : ""}>${data.dept_name}</option>`
+                            `<option value="${data.id}" ${isSelected ? "selected" : ""}>${escapeHtml(data.dept_name)}</option>`
                         );
                     });
                 } else {
@@ -217,10 +217,10 @@
                         const isMemberSelected = currentMemberIds.includes(userId) || initialMemberIds.includes(userId);
 
                         $('#projectLead').append(
-                            `<option value="${userId}" ${isLeaderSelected ? 'selected' : ''}>${user.name}</option>`
+                            `<option value="${userId}" ${isLeaderSelected ? 'selected' : ''}>${escapeHtml(user.name)}</option>`
                         );
                         $('#member').append(
-                            `<option value="${userId}" ${isMemberSelected ? 'selected' : ''}>${user.name}</option>`
+                            `<option value="${userId}" ${isMemberSelected ? 'selected' : ''}>${escapeHtml(user.name)}</option>`
                         );
                     });
                 } else {

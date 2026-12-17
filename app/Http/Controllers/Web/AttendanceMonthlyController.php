@@ -31,6 +31,9 @@ class AttendanceMonthlyController extends Controller
 {
     use \App\Services\Attendance\MonthlyAttendanceRules;
 
+    /** Employees rendered at a time when "All" rows load on scroll. */
+    private const LAZY_ROWS = 25;
+
     public function index(Request $request)
     {
         $this->authorizeMonthlyAttendance();
@@ -115,11 +118,32 @@ class AttendanceMonthlyController extends Controller
             return $this->exportBonusXlsx($rows, $month);
         }
 
+        $summaryPending = false;
+
         if ($filter['per_page'] === 'all') {
-            $employees = $this->filteredEmployees($filter)->get();
+            if ($request->query('offset') !== null) {
+                return $this->lazyRows($request, $filter, $month);
+            }
+
+            if ($request->boolean('summary')) {
+                return view('admin.attendance.partials.monthly-summary', [
+                    'summary' => $this->summary($this->buildRows($this->filteredEmployees($filter)->get(), $month)),
+                    'calendarDays' => $this->calendarDays($month),
+                    'month' => $month,
+                ]);
+            }
+
+            // Only the first rows are built here; the others load on scroll and the totals when they are opened.
+            $employeeRow = (int) $request->query('employee_row');
+            $total = $this->filteredEmployees($filter)->count();
+            $employees = $this->filteredEmployees($filter)
+                ->when($employeeRow > 0, fn ($query) => $query->whereKey($employeeRow))
+                ->limit(self::LAZY_ROWS)
+                ->get();
             $rows = $this->buildRows($employees, $month);
-            $summary = $this->summary($rows);
-            $monthlyRows = $this->paginateRows($rows, $filter['per_page']);
+            $summaryPending = $employees->count() < $total;
+            $summary = $this->summary($rows, $total);
+            $monthlyRows = new LengthAwarePaginator($rows->values(), $total, self::LAZY_ROWS, 1);
         } else {
             $employees = $this->filteredEmployees($filter)
                 ->paginate($filter['per_page'])
@@ -142,8 +166,12 @@ class AttendanceMonthlyController extends Controller
             ->orderBy('name')
             ->pluck('name', 'id');
 
+        $rowsHtml = $this->renderRows($monthlyRows, $monthlyRows->firstItem() ?? 1, $summary['employees'], $month);
+
         return view('admin.attendance.monthly', compact(
             'monthlyRows',
+            'rowsHtml',
+            'summaryPending',
             'calendarDays',
             'summary',
             'filter',
@@ -153,6 +181,28 @@ class AttendanceMonthlyController extends Controller
             'shifts',
             'leaveTypes'
         ));
+    }
+
+    private function lazyRows(Request $request, array $filter, Carbon $month)
+    {
+        $offset = max(0, (int) $request->query('offset'));
+        $limit = max(1, min(100, (int) $request->query('limit', self::LAZY_ROWS)));
+        $employees = $this->filteredEmployees($filter);
+
+        return response($this->renderRows(
+            $this->buildRows($employees->clone()->offset($offset)->limit($limit)->get(), $month),
+            $offset + 1,
+            $employees->count(),
+            $month
+        ));
+    }
+
+    private function renderRows(iterable $rows, int $rowStart, int $totalEmployees, Carbon $month): string
+    {
+        $html = view('admin.attendance.partials.monthly-rows', compact('rows', 'rowStart', 'totalEmployees', 'month'))->render();
+
+        // Indentation is about a third of these very repetitive rows.
+        return preg_replace('/\s*\n\s*/', "\n", $html) ?? $html;
     }
 
     public function filterOptions(Request $request)
@@ -302,7 +352,8 @@ class AttendanceMonthlyController extends Controller
                         ->orWhere('username', 'like', $search);
                 });
             })
-            ->orderBy('name');
+            ->orderBy('name')
+            ->orderBy('id');
     }
 
     private function buildRows(Collection $employees, Carbon $month): Collection
@@ -1043,26 +1094,6 @@ class AttendanceMonthlyController extends Controller
         $perPage = (int) $perPage;
 
         return in_array($perPage, [10, 25, 50, 100], true) ? $perPage : 25;
-    }
-
-    private function paginateRows(Collection $rows, int|string $perPage): LengthAwarePaginator
-    {
-        if ($perPage === 'all') {
-            $paginator = new LengthAwarePaginator($rows->values(), $rows->count(), max($rows->count(), 1), 1, [
-                'path' => request()->url(),
-            ]);
-
-            return $paginator->withQueryString();
-        }
-
-        $page = LengthAwarePaginator::resolveCurrentPage();
-        $items = $rows->slice(($page - 1) * $perPage, $perPage)->values();
-
-        $paginator = new LengthAwarePaginator($items, $rows->count(), $perPage, $page, [
-            'path' => request()->url(),
-        ]);
-
-        return $paginator->withQueryString();
     }
 
     private function paginateRowsForEmployees(Collection $rows, LengthAwarePaginator $employees): LengthAwarePaginator
