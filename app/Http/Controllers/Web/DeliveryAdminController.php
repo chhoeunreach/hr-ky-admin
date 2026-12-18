@@ -21,54 +21,19 @@ class DeliveryAdminController extends Controller
      */
     public function index(Request $request)
     {
-        $filters = $request->validate([
-            'status' => 'nullable|string|in:all,active,pending,in_transit,arrived,delivered,cancelled',
-            'date' => 'nullable|date_format:Y-m-d',
-            'from' => 'nullable|date_format:Y-m-d',
-            'to' => 'nullable|date_format:Y-m-d|after_or_equal:from',
-            'driver_id' => 'nullable|integer',
-            'branch_id' => 'nullable|integer',
-            'search' => 'nullable|string|max:100',
-            'per_page' => 'nullable|in:10,25,50,100,all',
-        ]);
+        $filters = $this->validatedListFilters($request);
 
         $query = Delivery::with(['user:id,name,phone,avatar', 'branch:id,name', 'destinationBranch:id,name']);
+        $this->applyListFilters($query, $filters);
 
-        // Filters
-        if (!empty($filters['status']) && $filters['status'] !== 'all') {
-            if ($filters['status'] === 'active') {
-                $query->whereIn('status', [Delivery::STATUS_PENDING, Delivery::STATUS_IN_TRANSIT, Delivery::STATUS_ARRIVED]);
-            } else {
-                $query->where('status', $filters['status']);
-            }
-        }
-
-        if (!empty($filters['date'])) {
-            $query->whereDate('created_at', $filters['date']);
-        }
-        if (!empty($filters['from'])) {
-            $query->whereDate('created_at', '>=', $filters['from']);
-        }
-        if (!empty($filters['to'])) {
-            $query->whereDate('created_at', '<=', $filters['to']);
-        }
-        if (!empty($filters['driver_id'])) {
-            $query->where('user_id', $filters['driver_id']);
-        }
-        if (!empty($filters['branch_id'])) {
-            $query->where('branch_id', $filters['branch_id']);
-        }
-        if (!empty($filters['search'])) {
-            $term = $filters['search'];
-            $query->where(function ($q) use ($term) {
-                $q->where('tracking_code', 'like', "%{$term}%")
-                    ->orWhere('invoice_number', 'like', "%{$term}%")
-                    ->orWhere('customer_name', 'like', "%{$term}%")
-                    ->orWhere('customer_phone', 'like', "%{$term}%")
-                    ->orWhere('destination_address', 'like', "%{$term}%")
-                    ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$term}%"));
-            });
-        }
+        // Trip counts for the current filter (toolbar summary)
+        $tripStats = (clone $query)->toBase()->reorder()
+            ->selectRaw('COUNT(*) as total')
+            ->selectRaw("SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as delivered", [Delivery::STATUS_DELIVERED])
+            ->selectRaw("SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as cancelled", [Delivery::STATUS_CANCELLED])
+            ->selectRaw("SUM(CASE WHEN status IN (?, ?, ?) THEN 1 ELSE 0 END) as active", [Delivery::STATUS_PENDING, Delivery::STATUS_IN_TRANSIT, Delivery::STATUS_ARRIVED])
+            ->selectRaw('COUNT(DISTINCT user_id) as drivers')
+            ->first();
 
         // KPIs calculation
         $summary = $this->todayKpis();
@@ -120,8 +85,150 @@ class DeliveryAdminController extends Controller
             'filters',
             'drivers',
             'branches',
-            'activeFleet'
+            'activeFleet',
+            'tripStats'
         ));
+    }
+
+    /**
+     * Export the filtered deliveries as CSV (opens in Excel).
+     * group: list = one row per delivery; driver/branch/day = trip counts per group.
+     */
+    public function export(Request $request)
+    {
+        $filters = $this->validatedListFilters($request);
+        $group = $request->validate(['group' => 'nullable|in:list,driver,branch,day'])['group'] ?? 'list';
+
+        $query = Delivery::query();
+        $this->applyListFilters($query, $filters);
+
+        $statusCounts = fn ($q) => $q
+            ->selectRaw('COUNT(*) as total')
+            ->selectRaw("SUM(CASE WHEN deliveries.status = ? THEN 1 ELSE 0 END) as delivered", [Delivery::STATUS_DELIVERED])
+            ->selectRaw("SUM(CASE WHEN deliveries.status IN (?, ?, ?) THEN 1 ELSE 0 END) as active", [Delivery::STATUS_PENDING, Delivery::STATUS_IN_TRANSIT, Delivery::STATUS_ARRIVED])
+            ->selectRaw("SUM(CASE WHEN deliveries.status = ? THEN 1 ELSE 0 END) as cancelled", [Delivery::STATUS_CANCELLED])
+            ->selectRaw("SUM(CASE WHEN deliveries.delivery_type = ? THEN 1 ELSE 0 END) as customer_trips", [Delivery::TYPE_CUSTOMER])
+            ->selectRaw("SUM(CASE WHEN deliveries.delivery_type = ? THEN 1 ELSE 0 END) as branch_trips", [Delivery::TYPE_BRANCH]);
+
+        $countHeader = ['ចំនួនជើងសរុប', 'បានប្រគល់', 'កំពុងដំណើរការ', 'បានបោះបង់', 'ដឹកជូនភ្ញៀវ', 'ដឹកទៅសាខា'];
+        $countCells = fn ($r) => [(int) $r->total, (int) $r->delivered, (int) $r->active, (int) $r->cancelled, (int) $r->customer_trips, (int) $r->branch_trips];
+
+        switch ($group) {
+            case 'driver':
+                $header = array_merge(['អ្នកដឹក', 'លេខទូរស័ព្ទ'], $countHeader);
+                $rows = $statusCounts($query->toBase()
+                    ->leftJoin('users', 'users.id', '=', 'deliveries.user_id')
+                    ->select('users.name', 'users.phone')
+                    ->groupBy('deliveries.user_id', 'users.name', 'users.phone'))
+                    ->orderByDesc('total')->get()
+                    ->map(fn ($r) => array_merge([$r->name ?? '—', $r->phone ?? ''], $countCells($r)));
+                break;
+            case 'branch':
+                $header = array_merge(['សាខា'], $countHeader);
+                $rows = $statusCounts($query->toBase()
+                    ->leftJoin('branches', 'branches.id', '=', 'deliveries.branch_id')
+                    ->select('branches.name')
+                    ->groupBy('deliveries.branch_id', 'branches.name'))
+                    ->orderByDesc('total')->get()
+                    ->map(fn ($r) => array_merge([$r->name ?? '—'], $countCells($r)));
+                break;
+            case 'day':
+                $header = array_merge(['ថ្ងៃ'], $countHeader);
+                $rows = $statusCounts($query->toBase()
+                    ->selectRaw('DATE(deliveries.created_at) as day')
+                    ->groupByRaw('DATE(deliveries.created_at)'))
+                    ->orderBy('day')->get()
+                    ->map(fn ($r) => array_merge([$r->day], $countCells($r)));
+                break;
+            default:
+                $header = ['លេខកូដ', 'វិក្កយបត្រ', 'ប្រភេទ', 'ស្ថានភាព', 'អ្នកដឹក', 'សាខា', 'សាខាគោលដៅ', 'ភ្ញៀវ', 'ទូរស័ព្ទភ្ញៀវ', 'អាសយដ្ឋាន', 'ថ្ងៃបង្កើត', 'ចាប់ផ្ដើម', 'បញ្ចប់', 'រយៈពេល'];
+                $rows = $query->with(['user:id,name', 'branch:id,name', 'destinationBranch:id,name'])
+                    ->latest('id')->limit(20000)->get()
+                    ->map(fn ($d) => [
+                        $d->tracking_code ?? 'DEL-#' . $d->id,
+                        $d->invoice_number,
+                        $d->delivery_type === Delivery::TYPE_BRANCH ? 'ដឹកទៅសាខា' : 'ដឹកជូនភ្ញៀវ',
+                        $d->status_label,
+                        $d->user->name ?? '—',
+                        $d->branch->name ?? '—',
+                        $d->destinationBranch->name ?? '',
+                        $d->customer_name,
+                        $d->customer_phone,
+                        $d->destination_address,
+                        optional($d->created_at)->format('Y-m-d H:i'),
+                        optional($d->started_at)->format('Y-m-d H:i'),
+                        optional($d->completed_at)->format('Y-m-d H:i'),
+                        $d->formatted_duration,
+                    ]);
+        }
+
+        $filename = 'deliveries-' . $group . '-' . Carbon::now('Asia/Phnom_Penh')->format('Ymd-His') . '.csv';
+
+        return response()->streamDownload(function () use ($header, $rows) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM so Excel shows Khmer correctly
+            fputcsv($out, $header);
+            foreach ($rows as $row) {
+                // Neutralise spreadsheet formulas in user-entered text
+                fputcsv($out, array_map(fn ($v) => is_string($v) && preg_match('/^[=+\-@\t\r]/', $v) ? "'" . $v : $v, $row));
+            }
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function validatedListFilters(Request $request): array
+    {
+        return $request->validate([
+            'status' => 'nullable|string|in:all,active,pending,in_transit,arrived,delivered,cancelled',
+            'date' => 'nullable|date_format:Y-m-d',
+            'from' => 'nullable|date_format:Y-m-d',
+            'to' => 'nullable|date_format:Y-m-d|after_or_equal:from',
+            'driver_id' => 'nullable|integer',
+            'branch_id' => 'nullable|integer',
+            'delivery_type' => 'nullable|in:customer,branch',
+            'search' => 'nullable|string|max:100',
+            'per_page' => 'nullable|in:10,25,50,100,all',
+        ]);
+    }
+
+    private function applyListFilters($query, array $filters): void
+    {
+        if (!empty($filters['status']) && $filters['status'] !== 'all') {
+            if ($filters['status'] === 'active') {
+                $query->whereIn('deliveries.status', [Delivery::STATUS_PENDING, Delivery::STATUS_IN_TRANSIT, Delivery::STATUS_ARRIVED]);
+            } else {
+                $query->where('deliveries.status', $filters['status']);
+            }
+        }
+        if (!empty($filters['date'])) {
+            $query->whereDate('deliveries.created_at', $filters['date']);
+        }
+        if (!empty($filters['from'])) {
+            $query->whereDate('deliveries.created_at', '>=', $filters['from']);
+        }
+        if (!empty($filters['to'])) {
+            $query->whereDate('deliveries.created_at', '<=', $filters['to']);
+        }
+        if (!empty($filters['driver_id'])) {
+            $query->where('deliveries.user_id', $filters['driver_id']);
+        }
+        if (!empty($filters['branch_id'])) {
+            $query->where('deliveries.branch_id', $filters['branch_id']);
+        }
+        if (!empty($filters['delivery_type'])) {
+            $query->where('deliveries.delivery_type', $filters['delivery_type']);
+        }
+        if (!empty($filters['search'])) {
+            $term = $filters['search'];
+            $query->where(function ($q) use ($term) {
+                $q->where('deliveries.tracking_code', 'like', "%{$term}%")
+                    ->orWhere('deliveries.invoice_number', 'like', "%{$term}%")
+                    ->orWhere('deliveries.customer_name', 'like', "%{$term}%")
+                    ->orWhere('deliveries.customer_phone', 'like', "%{$term}%")
+                    ->orWhere('deliveries.destination_address', 'like', "%{$term}%")
+                    ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$term}%"));
+            });
+        }
     }
 
     /** Commission rule configuration and driver settlement report. */

@@ -104,6 +104,43 @@
         }
         body.fleet-fullscreen-lock { overflow: hidden; }
 
+        /* ---------- List toolbar (period, export, trip counts) ---------- */
+        .delivery-toolbar {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 10px 12px;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+        }
+        .delivery-toolbar-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .delivery-toolbar-stats {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px dashed #e2e8f0;
+        }
+        .delivery-stat {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            color: #475569;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 999px;
+            padding: 4px 12px;
+        }
+        .delivery-stat strong { color: #0f172a; font-size: 14px; }
+
         .fleet-kpi-strip { max-width: 100%; }
         .fleet-kpi-chip {
             display: flex;
@@ -278,14 +315,33 @@
                         </select>
                     </div>
                     <div class="col-sm-6 col-lg-3">
+                        <label class="form-label" for="filterType"><i class="fa-solid fa-tags me-1"></i> {{ __('deliveries.delivery_type') }}</label>
+                        <select class="form-select" id="filterType" name="delivery_type">
+                            <option value="">ទាំងអស់</option>
+                            <option value="customer" @selected(($filters['delivery_type'] ?? '') === 'customer')>{{ __('deliveries.type_customer') }}</option>
+                            <option value="branch" @selected(($filters['delivery_type'] ?? '') === 'branch')>{{ __('deliveries.type_branch') }}</option>
+                        </select>
+                    </div>
+                    <div class="col-sm-4 col-lg-2">
                         <label class="form-label" for="filterDate"><i class="fa-regular fa-calendar me-1"></i> {{ __('daily_records.date') }}</label>
                         <input type="date" class="form-control" id="filterDate" name="date" value="{{ $filters['date'] ?? '' }}">
                     </div>
-                    <div class="col-sm-6 col-lg-6">
+                    <div class="col-sm-4 col-lg-2">
+                        <label class="form-label" for="filterFrom"><i class="fa-regular fa-calendar-days me-1"></i> ចាប់ពីថ្ងៃ</label>
+                        <input type="date" class="form-control" id="filterFrom" name="from" value="{{ $filters['from'] ?? '' }}">
+                    </div>
+                    <div class="col-sm-4 col-lg-2">
+                        <label class="form-label" for="filterTo"><i class="fa-regular fa-calendar-days me-1"></i> ដល់ថ្ងៃ</label>
+                        <input type="date" class="form-control" id="filterTo" name="to" value="{{ $filters['to'] ?? '' }}">
+                    </div>
+                    <div class="col-sm-12 col-lg-6">
                         <label class="form-label" for="filterSearch"><i class="fa-solid fa-magnifying-glass me-1"></i> {{ __('index.search') }}</label>
                         <input type="search" class="form-control" id="filterSearch" name="search" value="{{ $filters['search'] ?? '' }}" placeholder="ស្វែងរកតាមលេខកូដ, វិក្កយបត្រ, ឈ្មោះភ្ញៀវ, លេខទូរស័ព្ទ...">
                     </div>
                 </div>
+                @if(!empty($filters['per_page']))
+                    <input type="hidden" name="per_page" value="{{ $filters['per_page'] }}">
+                @endif
                 @include('admin.section.directory-filter-actions', ['directoryResetUrl' => route('admin.deliveries.index')])
             </form>
         </div>
@@ -310,6 +366,64 @@
     <div class="tab-content" id="deliveryTabContent">
         {{-- Tab 1: Directory Table --}}
         <div class="tab-pane fade show active" id="tab-list-pane" role="tabpanel" aria-labelledby="tab-list-btn">
+            @php
+                $tz = 'Asia/Phnom_Penh';
+                $now = \Carbon\Carbon::now($tz);
+                $baseQuery = collect(request()->query())->except(['page', 'date', 'from', 'to'])->all();
+                $periods = [
+                    'today' => ['ថ្ងៃនេះ', $now->toDateString(), $now->toDateString()],
+                    '7d' => ['៧ ថ្ងៃចុងក្រោយ', $now->copy()->subDays(6)->toDateString(), $now->toDateString()],
+                    'month' => ['ខែនេះ', $now->copy()->startOfMonth()->toDateString(), $now->toDateString()],
+                    'last_month' => ['ខែមុន', $now->copy()->subMonthNoOverflow()->startOfMonth()->toDateString(), $now->copy()->subMonthNoOverflow()->endOfMonth()->toDateString()],
+                ];
+                $currentFrom = $filters['from'] ?? ($filters['date'] ?? null);
+                $currentTo = $filters['to'] ?? ($filters['date'] ?? null);
+                $exportQuery = collect(request()->query())->except(['page', 'per_page'])->all();
+            @endphp
+            <div class="delivery-toolbar mb-3">
+                <div class="delivery-toolbar-row">
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <label for="deliveryPerPage" class="small text-muted fw-semibold mb-0">បង្ហាញ</label>
+                        <select id="deliveryPerPage" class="form-select form-select-sm" style="width: auto;">
+                            @foreach(['10', '25', '50', '100', 'all'] as $pp)
+                                <option value="{{ $pp }}" @selected(($filters['per_page'] ?? '25') === $pp)>{{ $pp === 'all' ? 'ទាំងអស់' : $pp }}</option>
+                            @endforeach
+                        </select>
+                        <span class="vr d-none d-md-inline-block mx-1"></span>
+                        <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="Period">
+                            @foreach($periods as $key => [$label, $pFrom, $pTo])
+                                <a href="{{ route('admin.deliveries.index', array_merge($baseQuery, ['from' => $pFrom, 'to' => $pTo])) }}"
+                                   class="btn {{ $currentFrom === $pFrom && $currentTo === $pTo ? 'btn-primary' : 'btn-outline-secondary' }}">{{ $label }}</a>
+                            @endforeach
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <div class="dropdown">
+                            <button class="btn btn-sm btn-success dropdown-toggle fw-semibold" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                <i class="fa-solid fa-file-export me-1"></i> ទាញទិន្នន័យ (Excel)
+                            </button>
+                            <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                                <li><h6 class="dropdown-header">តាមតម្រងបច្ចុប្បន្ន</h6></li>
+                                <li><a class="dropdown-item" href="{{ route('admin.deliveries.export', array_merge($exportQuery, ['group' => 'driver'])) }}"><i class="fa-solid fa-motorcycle me-2 text-warning"></i> ចំនួនជើង តាមអ្នកដឹក</a></li>
+                                <li><a class="dropdown-item" href="{{ route('admin.deliveries.export', array_merge($exportQuery, ['group' => 'branch'])) }}"><i class="fa-solid fa-building me-2 text-primary"></i> ចំនួនជើង តាមសាខា</a></li>
+                                <li><a class="dropdown-item" href="{{ route('admin.deliveries.export', array_merge($exportQuery, ['group' => 'day'])) }}"><i class="fa-regular fa-calendar me-2 text-info"></i> ចំនួនជើង តាមថ្ងៃ</a></li>
+                                <li><hr class="dropdown-divider"></li>
+                                <li><a class="dropdown-item" href="{{ route('admin.deliveries.export', array_merge($exportQuery, ['group' => 'list'])) }}"><i class="fa-solid fa-list me-2 text-secondary"></i> បញ្ជីលម្អិតគ្រប់ជើង</a></li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+                <div class="delivery-toolbar-stats" aria-label="Trip counts">
+                    <span class="delivery-stat"><i class="fa-solid fa-route text-primary"></i> ចំនួនជើងសរុប <strong>{{ number_format($tripStats->total ?? 0) }}</strong></span>
+                    <span class="delivery-stat"><i class="fa-solid fa-circle-check text-info"></i> បានប្រគល់ <strong>{{ number_format($tripStats->delivered ?? 0) }}</strong></span>
+                    <span class="delivery-stat"><i class="fa-solid fa-truck-arrow-right text-success"></i> កំពុងដំណើរការ <strong>{{ number_format($tripStats->active ?? 0) }}</strong></span>
+                    <span class="delivery-stat"><i class="fa-solid fa-ban text-danger"></i> បានបោះបង់ <strong>{{ number_format($tripStats->cancelled ?? 0) }}</strong></span>
+                    <span class="delivery-stat"><i class="fa-solid fa-user-group text-warning"></i> អ្នកដឹក <strong>{{ number_format($tripStats->drivers ?? 0) }}</strong></span>
+                    @if($currentFrom || $currentTo)
+                        <span class="small text-muted ms-auto"><i class="fa-regular fa-calendar me-1"></i>{{ $currentFrom ?? '…' }} → {{ $currentTo ?? '…' }}</span>
+                    @endif
+                </div>
+            </div>
             <div class="dr-card">
                 <div class="dr-table-responsive">
                     <table class="dr-table align-middle" id="deliveryTable">
@@ -725,6 +839,17 @@
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    // Toolbar: rows per page keeps the other filters
+    const perPageSelect = document.getElementById('deliveryPerPage');
+    if (perPageSelect) {
+        perPageSelect.addEventListener('change', function () {
+            const url = new URL(window.location.href);
+            url.searchParams.set('per_page', this.value);
+            url.searchParams.delete('page');
+            window.location.href = url.toString();
+        });
+    }
+
     // -------------------------------------------------------------
     // Tab switching and URL sync
     // -------------------------------------------------------------

@@ -194,6 +194,40 @@ class DeliveryAdminManagementTest extends TestCase
         $response->assertSee('modalCreateDelivery');
     }
 
+    public function test_admin_can_export_trip_counts_per_driver(): void
+    {
+        foreach (['DEL-A', 'DEL-B'] as $i => $code) {
+            Delivery::create([
+                'user_id' => $this->driver->id,
+                'branch_id' => $this->branch->id,
+                'delivery_type' => 'customer',
+                'tracking_token' => 'token-export-' . $i,
+                'tracking_code' => $code,
+                'customer_name' => 'Customer ' . $i,
+                'customer_phone' => '01200000' . $i,
+                'status' => $i === 0 ? Delivery::STATUS_DELIVERED : Delivery::STATUS_CANCELLED,
+            ]);
+        }
+
+        $index = $this->actingAs($this->admin, 'admin')->get(route('admin.deliveries.index'));
+        $index->assertOk()->assertSee('deliveryPerPage')->assertSee(route('admin.deliveries.export', ['group' => 'driver']), false);
+
+        foreach (['driver', 'branch', 'day', 'list'] as $group) {
+            $response = $this->actingAs($this->admin, 'admin')
+                ->get(route('admin.deliveries.export', ['group' => $group, 'branch_id' => $this->branch->id]));
+            $response->assertOk();
+            $csv = $response->streamedContent();
+            if ($group === 'driver') {
+                $this->assertStringContainsString('Driver Rathana', $csv);
+                $this->assertMatchesRegularExpression('/"?Driver Rathana"?,[^,]*,2,1,0,1,2,0/', $csv);
+            }
+            if ($group === 'list') {
+                $this->assertStringContainsString('DEL-A', $csv);
+                $this->assertStringContainsString('DEL-B', $csv);
+            }
+        }
+    }
+
     public function test_admin_can_dispatch_new_delivery(): void
     {
         $payload = [

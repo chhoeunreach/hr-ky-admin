@@ -1279,6 +1279,7 @@ Route::prefix('admin/deliveries')->name('admin.deliveries.')->middleware(['web',
         Route::get('/', 'index')->name('index');
         Route::post('/', 'store')->name('store');
         Route::get('live-locations', 'liveLocations')->name('live-locations');
+        Route::get('export', 'export')->name('export');
         Route::get('{delivery}', 'show')->whereNumber('delivery')->name('show');
         Route::post('{delivery}/status', 'updateStatus')->whereNumber('delivery')->name('status');
         Route::delete('{delivery}', 'destroy')->whereNumber('delivery')->name('destroy');
