@@ -12,6 +12,7 @@ use App\Http\Controllers\Web\AttendanceController;
 use App\Http\Controllers\Web\AttendancePopupVideoController;
 use App\Http\Controllers\Web\AttendanceMonthlyController;
 use App\Http\Controllers\Web\MonthlyPayrollController;
+use App\Http\Controllers\Web\PayrollDashboardController;
 use App\Http\Controllers\Web\PayrollQueueController;
 use App\Http\Controllers\Web\AttendanceSettingController;
 use App\Http\Controllers\Web\AwardController;
@@ -589,6 +590,7 @@ Route::group([
         Route::get('attendances/leave-details', [AttendanceController::class, 'leaveDetails'])->name('attendances.leave-details');
         Route::get('attendances/copy-export', [AttendanceController::class, 'copyExport'])->name('attendances.copy-export');
         Route::get('attendance-monthly', [AttendanceMonthlyController::class, 'index'])->name('attendance-monthly.index');
+        Route::get('payroll-dashboard', [PayrollDashboardController::class, 'index'])->name('payroll-dashboard.index');
         Route::get('monthly-payroll', [MonthlyPayrollController::class, 'index'])->name('monthly-payroll.index');
         Route::post('monthly-payroll/{payslipId}/incentive', [MonthlyPayrollController::class, 'updateIncentive'])->whereNumber('payslipId')->name('monthly-payroll.incentive');
         Route::post('monthly-payroll/generate', [MonthlyPayrollController::class, 'generate'])->name('monthly-payroll.generate');

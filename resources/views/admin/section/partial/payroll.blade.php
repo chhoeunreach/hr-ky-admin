@@ -8,6 +8,7 @@
             request()->routeIs('admin.sell-staff-report.*')||
             request()->routeIs('admin.employee-salary.payroll*')||
             request()->routeIs('admin.monthly-payroll.*')||
+            request()->routeIs('admin.payroll-dashboard.*')||
             request()->routeIs('admin.monthly-rest-days.*')||
             request()->routeIs('admin.salary-components.*') ||
             request()->routeIs('admin.payment-methods.*') ||
@@ -32,6 +33,12 @@
         <div class="collapse {{ $isPayrollSection ? 'show' : '' }}" id="payroll">
 
             <ul class="nav sub-menu">
+                @canany(['view_monthly_payroll','view_payroll_list'])
+                    <li class="nav-item">
+                        <a href="{{ route('admin.payroll-dashboard.index') }}" data-href="{{ route('admin.payroll-dashboard.index') }}"
+                           class="nav-link {{ request()->routeIs('admin.payroll-dashboard.*') ? 'active' : '' }}">{{ __('payroll_dashboard.title') }}</a>
+                    </li>
+                @endcanany
                 @can('view_monthly_payroll')
                     <li class="nav-item">
                         <a href="{{ route('admin.monthly-payroll.index') }}" data-href="{{ route('admin.monthly-payroll.index') }}"
