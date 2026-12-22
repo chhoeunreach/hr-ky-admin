@@ -99,9 +99,101 @@ class PayrollDashboardController extends Controller
             ->orderBy('name')->get(['id', 'name']);
         $currency = AppHelper::getCompanyPaymentCurrencySymbol();
 
-        return view('admin.payroll.dashboard.index', compact(
+        $palette = ['#3b82f6', '#ea4335', '#f59e0b', '#16a34a', '#8b5cf6', '#0891b2', '#0f766e', '#be123c', '#4f46e5', '#ca8a04'];
+
+        $branchRows = $monthSlips()
+            ->join('users', 'users.id', '=', 'employee_payslips.employee_id')
+            ->leftJoin('branches', 'branches.id', '=', 'users.branch_id')
+            ->selectRaw("
+                COALESCE(branches.id, 0) as branch_id,
+                COALESCE(branches.name, 'Unassigned') as branch_name,
+                COUNT(DISTINCT employee_payslips.employee_id) as staff_count,
+                COALESCE(SUM(employee_payslips.gross_salary), 0) as gross_salary,
+                COALESCE(SUM(employee_payslips.advance_salary), 0) as loan,
+                COALESCE(SUM(employee_payslips.absent_deduction), 0) as absence,
+                COALESCE(SUM(COALESCE(employee_payslips.tds,0) + COALESCE(employee_payslips.ssf_deduction,0) + COALESCE(employee_payslips.pf_deduction,0)), 0) as deduction,
+                COALESCE(SUM(employee_payslips.bonus), 0) as bonus,
+                COALESCE(SUM(employee_payslips.overtime), 0) as overtime,
+                COALESCE(SUM(employee_payslips.net_salary), 0) as net_salary,
+                SUM(CASE WHEN employee_payslips.status = 'paid' THEN 1 ELSE 0 END) as paid_count
+            ")
+            ->groupBy('branch_id', 'branch_name')
+            ->orderByDesc('gross_salary')
+            ->get();
+
+        $cloneBranches = $branchRows->values()->map(function ($row, $idx) use ($palette) {
+            $net = max(0, (int) round((float) $row->net_salary));
+            $rem = $net;
+            $b100 = intdiv($rem, 100); $rem %= 100;
+            $b50 = intdiv($rem, 50); $rem %= 50;
+            $b20 = intdiv($rem, 20); $rem %= 20;
+            $b5 = intdiv($rem, 5); $rem %= 5;
+            $b1 = $rem;
+
+            return [
+                'id' => 'br-' . $row->branch_id,
+                'nameKh' => $row->branch_name,
+                'nameEn' => $row->branch_name,
+                'staffCount' => (int) $row->staff_count,
+                'baseSalary' => round((float) $row->gross_salary, 2),
+                'salaryRaise' => 0,
+                'loan' => round((float) $row->loan, 2),
+                'absence' => round((float) $row->absence, 2),
+                'deduction' => round((float) $row->deduction, 2),
+                'noAbsenceBonus' => round((float) $row->bonus, 2),
+                'salesBonus' => 0,
+                'wrapBonus' => 0,
+                'accessoriesBonus' => 0,
+                'incentive' => round((float) $row->overtime, 2),
+                'disbursed' => ((int) $row->paid_count) > 0,
+                'bills' => ['b100' => $b100, 'b50' => $b50, 'b20' => $b20, 'b5' => $b5, 'b1' => $b1],
+                'dailyMealCost' => 0,
+                'color' => $palette[$idx % count($palette)],
+            ];
+        })->all();
+
+        $deptRows = $monthSlips()
+            ->join('users', 'users.id', '=', 'employee_payslips.employee_id')
+            ->leftJoin('departments', 'departments.id', '=', 'users.department_id')
+            ->selectRaw("
+                COALESCE(departments.id, 0) as dept_id,
+                COALESCE(departments.dept_name, 'Unassigned') as dept_name,
+                COUNT(DISTINCT employee_payslips.employee_id) as staff_count,
+                COALESCE(SUM(employee_payslips.gross_salary), 0) as base_salary
+            ")
+            ->groupBy('dept_id', 'dept_name')
+            ->orderByDesc('base_salary')
+            ->get();
+
+        $cloneDepts = $deptRows->values()->map(fn ($row) => [
+            'id' => 'dept-' . $row->dept_id,
+            'nameKh' => $row->dept_name,
+            'nameEn' => $row->dept_name,
+            'staffCount' => (int) $row->staff_count,
+            'baseSalary' => round((float) $row->base_salary, 2),
+            'salaryRaise' => 0,
+        ])->all();
+
+        $payrollCloneData = [
+            'id' => 'db-' . $month,
+            'companyNameKh' => config('app.name', 'ហាងទូរសព្ទដៃគ្នាយើង'),
+            'companyNameEn' => config('app.name', 'Knear Yerng Mobile Store'),
+            'reportTitleTop' => 'របាយការណ៍ ធ្វើការប្រចាំខែ',
+            'reportTitleDept' => 'របាយការណ៍ ប្រាក់ខែប្រចាំខែ',
+            'selectedBranchLabel' => $branchId ? ($branches->firstWhere('id', $branchId)?->name ?? 'គ្រប់សាខា') : 'គ្រប់សាខា',
+            'month' => (int) $start->month,
+            'year' => (int) $start->year,
+            'startDate' => $start->toDateString(),
+            'endDate' => $end->toDateString(),
+            'mealDays' => $start->daysInMonth,
+            'updatedAt' => now()->toIso8601String(),
+            'branches' => $cloneBranches,
+            'departments' => $cloneDepts,
+        ];
+
+        return view('admin.payroll.dashboard.clone', compact(
             'month', 'branchId', 'branches', 'currency', 'totals', 'statuses', 'activeEmployees', 'employeesWithSlip',
-            'trend', 'branchBreakdown', 'advance', 'disbursedTotal', 'recentDisbursements', 'topEarners'
+            'trend', 'branchBreakdown', 'advance', 'disbursedTotal', 'recentDisbursements', 'topEarners', 'payrollCloneData'
         ));
     }
 }
