@@ -3487,6 +3487,7 @@ return [
     'monthly_payroll_list_number' => 'List no.',
     'monthly_payroll_list_created' => 'Created',
     'monthly_payroll_list_view' => 'View full list',
+    'monthly_payroll_deleted' => 'Saved payroll list deleted.',
     'monthly_payroll_list_paid' => 'Paid',
     'monthly_payroll_list_part' => 'Paid :paid of :count',
     'monthly_payroll_list_unpaid' => 'Not paid',

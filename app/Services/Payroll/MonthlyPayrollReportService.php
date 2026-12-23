@@ -63,14 +63,11 @@ class MonthlyPayrollReportService
             ->orderByRaw(sprintf($department, 'hex(d.dept_name)'))->orderBy('employee_id')->orderBy('id');
         $payslips = $filters['per_page'] === 'all' || $filters['export']
             ? $query->get() : $query->paginate((int) $filters['per_page'])->withQueryString();
-        $salaries = $this->salaryParts(collect($payslips instanceof LengthAwarePaginator ? $payslips->items() : $payslips)->pluck('employee_id')->unique()->all(), $end->toDateString());
-        $increases = $this->monthIncreases(array_keys($salaries), $end);
+        $this->loadSalaryParts($payslips, $end);
         $counts = app(MonthlyAttendanceCountService::class)->counts($filters['month'], collect($payslips instanceof LengthAwarePaginator ? $payslips->items() : $payslips)->pluck('employee_id'));
         foreach ($payslips as $payslip) {
             $payslip->setAttribute('attendance_counts', $counts[$payslip->employee_id] ?? null);
             $payslip->setAttribute('monthly_loan_amount', $loans[$payslip->employee_id] ?? 0.0);
-            $payslip->setAttribute('monthly_salary_parts', $salaries[$payslip->employee_id] ?? null);
-            $payslip->setAttribute('monthly_increase', $increases[$payslip->employee_id] ?? 0.0);
         }
         $listed = EmployeePayslip::withoutGlobalScope('branch')->with(['employee' => fn ($q) => $q->withTrashed()])
             ->whereIn('id', (clone $query)->reorder()->pluck('id'))->get(['id', 'employee_id', 'gross_salary', 'net_salary']);
@@ -234,6 +231,8 @@ class MonthlyPayrollReportService
     {
         if (!$employeeIds || !Schema::hasColumn('salary_revise_histories', 'date_automatic')) return [];
         return DB::table('salary_revise_histories')->whereIn('employee_id', $employeeIds)->where('date_automatic', false)
+            ->when(Schema::hasColumn('salary_revise_histories', 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))
+            ->where('increment_amount', '>', 0)
             ->whereBetween('date_from', [$end->copy()->startOfMonth()->toDateString(), $end->toDateString()])
             ->groupBy('employee_id')->selectRaw('employee_id, sum(increment_amount) as amount')->pluck('amount', 'employee_id')
             ->map(fn ($amount) => round((float) $amount / 12, 2))->all();
@@ -263,9 +262,21 @@ class MonthlyPayrollReportService
     public function savedLists(array $filters, int $year): LengthAwarePaginator
     {
         $branchIds = AppHelper::branchIdsForFilter(AppHelper::employeeBranchFilter($filters['branch_id']));
-        $lists = MonthlyPayrollRecord::whereBetween('month', [$year.'-01', $year.'-12'])
+        $query = MonthlyPayrollRecord::whereBetween('month', [$year.'-01', $year.'-12'])
             ->when($branchIds !== null, fn ($query) => $query->whereIn('branch_id', $branchIds))
-            ->orderByDesc('month')->orderBy('branch_name')->paginate(12)->withQueryString();
+            ->when($filters['q'] ?? null, fn ($query, $term) => $query->where(function ($q) use ($term) {
+                $q->where('branch_name', 'like', '%'.$term.'%')->orWhere('month', 'like', '%'.$term.'%');
+            }))
+            ->orderByDesc('month')->orderBy('branch_name');
+        $records = $query->get();
+        if (!empty($filters['status'])) {
+            $records = $records->filter(function (MonthlyPayrollRecord $record) use ($filters) {
+                $statuses = collect($record->rows)->pluck('attributes.status');
+                return $statuses->contains($filters['status']);
+            })->values();
+        }
+        $page = LengthAwarePaginator::resolveCurrentPage();
+        $lists = new LengthAwarePaginator($records->forPage($page, 12)->values(), $records->count(), 12, $page, ['path' => LengthAwarePaginator::resolveCurrentPath(), 'query' => request()->query()]);
         $lists->through(function (MonthlyPayrollRecord $record) {
             $totals = $this->savedReport(collect([$record]), ['month' => $record->month, 'per_page' => 'all', 'totals_only' => true]);
             // Payment happens after the list is saved, so it is read from the payslips themselves.
@@ -418,6 +429,60 @@ class MonthlyPayrollReportService
         return $details->isEmpty() ? null : round((float) $details->sum('amount'), 2);
     }
 
+    public function loadSalaryParts(iterable $payslips, Carbon $end): void
+    {
+        $ids = collect($payslips)->pluck('employee_id')->unique()->all();
+        $salaries = $this->salaryParts($ids, $end->toDateString());
+        $increases = $this->monthIncreases($ids, $end);
+        foreach ($payslips as $payslip) {
+            $payslip->setAttribute('monthly_salary_parts', $salaries[$payslip->employee_id] ?? null);
+            $payslip->setAttribute('monthly_increase', $increases[$payslip->employee_id] ?? 0.0);
+        }
+    }
+
+    public function dashboardSalary(EmployeePayslip $payslip): array
+    {
+        $parts = $this->salaryBreakdown($payslip);
+        $fallback = $parts['basic_salary'] === null;
+        // Imported amounts may include past raises. Split out only this month's dated increases.
+        $salary = $fallback ? (float) $payslip->gross_salary
+            : round((float) $parts['basic_salary'] + (float) $parts['increase'], 2);
+        $raise = (float) $payslip->monthly_increase;
+        if ($raise <= 0 || $raise > $salary) {
+            $raise = 0.0;
+        }
+
+        return [
+            'basic_salary' => round($salary - $raise, 2),
+            'increase' => $raise,
+            'fallback' => $fallback && $salary !== 0.0,
+        ];
+    }
+
+    private function salaryBreakdown(EmployeePayslip $payslip): array
+    {
+        $values = [
+            'basic_salary' => $this->namedComponent($payslip, ['ប្រាក់ខែគោល', 'Basic Salary', 'Base Salary']),
+            'increase' => $this->namedComponent($payslip, ['តម្លើង', 'Salary Increase']),
+        ];
+        // Show the two parts of the salary only when they add up to the gross this payslip was paid with.
+        $parts = $payslip->getAttribute('monthly_salary_parts');
+        if (is_array($parts) && $values['basic_salary'] === null && $values['increase'] === null) {
+            $paid = (float) $payslip->gross_salary - (float) ($payslip->queue_payroll_adjustments['gross_delta'] ?? 0);
+            $total = array_sum($parts);
+            // An imported incentive is part of gross but not of gross_delta.
+            if ($total > 0 && (abs($paid - $total) < .02 || abs($paid - $total - (float) $payslip->bonus) < .02)) {
+                // Increases of earlier months belong to the basic salary; only one given in this month stands apart.
+                $increase = (float) ($payslip->getAttribute('monthly_increase') ?? 0);
+                if ($increase <= 0 || $increase >= $total) $increase = 0.0;
+                [$values['basic_salary'], $values['increase']] = [round($total - $increase, 2), round($increase, 2)];
+            }
+        }
+        $adjustments = $payslip->queue_payroll_adjustments ?? [];
+        $values['basic_salary'] = $adjustments['earnings']['basic_salary'] ?? $values['basic_salary'];
+        return array_replace($values, array_intersect_key($adjustments['report'] ?? [], $values));
+    }
+
     public function rowValues(EmployeePayslip $payslip, array $commissions, int $number): array
     {
         if (is_array($payslip->getAttribute('monthly_saved_values'))) {
@@ -457,8 +522,6 @@ class MonthlyPayrollReportService
         // Only saved payslip components are used here. Current profile amounts must
         // not rewrite historical payroll, and missing amounts are not estimated.
         foreach ([
-            'basic_salary' => ['ប្រាក់ខែគោល', 'Basic Salary', 'Base Salary'],
-            'increase' => ['តម្លើង', 'Salary Increase'],
             'early' => ['មកលឿន', 'Early Arrival'],
             'late' => ['មកយឺត', 'Late Arrival'],
             'early_out' => ['ចេញមុន', 'Early Departure'],
@@ -468,19 +531,7 @@ class MonthlyPayrollReportService
         ] as $key => $names) {
             $values[$key] = $this->namedComponent($payslip, $names);
         }
-        // Show the two parts of the salary only when they add up to the gross this payslip was paid with.
-        $parts = $payslip->getAttribute('monthly_salary_parts');
-        if (is_array($parts) && $values['basic_salary'] === null && $values['increase'] === null) {
-            $paid = (float) $payslip->gross_salary - (float) ($payslip->queue_payroll_adjustments['gross_delta'] ?? 0);
-            $total = array_sum($parts);
-            // An imported incentive is part of gross but not of gross_delta.
-            if ($total > 0 && (abs($paid - $total) < .02 || abs($paid - $total - (float) $payslip->bonus) < .02)) {
-                // Increases of earlier months belong to the basic salary; only one given in this month stands apart.
-                $increase = (float) ($payslip->getAttribute('monthly_increase') ?? 0);
-                if ($increase <= 0 || $increase >= $total) $increase = 0.0;
-                [$values['basic_salary'], $values['increase']] = [round($total - $increase, 2), round($increase, 2)];
-            }
-        }
+        $values += $this->salaryBreakdown($payslip);
         $values['attendance_bonus'] ??= 0.0;
         // This is part of absent_deduction, not an additional deduction from net pay.
         $values['pay'] = $payslip->attendance === null ? null : ((int) $payslip->attendance === 1

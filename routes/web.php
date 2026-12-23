@@ -596,6 +596,8 @@ Route::group([
         Route::post('monthly-payroll/{payslipId}/incentive', [MonthlyPayrollController::class, 'updateIncentive'])->whereNumber('payslipId')->name('monthly-payroll.incentive');
         Route::post('monthly-payroll/generate', [MonthlyPayrollController::class, 'generate'])->name('monthly-payroll.generate');
         Route::post('monthly-payroll/records/{recordId}/regenerate', [MonthlyPayrollController::class, 'regenerate'])->whereNumber('recordId')->name('monthly-payroll.regenerate');
+        Route::delete('monthly-payroll/records/{recordId}', [MonthlyPayrollController::class, 'destroyRecord'])->whereNumber('recordId')->name('monthly-payroll.records.destroy');
+        Route::post('monthly-payroll/records/{recordId}/status', [MonthlyPayrollController::class, 'updateRecordStatus'])->whereNumber('recordId')->name('monthly-payroll.records.status');
         Route::get('monthly-payroll/preview/{token}', [MonthlyPayrollController::class, 'preview'])->name('monthly-payroll.preview');
         Route::get('monthly-payroll/preview/{token}/import-template', [MonthlyPayrollController::class, 'importTemplate'])->name('monthly-payroll.preview.import-template');
         Route::post('monthly-payroll/preview/{token}/import', [MonthlyPayrollController::class, 'importPreview'])->name('monthly-payroll.preview.import');

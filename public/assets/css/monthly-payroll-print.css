@@ -44,5 +44,9 @@ button, select { font: inherit; }
     .payroll-print-scroll { overflow: visible; padding: 0; }
     .payroll-print-sheet { width: 100%; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
     .payroll-employee-block { break-inside: avoid; page-break-inside: avoid; }
+    .payroll-report-heading, .payroll-source-note, .payroll-print-totals, .payroll-print-signatures { display: none !important; }
+    .payroll-employee-block { margin: 0; }
+    .payroll-sample-table { border: 1px solid #aeb9c7; }
+    .payroll-sample-table th, .payroll-sample-table td { border: 1px solid #c7d0dc; }
     thead { display: table-header-group; }
 }

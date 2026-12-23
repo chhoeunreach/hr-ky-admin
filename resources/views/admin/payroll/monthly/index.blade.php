@@ -10,6 +10,9 @@
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 monthly-payroll-heading">
         <div><h4 class="mb-1">{{ __('index.monthly_payroll') }}</h4><p class="text-muted small mb-0">{{ __('index.monthly_payroll_source') }}</p></div>
         <div class="d-flex gap-2">
+            <a class="btn btn-outline-primary btn-sm" href="{{ route('admin.monthly-payroll.index', ['view' => 'list', 'year' => substr($filters['month'], 0, 4), 'branch_id' => $filters['branch_id']]) }}">
+                <i data-feather="list" aria-hidden="true"></i> Saved Payroll Lists
+            </a>
             <a class="btn btn-primary btn-sm" href="{{ route('admin.payroll-queue.index', ['month' => $filters['month'], 'branch_id' => $filters['branch_id']]) }}">
                 <i data-feather="users" class="me-1"></i>{{ __('index.payroll_queue_system') }}
             </a>
@@ -74,7 +77,9 @@
     <div class="text-danger monthly-payroll-error" role="status" aria-live="polite" data-monthly-error></div>
     @include('admin.payroll.monthly.results')
     @include('admin.employees.profile.partials.form-modal', ['formModalDirectoryUrl' => route('admin.monthly-payroll.index'), 'formModalRefreshEvent' => 'monthly-payroll:changed'])
-    @include('admin.payroll.monthly.generate-modal')
+    @if(request('view') !== 'list')
+        @include('admin.payroll.monthly.generate-modal')
+    @endif
 </section>
 @endsection
 @section('scripts')

@@ -114,7 +114,7 @@ class MonthlyPayrollRecordService
             ->where(fn ($query) => $query->whereIn('id', $savedIds(collect([$record])))
                 ->orWhereHas('employee', fn ($employee) => $employee->withTrashed()->where('branch_id', $branch->id)))
             ->whereNotIn('id', $elsewhere)->lockForUpdate()->get();
-        $blocked = $payslips->where('status', '!=', 'generated');
+        $blocked = $payslips->whereNotIn('status', ['generated', 'canceled']);
         if ($blocked->isNotEmpty()) {
             throw ValidationException::withMessages(['month' => __('index.monthly_payroll_regenerate_blocked', ['count' => $blocked->count()])]);
         }
@@ -124,6 +124,15 @@ class MonthlyPayrollRecordService
             $payslip->delete();
         }
         $record->delete();
+    }
+
+    public function deleteSavedRecord(MonthlyPayrollRecord $record): void
+    {
+        DB::transaction(function () use ($record) {
+            $record = MonthlyPayrollRecord::lockForUpdate()->findOrFail($record->id);
+            $branch = Branch::findOrFail($record->branch_id);
+            $this->deleteRecord($record->id, $record->month, $branch);
+        });
     }
 
     /**

@@ -539,6 +539,11 @@ class MonthlyPayrollTest extends TestCase
         (require database_path('migrations/2026_12_16_000003_add_date_automatic_to_salary_revise_histories.php'))->up();
         $this->assertEquals([1, 0], DB::table('salary_revise_histories')->orderBy('id')->pluck('date_automatic')->all());
         $this->assertSame(['text' => 'ប្រាក់ខែគោល 360', 'second' => 'តម្លើងថ្មី 40'], $cell());
+        $slip = $service->report($this->filters(['per_page' => 'all']))['payslips']->firstWhere('employee_id', 20);
+        $slip->queue_payroll_adjustments = ['report' => ['basic_salary' => 300, 'increase' => 100]];
+        $this->assertSame(['basic_salary' => 360.0, 'increase' => 40.0, 'fallback' => false], $service->dashboardSalary($slip));
+        $service->loadSalaryParts([$slip], \Carbon\Carbon::parse('2026-11-30'));
+        $this->assertSame(['basic_salary' => 400.0, 'increase' => 0.0, 'fallback' => false], $service->dashboardSalary($slip));
         DB::table('salary_revise_histories')->where('remark', 'Review')->update(['date_from' => '2026-09-01']);
         $this->assertSame(['text' => 'ប្រាក់ខែគោល 400', 'second' => ''], $cell(), 'an increase of an earlier month is part of the basic salary');
     }

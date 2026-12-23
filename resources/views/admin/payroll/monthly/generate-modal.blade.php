@@ -32,6 +32,8 @@
                         <input type="hidden" name="{{ $key }}" value="0">
                         <label class="form-check"><input type="checkbox" class="form-check-input" name="{{ $key }}" value="1" @checked(old($key, in_array($key, ['attendance','include_tds','include_ssf','include_pf']) ? 1 : 0))><span class="form-check-label">{{ __('index.'.$label) }}</span></label>
                     @endforeach
+                    <label class="form-check"><input type="checkbox" class="form-check-input" name="absent_paid" value="1" @checked(old('absent_paid', 0))><span class="form-check-label">Absent is paid (no absence deduction)</span></label>
+                    <label class="form-check"><input type="checkbox" class="form-check-input" name="approved_paid_leaves" value="1" @checked(old('approved_paid_leaves', 0))><span class="form-check-label">Approved leave is paid</span></label>
                 </div>
             </div>
             <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ __('index.cancel') }}</button><button type="submit" class="btn btn-primary">{{ __('index.monthly_payroll_generate_preview') }}</button></div>

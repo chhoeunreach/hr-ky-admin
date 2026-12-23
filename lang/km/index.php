@@ -3557,6 +3557,7 @@ return [
     'monthly_payroll_list_number' => 'លេខបញ្ជី',
     'monthly_payroll_list_created' => 'បង្កើតនៅ',
     'monthly_payroll_list_view' => 'មើលបញ្ជីពេញ',
+    'monthly_payroll_deleted' => 'បានលុបបញ្ជីប្រាក់ខែដែលបានរក្សាទុក។',
     'monthly_payroll_list_paid' => 'បើកប្រាក់រួច',
     'monthly_payroll_list_part' => 'បើកបាន :paid/:count',
     'monthly_payroll_list_unpaid' => 'មិនទាន់បើកប្រាក់',

@@ -630,6 +630,9 @@ class GeneratePayrollService
                             }
 
 
+                            if (($filterData['absent_paid'] ?? 0) == 1) {
+                                $totalAbsentLeaveFee = 0;
+                            }
                             if($totalAbsentLeaveFee > $monthSalary){
                                 $totalAbsentLeaveFee = $monthSalary;
                                 $monthSalary = 0;

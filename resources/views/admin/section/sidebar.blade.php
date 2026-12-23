@@ -2,13 +2,19 @@
     <nav class="sidebar">
         <div class="sidebar-header">
             <a href="{{route('admin.dashboard')}}" class="sidebar-brand">
-               <img src="{{ asset(\App\Models\Company::UPLOAD_PATH.\App\Helpers\AppHelper::getCompanyLogo())}}"  />
+                @php
+                    $companyLogo = \App\Helpers\AppHelper::getCompanyLogo();
+
+                    $useMark = str_ends_with((string) $companyLogo, 'dhr-logo-01.png');
+                @endphp
+                <img src="{{ asset($useMark ? 'assets/images/hrms-mark.png' : \App\Models\Company::UPLOAD_PATH.$companyLogo) }}" alt="{{ $useMark ? '' : config('app.name') }}">
+                @if($useMark)
+                    <strong class="hr-wordmark">HRMS</strong>
+                @endif
             </a>
-            <div class="sidebar-toggler not-active">
-                <span></span>
-                <span></span>
-                <span></span>
-            </div>
+            <button type="button" class="sidebar-toggler not-active" aria-label="Toggle sidebar">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></svg>
+            </button>
         </div>
 
         <div class="sidebar-body">

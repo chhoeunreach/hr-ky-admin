@@ -1,6 +1,13 @@
 @php
     $printColumns = $service->sheetColumns();
     $totalWidth = array_sum(array_column($printColumns, 'width')) + array_sum(array_column($printColumns, 'second'));
+    $printPayslips = collect($payslips)->sortBy(function ($payslip) {
+        return [
+            mb_strtolower((string) ($payslip->employee?->department?->dept_name ?? '')),
+            mb_strtolower((string) ($payslip->employee?->employee_code ?? $payslip->employee?->username ?? '')),
+            mb_strtolower((string) ($payslip->employee?->name ?? '')),
+        ];
+    })->values();
 @endphp
 <!DOCTYPE html>
 <html lang="{{ app()->getLocale() }}">
@@ -31,7 +38,7 @@
                 <div class="payroll-report-period"><strong>{{ $month->format('Y-m') }}</strong><p>{{ __('index.monthly_payroll_records') }}: {{ $summary['records'] }} · {{ $currency }}</p></div>
             </header>
             <p class="payroll-source-note">{{ __('index.monthly_payroll_commission_help') }}</p>
-            @forelse($payslips as $index => $payslip)
+            @forelse($printPayslips as $index => $payslip)
                 @php
                     $employee = $payslip->employee;
                     $values = $service->rowValues($payslip, $commissions[$payslip->employee_id] ?? [], $index + 1);

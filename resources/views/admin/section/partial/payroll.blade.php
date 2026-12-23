@@ -1,4 +1,7 @@
 @canany(['manage_monthly_rest_days','manage_commission_settings','view_monthly_payroll','view_payroll_list','view_tada_list','view_salary_list','view_advance_salary_list','view_tax_report','view_sell_staff_report','salary_component','salary_group','ssf','pf','bonus','salary_tds','advance_salary_limit','overtime_setting','undertime_setting','payment_method'])
+    <style>
+        .payroll-menu-group { padding: 12px 20px 4px; color: #94a3b8; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    </style>
     @php
         $isPayrollSection = request()->routeIs('admin.bonus.*') ||
             request()->routeIs('admin.advance-salaries.*') ||
@@ -33,6 +36,7 @@
         <div class="collapse {{ $isPayrollSection ? 'show' : '' }}" id="payroll">
 
             <ul class="nav sub-menu">
+                <li class="nav-category payroll-menu-group">01 · Payroll Dashboard</li>
                 @canany(['view_monthly_payroll','view_payroll_list'])
                     <li class="nav-item">
                         <a href="{{ route('admin.payroll-dashboard.index') }}" data-href="{{ route('admin.payroll-dashboard.index') }}"
@@ -40,14 +44,20 @@
                     </li>
                 @endcanany
                 @can('view_monthly_payroll')
+                    <li class="nav-category payroll-menu-group">02 · Monthly Payroll</li>
                     <li class="nav-item">
                         <a href="{{ route('admin.monthly-payroll.index') }}" data-href="{{ route('admin.monthly-payroll.index') }}"
-                           class="nav-link {{ request()->routeIs('admin.monthly-payroll.*') ? 'active' : '' }}">{{ __('index.monthly_payroll') }}</a>
+                           class="nav-link {{ request()->routeIs('admin.monthly-payroll.*') && request('view') !== 'list' ? 'active' : '' }}">{{ __('index.monthly_payroll') }}</a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ route('admin.monthly-payroll.index', ['view' => 'list', 'year' => now()->year]) }}" data-href="{{ route('admin.monthly-payroll.index', ['view' => 'list', 'year' => now()->year]) }}"
+                           class="nav-link {{ request()->routeIs('admin.monthly-payroll.*') && request('view') === 'list' ? 'active' : '' }}">Saved Payroll Lists</a>
                     </li>
                 @endcan
                 @can('manage_monthly_rest_days')
                     <li class="nav-item"><a href="{{ route('admin.monthly-rest-days.index') }}" data-href="{{ route('admin.monthly-rest-days.index') }}" class="nav-link {{ request()->routeIs('admin.monthly-rest-days.*') ? 'active' : '' }}">{{ __('rest_days.title') }}</a></li>
                 @endcan
+                <li class="nav-category payroll-menu-group">03 · Payroll Operations</li>
                 @can('view_payroll_list')
                     <li class="nav-item">
                         <a href="{{ route('admin.employee-salary.payroll') }}"
@@ -96,6 +106,7 @@
                            class="nav-link  {{request()->routeIs('admin.payroll.tax-report.*') ? 'active':''}}">{{ __('index.tax_report') }}</a>
                     </li>
                 @endcan
+                <li class="nav-category payroll-menu-group">04 · Reports & Settings</li>
                 @can('manage_commission_settings')
                     <li class="nav-item"><a href="{{ route('admin.commission-settings.index') }}" data-href="{{ route('admin.commission-settings.index') }}" class="nav-link {{ request()->routeIs('admin.commission-settings.*') ? 'active' : '' }}">{{ __('commission.title') }}</a></li>
                 @endcan

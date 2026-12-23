@@ -70,10 +70,10 @@ class MonthlyPayrollController extends Controller
         $request->validate([
             'month' => ['nullable', 'date_format:Y-m'], 'branch_id' => ['nullable', 'integer', 'min:1'],
             'department_id' => ['nullable', 'integer', 'min:1'], 'q' => ['nullable', 'string', 'max:200'],
-            'status' => ['nullable', 'in:generated,review,locked,paid'], 'per_page' => ['nullable', 'in:10,25,50,100,all'],
+            'status' => ['nullable', 'in:generated,review,locked,paid,canceled'], 'per_page' => ['nullable', 'in:10,25,50,100,all'],
             'export' => ['nullable', 'in:csv,excel,print,pdf'], 'orientation' => ['nullable', 'in:portrait,landscape'],
             'paper' => ['nullable', 'in:A3,A4'],
-            'view' => ['nullable', 'in:monthly,yearly,list'], 'year' => ['nullable', 'integer', 'between:2000,2100'],
+            'view' => ['nullable', 'in:monthly,generate,yearly,list'], 'year' => ['nullable', 'integer', 'between:2000,2100'],
         ]);
         if ($request->filled('export')) $this->authorize('export_monthly_payroll');
         $allowedBranchId = AppHelper::employeeBranchFilter();
@@ -124,6 +124,7 @@ class MonthlyPayrollController extends Controller
             'attendance' => ['nullable', 'boolean'], 'include_tds' => ['nullable', 'boolean'],
             'include_ssf' => ['nullable', 'boolean'], 'include_pf' => ['nullable', 'boolean'],
             'include_tada' => ['nullable', 'boolean'], 'include_advance_salary' => ['nullable', 'boolean'],
+            'absent_paid' => ['nullable', 'boolean'], 'approved_paid_leaves' => ['nullable', 'boolean'],
         ]);
         $allowedBranchId = AppHelper::employeeBranchFilter();
         $branchIds = array_map('intval', $data['branch_ids'] ?? (isset($data['branch_id']) ? [$data['branch_id']] : []));
@@ -132,7 +133,7 @@ class MonthlyPayrollController extends Controller
             ->when($branchIds, fn ($query) => $query->whereIn('id', $branchIds))->orderBy('id')->get();
         abort_if($branchIds && $branches->count() !== count($branchIds), 403);
         if ($branches->isEmpty()) throw \Illuminate\Validation\ValidationException::withMessages(['branch_ids' => __('index.monthly_payroll_no_branches')]);
-        $options = ['absent_paid' => 0, 'approved_paid_leaves' => 0];
+        $options = ['absent_paid' => (int) ($data['absent_paid'] ?? 0), 'approved_paid_leaves' => (int) ($data['approved_paid_leaves'] ?? 0)];
         foreach (['attendance', 'include_tds', 'include_ssf', 'include_pf', 'include_tada', 'include_advance_salary'] as $key) $options[$key] = (int) ($data[$key] ?? 0);
         $batch = $service->previewBranches($data['month'], $branches, $options, AppHelper::getCompanyPaymentCurrencySymbol(),
             auth('admin')->check() || (bool) auth()->user()?->can('delete_payroll'));
@@ -149,6 +150,33 @@ class MonthlyPayrollController extends Controller
         abort_unless(AppHelper::canAccessBranch($record->branch_id), 403);
         $payload = $service->previewReplacement($record, Branch::findOrFail($record->branch_id), AppHelper::getCompanyPaymentCurrencySymbol());
         return $this->openPreview(['payloads' => [$payload], 'emptyBranches' => []], 'monthly');
+    }
+
+    public function destroyRecord(int $recordId, MonthlyPayrollRecordService $service)
+    {
+        $this->authorize('view_monthly_payroll');
+        $this->authorize('delete_payroll');
+        $record = MonthlyPayrollRecord::findOrFail($recordId);
+        abort_unless(AppHelper::canAccessBranch($record->branch_id), 403);
+        $service->deleteSavedRecord($record);
+        return redirect()->route('admin.monthly-payroll.index', [
+            'view' => 'list', 'year' => substr($record->month, 0, 4),
+        ])->with('success', __('index.monthly_payroll_deleted'));
+    }
+
+    public function updateRecordStatus(Request $request, int $recordId)
+    {
+        $this->authorize('view_monthly_payroll');
+        $this->authorize('edit_payroll');
+        $data = $request->validate(['status' => ['required', 'in:generated,review,locked,canceled']]);
+        $record = MonthlyPayrollRecord::findOrFail($recordId);
+        abort_unless(AppHelper::canAccessBranch($record->branch_id), 403);
+        EmployeePayslip::withoutGlobalScopes()
+            ->where('salary_cycle', 'monthly')
+            ->where('salary_from', $record->month.'-01')
+            ->whereHas('employee', fn ($employee) => $employee->withTrashed()->where('branch_id', $record->branch_id))
+            ->update(['status' => $data['status']]);
+        return back()->with('success', 'Payroll status updated.');
     }
 
     private function openPreview(array $batch, string $returnView)

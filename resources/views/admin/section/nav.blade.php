@@ -48,10 +48,91 @@
         gap: 8px;
     }
     .navbar .search-form {
-        flex: 0 1 240px !important;
+        flex: 0 1 390px !important;
         min-width: 80px !important;
-        max-width: 240px !important;
+        max-width: 390px !important;
         margin-right: auto !important;
+    }
+    @media (min-width: 992px) {
+        .navbar > .sidebar-toggler { display: none !important; }
+    }
+    .sidebar .sidebar-header .sidebar-brand {
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+    }
+    .sidebar-header .sidebar-brand:has(.hr-wordmark) {
+        display: flex;
+    }
+    .sidebar .sidebar-header .sidebar-brand img {
+        height: 40px;
+        width: auto;
+        max-width: 155px;
+        object-fit: contain;
+    }
+    .sidebar-header .hr-wordmark {
+        font: 750 20px/1.1 system-ui, sans-serif;
+        letter-spacing: .035em;
+        color: #192943;
+    }
+    .sidebar-dark .sidebar-header .hr-wordmark { color: #fff; }
+    .sidebar .sidebar-header button.sidebar-toggler {
+        display: grid;
+        place-items: center;
+        color: #64748b;
+        background: transparent;
+        border: 0;
+        border-radius: 9px;
+        padding: 9px;
+        width: 36px;
+        height: 36px;
+        flex-shrink: 0;
+    }
+    .sidebar .sidebar-header button.sidebar-toggler:hover { background: #8595b01a; }
+    .navbar .search-form .input-group {
+        align-items: center;
+        flex-wrap: nowrap;
+        background: #f6f8fb;
+        border: 1px solid #e3e8f0;
+        border-radius: 11px;
+        padding: 0 10px 0 13px;
+        gap: 10px;
+        height: 40px;
+        color: #64748b;
+    }
+    .navbar .search-form .input-group:focus-within {
+        border-color: #ce9036;
+        box-shadow: 0 0 0 3px #e6a63822;
+    }
+    .navbar .search-form .input-group .input-group-text {
+        padding: 0 !important;
+        border: none;
+        background: transparent !important;
+        color: inherit;
+    }
+    .navbar .search-form #admin-search-menu { flex: 1; min-width: 0; }
+    .navbar .search-form #nav-search {
+        width: 100%;
+        padding: 0 !important;
+        height: 36px !important;
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        color: #243650;
+        font-size: 14px;
+    }
+    .navbar #nav-search::placeholder { color: #66768d; opacity: 1; }
+    .navbar .search-form kbd {
+        background: #fff;
+        border: 1px solid #dde3ed;
+        border-radius: 6px !important;
+        padding: 3px 7px;
+        color: #62718b;
+        font: 500 11px/1.3 system-ui, sans-serif;
+        white-space: nowrap;
+    }
+    @media (max-width: 1100px) {
+        .navbar .search-form kbd { display: none; }
     }
     @media (max-width: 576px) {
         .navbar .search-form {
@@ -163,6 +244,16 @@
         text-transform: capitalize;
         color: #232323;
     }
+    @media (max-width: 576px) {
+        nav.navbar { padding-inline: 8px !important; }
+        nav.navbar .navbar-nav { gap: 0 !important; }
+        nav.navbar .navbar-nav .nav-item { margin-inline: 0 !important; }
+        nav.navbar .navbar-nav :is(.nav-link,.top-nav-action-btn) { padding-inline: 5px !important; }
+        nav.navbar .sidebar-toggler { margin-right: 0 !important; }
+    }
+    @media (max-width: 360px) {
+        nav.navbar #navServerStatus { display: none !important; }
+    }
 </style>
 
 <!-- Top Navigation Bar -->
@@ -173,22 +264,21 @@
     <div class="navbar-content">
         <form class="search-form mb-0">
             <div class="input-group">
-                <div class="input-group-text">
-                    <i data-feather="search"></i>
-                </div>
+                <label for="nav-search" class="input-group-text mb-0"><i data-feather="search"></i></label>
                 <div id="admin-search-menu">
                     <input class="form-control mt-0"
                            id="nav-search"
                            name="nav-search"
                            type="text"
                            autocomplete="off"
-                           placeholder="{{ __('index.search_menu') }}(ctrl+q)"
+                           placeholder="{{ __('index.search_menu') }}"
                            aria-label="{{ __('index.search') }}">
 
                     <div class="card card-admin-search" data-toggle="" style="position: absolute !important;">
                         <ul id="nav-search-listing" class="list-group list-group-flush"></ul>
                     </div>
                 </div>
+                <kbd aria-hidden="true">Ctrl + Q</kbd>
             </div>
         </form>
 
@@ -274,7 +364,7 @@
             {{-- Profile Dropdown --}}
             <li class="nav-item dropdown">
                 <a class="nav-link dropdown-toggle p-0" href="#" id="profileDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false" title="{{ ucfirst($authUser->name ?? $authEmployee->name ?? 'Profile') }}">
-                    <img class="wd-30 ht-30 rounded-circle" style="object-fit: cover"
+                    <img class="wd-30 ht-30 rounded-circle" style="object-fit: cover" onerror="this.onerror=null;this.src='{{ asset('assets/images/img.png') }}'"
                          src="{{ isset($authUser->avatar) ? asset(\App\Models\Admin::AVATAR_UPLOAD_PATH.$authUser->avatar) : (isset($authEmployee->avatar) ? asset(\App\Models\User::AVATAR_UPLOAD_PATH.$authEmployee->avatar) : asset('assets/images/img.png')) }}" alt="profile">
                 </a>
                 <div class="dropdown-menu p-0" aria-labelledby="profileDropdown">
