@@ -1592,6 +1592,7 @@ class RolePermissionHelper
                 "permission_key" => "print_payroll",
                 "permission_groups_id" => 30
             ],
+            ["name" => "Revert Payroll Payment", "permission_key" => "revert_payroll_payment", "permission_groups_id" => 30],
 
             /** Payroll Setting Permissions  -33 */
             /** Salary Components */

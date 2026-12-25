@@ -269,22 +269,30 @@ class MonthlyPayrollReportService
             }))
             ->orderByDesc('month')->orderBy('branch_name');
         $records = $query->get();
+        // Status changes and payments update the payslips, not the saved snapshot,
+        // so the list reads the live status of each payslip it contains.
+        $payslipIds = fn (MonthlyPayrollRecord $record) => array_values(array_filter(array_map(fn ($row) => $row['attributes']['id'] ?? null, $record->rows ?? [])));
+        $liveStatus = EmployeePayslip::withoutGlobalScope('branch')
+            ->whereIn('id', $records->flatMap($payslipIds)->unique()->all())->pluck('status', 'id');
+        $statusesByRecord = $records->mapWithKeys(fn (MonthlyPayrollRecord $record) => [$record->id =>
+            collect($payslipIds($record))->map(fn ($id) => $liveStatus[$id] ?? null)->filter()->countBy()]);
         if (!empty($filters['status'])) {
-            $records = $records->filter(function (MonthlyPayrollRecord $record) use ($filters) {
-                $statuses = collect($record->rows)->pluck('attributes.status');
-                return $statuses->contains($filters['status']);
-            })->values();
+            $records = $records->filter(fn (MonthlyPayrollRecord $record) => $statusesByRecord[$record->id]->has($filters['status']))->values();
         }
         $page = LengthAwarePaginator::resolveCurrentPage();
         $lists = new LengthAwarePaginator($records->forPage($page, 12)->values(), $records->count(), 12, $page, ['path' => LengthAwarePaginator::resolveCurrentPath(), 'query' => request()->query()]);
-        $lists->through(function (MonthlyPayrollRecord $record) {
+        $lists->through(function (MonthlyPayrollRecord $record) use ($statusesByRecord) {
             $totals = $this->savedReport(collect([$record]), ['month' => $record->month, 'per_page' => 'all', 'totals_only' => true]);
-            // Payment happens after the list is saved, so it is read from the payslips themselves.
-            $statuses = EmployeePayslip::withoutGlobalScope('branch')
-                ->whereIn('id', array_filter(array_map(fn ($row) => $row['attributes']['id'] ?? null, $record->rows)))->pluck('status')->countBy();
+            $statuses = $statusesByRecord[$record->id];
+            $paidPayslips = ($statuses['paid'] ?? 0) && PayrollPaymentReversalService::canRevert()
+                ? EmployeePayslip::withoutGlobalScopes()->with(['employee' => fn ($q) => $q->withoutGlobalScopes()->withTrashed()->select('id', 'name')])
+                    ->whereIn('id', array_filter(array_map(fn ($row) => $row['attributes']['id'] ?? null, $record->rows ?? [])))
+                    ->where('status', 'paid')->orderBy('employee_id')->get(['id', 'employee_id', 'net_salary', 'paid_on'])
+                : collect();
             return [
+                'paid_payslips' => $paidPayslips,
                 'record' => $record, 'number' => sprintf('PR-%s-%04d', str_replace('-', '', $record->month), $record->id),
-                'summary' => $totals['summary'], 'paid' => (int) ($statuses['paid'] ?? 0),
+                'summary' => $totals['summary'], 'paid' => (int) ($statuses['paid'] ?? 0), 'statuses' => $statuses,
                 'warnings' => count($totals['alerts']['negative']) + count($totals['alerts']['zero']),
             ];
         });

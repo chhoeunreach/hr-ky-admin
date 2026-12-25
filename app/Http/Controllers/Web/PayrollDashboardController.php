@@ -137,7 +137,8 @@ class PayrollDashboardController extends Controller
             ->get();
         $reportedIds = $branchRows->pluck('branch_id')->all();
         foreach ($branches as $branch) {
-            if (($branchId && $branch->id != $branchId) || in_array($branch->id, $reportedIds)) {
+            // Show empty rows only for the selected branches (all branches when none is selected).
+            if (($branchIds && !in_array((int) $branch->id, $branchIds, true)) || in_array($branch->id, $reportedIds)) {
                 continue;
             }
             $branchRows->push((object) [
@@ -217,6 +218,8 @@ class PayrollDashboardController extends Controller
             'reportTitleDept' => 'របាយការណ៍ ប្រាក់ខែប្រចាំខែ',
             'selectedBranchLabel' => $branchIds ? $branches->whereIn('id', $branchIds)->pluck('name')->implode(', ') : 'គ្រប់សាខា',
             'selectedBranchIds' => $branchIds,
+            // Every branch the user may pick in the branch filter.
+            'branchOptions' => $branches->map(fn ($branch) => ['id' => (int) $branch->id, 'name' => $branch->name])->values()->all(),
             'month' => (int) $start->month,
             'year' => (int) $start->year,
             'startDate' => $start->toDateString(),

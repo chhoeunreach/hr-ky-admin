@@ -99,7 +99,7 @@ class MonthlyPayrollImportService
             }
             $employee = $this->findEmployee($employees, $username, $code, $openBranches);
             if (!$employee) {
-                $errors[] = __('index.monthly_payroll_import_unknown_employee', ['row' => $line, 'employee' => $label]);
+                $skipped++;
                 continue;
             }
             if (isset($seen[$employee['id']])) {

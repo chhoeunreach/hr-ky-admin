@@ -11,7 +11,9 @@ use App\Models\Branch;
 use App\Models\Department;
 use App\Models\EmployeePayslip;
 use App\Models\MonthlyPayrollRecord;
+use App\Models\SalaryReviseHistory;
 use App\Services\Payroll\MonthlyPayrollImportService;
+use App\Services\Payroll\PayrollPaymentReversalService;
 use App\Services\Payroll\MonthlyPayrollReportService;
 use App\Services\Payroll\MonthlyPayrollRecordService;
 use App\Traits\CustomAuthorizesRequests;
@@ -140,6 +142,123 @@ class MonthlyPayrollController extends Controller
         return $this->openPreview($batch, $data['return_view'] ?? 'monthly');
     }
 
+    /** Prototype: Import salary directly from Excel without running Generate first. */
+    public function importDirect(Request $request, MonthlyPayrollImportService $importer, MonthlyPayrollRecordService $service)
+    {
+        $this->authorize('view_monthly_payroll');
+        $this->authorize('generate_payroll');
+        $this->authorize('edit_payroll');
+        $data = $request->validate([
+            'month' => ['required', 'date_format:Y-m'],
+            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
+            'branch_ids' => ['nullable', 'array'],
+            'branch_ids.*' => ['integer', 'distinct', 'exists:branches,id'],
+            'return_view' => ['nullable', 'in:monthly,yearly'],
+            'file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:5120'],
+        ]);
+        $allowedBranchId = AppHelper::employeeBranchFilter();
+        $branchIds = array_map('intval', $data['branch_ids'] ?? (isset($data['branch_id']) ? [$data['branch_id']] : []));
+        abort_if(auth()->user()?->branch_id && !AppHelper::canAccessAllBranches() && array_diff($branchIds, AppHelper::accessibleBranchIds()), 403);
+        $branches = Branch::query()->when($allowedBranchId, fn ($query) => $query->whereKey($allowedBranchId))
+            ->when($branchIds, fn ($query) => $query->whereIn('id', $branchIds))->orderBy('id')->get();
+        abort_if($branchIds && $branches->count() !== count($branchIds), 403);
+        if ($branches->isEmpty()) {
+            throw ValidationException::withMessages(['branch_ids' => __('index.monthly_payroll_no_branches')]);
+        }
+
+        try {
+            $sheet = Excel::toArray(new MonthlyPayrollPreviewImport(), $request->file('file'))[0] ?? [];
+        } catch (\Throwable $exception) {
+            report($exception);
+            throw ValidationException::withMessages(['file' => __('index.monthly_payroll_import_unreadable')]);
+        }
+
+        $options = ['absent_paid' => 0, 'approved_paid_leaves' => 1, 'attendance' => 1, 'include_tds' => 1, 'include_ssf' => 1, 'include_pf' => 1, 'include_tada' => 1, 'include_advance_salary' => 1, 'include_inactive' => 1];
+        $batch = $service->previewBranches(
+            $data['month'],
+            $branches,
+            $options,
+            AppHelper::getCompanyPaymentCurrencySymbol(),
+            auth('admin')->check() || (bool) auth()->user()?->can('delete_payroll')
+        );
+
+        $result = $importer->parse($sheet, $batch['payloads']);
+        foreach ($batch['payloads'] as &$payload) {
+            $imports = $result['imports'][(int) $payload['branch_id']] ?? [];
+            if (!$imports) continue;
+
+            $sysBasicByEmp = [];
+            foreach ($payload['rows'] ?? [] as $row) {
+                $eid = (int) ($row['attributes']['employee_id'] ?? 0);
+                if ($eid) {
+                    $sysBasicByEmp[$eid] = round((float) ($row['values']['basic_salary'] ?? 0), 2);
+                }
+            }
+
+            foreach ($imports as $eid => &$imp) {
+                if (isset($imp['basic_salary'])) {
+                    $excelBasic = round((float) $imp['basic_salary'], 2);
+                    $sysBasic = $sysBasicByEmp[(int) $eid] ?? 0.0;
+                    unset($imp['basic_salary']); // Do not overwrite system basic_salary
+                    if ($excelBasic > $sysBasic) {
+                        $imp['increase'] = round($excelBasic - $sysBasic, 2);
+                    }
+                }
+            }
+            unset($imp);
+
+            $payload = $service->preview(
+                $payload['month'],
+                Branch::findOrFail($payload['branch_id']),
+                $payload['options'],
+                $payload['currency'],
+                $imports,
+                $payload['replaces'] ?? null
+            );
+        }
+        unset($payload);
+
+        $message = __('index.monthly_payroll_imported', ['count' => $result['imported']]);
+        if ($result['skipped']) $message .= ' '.__('index.monthly_payroll_import_skipped', ['count' => $result['skipped']]);
+        if ($result['ignored']) $message .= ' '.__('index.monthly_payroll_import_ignored', ['columns' => implode(', ', $result['ignored'])]);
+
+        return $this->openPreview($batch, $data['return_view'] ?? 'monthly')->with('success', $message);
+    }
+
+    /** Download Excel template for direct salary import. */
+    public function importDirectTemplate(Request $request, MonthlyPayrollImportService $importer, MonthlyPayrollRecordService $service)
+    {
+        $this->authorize('view_monthly_payroll');
+        $this->authorize('edit_payroll');
+        $data = $request->validate([
+            'month' => ['nullable', 'date_format:Y-m'],
+            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
+        ]);
+        $month = $data['month'] ?? now()->format('Y-m');
+        $allowedBranchId = AppHelper::employeeBranchFilter();
+        $branchIds = isset($data['branch_id']) ? [(int) $data['branch_id']] : [];
+        $branches = Branch::query()->when($allowedBranchId, fn ($query) => $query->whereKey($allowedBranchId))
+            ->when($branchIds, fn ($query) => $query->whereIn('id', $branchIds))->orderBy('id')->get();
+        if ($branches->isEmpty()) {
+            throw ValidationException::withMessages(['branch_id' => __('index.monthly_payroll_no_branches')]);
+        }
+
+        $options = ['absent_paid' => 0, 'approved_paid_leaves' => 1, 'attendance' => 1, 'include_tds' => 1, 'include_ssf' => 1, 'include_pf' => 1, 'include_tada' => 1, 'include_advance_salary' => 1, 'include_inactive' => 1];
+        $batch = $service->previewBranches(
+            $month,
+            $branches,
+            $options,
+            AppHelper::getCompanyPaymentCurrencySymbol(),
+            auth('admin')->check() || (bool) auth()->user()?->can('delete_payroll')
+        );
+        $template = $importer->template($batch['payloads']);
+
+        return Excel::download(
+            new MonthlyPayrollImportTemplateExport($template['headings'], $template['rows']),
+            'monthly-payroll-import-' . $month . '.xlsx'
+        );
+    }
+
     /** Recalculate a saved list. Nothing is deleted until the new preview is saved. */
     public function regenerate(int $recordId, MonthlyPayrollRecordService $service)
     {
@@ -171,12 +290,43 @@ class MonthlyPayrollController extends Controller
         $data = $request->validate(['status' => ['required', 'in:generated,review,locked,canceled']]);
         $record = MonthlyPayrollRecord::findOrFail($recordId);
         abort_unless(AppHelper::canAccessBranch($record->branch_id), 403);
-        EmployeePayslip::withoutGlobalScopes()
-            ->where('salary_cycle', 'monthly')
-            ->where('salary_from', $record->month.'-01')
-            ->whereHas('employee', fn ($employee) => $employee->withTrashed()->where('branch_id', $record->branch_id))
-            ->update(['status' => $data['status']]);
+        // Update the payslips this saved list contains; History reads its status from them.
+        $payslipIds = array_values(array_filter(array_map(fn ($row) => $row['attributes']['id'] ?? null, $record->rows ?? [])));
+        $payslips = EmployeePayslip::withoutGlobalScopes()->where('salary_cycle', 'monthly');
+        if ($payslipIds) {
+            $payslips->whereIn('id', $payslipIds);
+        } else {
+            $payslips->where('salary_from', $record->month.'-01')
+                ->whereHas('employee', fn ($employee) => $employee->withTrashed()->where('branch_id', $record->branch_id));
+        }
+        // Paid payslips stay paid; History hides the form once any payslip is paid.
+        $payslips->where('status', '!=', 'paid')->update(['status' => $data['status']]);
         return back()->with('success', 'Payroll status updated.');
+    }
+
+    /** Admin only: undo queue payments of payslips in this saved list so it can be corrected or deleted. */
+    public function revertPayments(Request $request, int $recordId, PayrollPaymentReversalService $service)
+    {
+        abort_unless(PayrollPaymentReversalService::canRevert(), 403);
+        $data = $request->validate([
+            'payslip_ids' => ['required', 'array', 'min:1'],
+            'payslip_ids.*' => ['integer', 'min:1'],
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+        $record = MonthlyPayrollRecord::findOrFail($recordId);
+        abort_unless(AppHelper::canAccessBranch($record->branch_id), 403);
+        // Only payslips that belong to this saved list may be reverted from it.
+        $recordPayslipIds = array_map('intval', array_filter(array_map(fn ($row) => $row['attributes']['id'] ?? null, $record->rows ?? [])));
+        $ids = array_values(array_intersect(array_map('intval', $data['payslip_ids']), $recordPayslipIds));
+        if (!$ids) {
+            return back()->with('danger', 'The selected payslips are not in this payroll list.');
+        }
+        try {
+            $count = $service->revert($ids, trim($data['reason']));
+        } catch (\DomainException $e) {
+            return back()->with('danger', $e->getMessage());
+        }
+        return back()->with('success', "Payment reverted for {$count} payslip(s). They are now locked and can be paid again from the payroll queue.");
     }
 
     private function openPreview(array $batch, string $returnView)
@@ -266,6 +416,35 @@ class MonthlyPayrollController extends Controller
         $data = $preview['payloads'][0];
         if (array_filter(array_column($preview['payloads'], 'replaces'))) $this->authorize('delete_payroll');
         $service->saveBranches($preview['payloads']);
+        foreach ($preview['payloads'] as $payload) {
+            $month = $payload['month'];
+            $revisedOn = $month . '-01';
+            $sysBasicByEmp = [];
+            foreach ($payload['rows'] ?? [] as $row) {
+                $eid = (int) ($row['attributes']['employee_id'] ?? 0);
+                if ($eid) {
+                    $sysBasicByEmp[$eid] = round((float) ($row['values']['basic_salary'] ?? 0), 2);
+                }
+            }
+            foreach ($payload['imports'] ?? [] as $eid => $imp) {
+                $inc = round((float) ($imp['increase'] ?? 0), 2);
+                if ($inc <= 0) continue;
+                $base = $sysBasicByEmp[(int) $eid] ?? 0.0;
+                SalaryReviseHistory::updateOrCreate(
+                    ['employee_id' => (int) $eid, 'salary_revised_on' => $revisedOn],
+                    [
+                        'effective_at' => $revisedOn,
+                        'recorded_at' => now(),
+                        'increment_amount' => $inc,
+                        'base_salary' => $base,
+                        'revised_salary' => round($base + $inc, 2),
+                        'remark' => 'Imported from monthly payroll Excel (' . $month . ')',
+                        'created_by' => auth()->id(),
+                        'updated_by' => auth()->id(),
+                    ]
+                );
+            }
+        }
         Cache::forget('monthly-payroll-preview:'.$token);
         return redirect()->route('admin.monthly-payroll.index', [
             'view' => $preview['return_view'], 'year' => substr($data['month'], 0, 4),

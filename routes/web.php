@@ -14,6 +14,7 @@ use App\Http\Controllers\Web\AttendanceMonthlyController;
 use App\Http\Controllers\Web\MonthlyPayrollController;
 use App\Http\Controllers\Web\PayrollDashboardController;
 use App\Http\Controllers\Web\PayrollQueueController;
+use App\Http\Controllers\Web\SalaryIncrementImportController;
 use App\Http\Controllers\Web\AttendanceSettingController;
 use App\Http\Controllers\Web\AwardController;
 use App\Http\Controllers\Web\BannerSlideshowController;
@@ -595,9 +596,12 @@ Route::group([
         Route::get('monthly-payroll', [MonthlyPayrollController::class, 'index'])->name('monthly-payroll.index');
         Route::post('monthly-payroll/{payslipId}/incentive', [MonthlyPayrollController::class, 'updateIncentive'])->whereNumber('payslipId')->name('monthly-payroll.incentive');
         Route::post('monthly-payroll/generate', [MonthlyPayrollController::class, 'generate'])->name('monthly-payroll.generate');
+        Route::post('monthly-payroll/import', [MonthlyPayrollController::class, 'importDirect'])->name('monthly-payroll.import');
+        Route::get('monthly-payroll/import-template', [MonthlyPayrollController::class, 'importDirectTemplate'])->name('monthly-payroll.import-template');
         Route::post('monthly-payroll/records/{recordId}/regenerate', [MonthlyPayrollController::class, 'regenerate'])->whereNumber('recordId')->name('monthly-payroll.regenerate');
         Route::delete('monthly-payroll/records/{recordId}', [MonthlyPayrollController::class, 'destroyRecord'])->whereNumber('recordId')->name('monthly-payroll.records.destroy');
         Route::post('monthly-payroll/records/{recordId}/status', [MonthlyPayrollController::class, 'updateRecordStatus'])->whereNumber('recordId')->name('monthly-payroll.records.status');
+        Route::post('monthly-payroll/records/{recordId}/revert-payments', [MonthlyPayrollController::class, 'revertPayments'])->whereNumber('recordId')->name('monthly-payroll.records.revert-payments');
         Route::get('monthly-payroll/preview/{token}', [MonthlyPayrollController::class, 'preview'])->name('monthly-payroll.preview');
         Route::get('monthly-payroll/preview/{token}/import-template', [MonthlyPayrollController::class, 'importTemplate'])->name('monthly-payroll.preview.import-template');
         Route::post('monthly-payroll/preview/{token}/import', [MonthlyPayrollController::class, 'importPreview'])->name('monthly-payroll.preview.import');
@@ -837,6 +841,12 @@ Route::group([
         Route::put('employee-salaries/payroll/{payslipId}/update', [EmployeeSalaryController::class, 'updatePayroll'])->name('employee-salary.payroll-update');
         Route::delete('employee-salaries/payroll/bulk-delete', [EmployeeSalaryController::class, 'bulkDeletePayroll'])->name('employee-salary.payroll-bulk-delete');
         Route::delete('employee-salaries/payroll/{payslipId}/delete', [EmployeeSalaryController::class, 'deletePayroll'])->name('employee-salary.payroll-delete');
+
+        Route::get('employee-salaries/increment-import', [SalaryIncrementImportController::class, 'index'])->name('employee-salary.increment-import.index');
+        Route::get('employee-salaries/increment-import/template', [SalaryIncrementImportController::class, 'template'])->name('employee-salary.increment-import.template');
+        Route::post('employee-salaries/increment-import/compare', [SalaryIncrementImportController::class, 'compare'])->name('employee-salary.increment-import.compare');
+        Route::post('employee-salaries/increment-import/{token}/apply/{employeeId}', [SalaryIncrementImportController::class, 'applyOne'])->whereNumber('employeeId')->name('employee-salary.increment-import.apply-one');
+        Route::post('employee-salaries/increment-import/{token}/apply-all', [SalaryIncrementImportController::class, 'applyAll'])->name('employee-salary.increment-import.apply-all');
 
         Route::delete('employee-salaries/clear', [EmployeeSalaryController::class, 'clearSalaries'])->name('employee-salaries.clear');
         Route::get('employee-salaries/salary/create/{employeeId}', [EmployeeSalaryController::class, 'createSalary'])->name('employee-salaries.add');

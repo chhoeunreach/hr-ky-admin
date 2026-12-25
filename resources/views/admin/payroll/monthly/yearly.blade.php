@@ -1,12 +1,13 @@
 @extends('layouts.master')
-@section('title', __('index.monthly_payroll_yearly_title'))
-@section('action', __('index.monthly_payroll_yearly_title'))
+@section('title', __('index.payroll_center'))
+@section('action', __('index.payroll_center_yearly'))
 @section('styles')
     <link rel="stylesheet" href="{{ asset('assets/css/monthly-payroll.css') }}?v={{ filemtime(public_path('assets/css/monthly-payroll.css')) }}">
 @endsection
 @section('main-content')
 <section class="content monthly-payroll-page">
     @include('admin.section.flash_message')
+    @include('admin.payroll.center.tabs')
     <div class="monthly-payroll-heading"><h4 class="mb-1">{{ __('index.monthly_payroll_yearly_title') }} · {{ $year }}</h4><p class="text-muted mb-0">{{ __('index.monthly_payroll_yearly_help') }}</p></div>
     @include('admin.payroll.monthly.period-navigation')
     @include('admin.payroll.monthly.summary')

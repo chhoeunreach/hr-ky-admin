@@ -1,25 +1,34 @@
 @extends('layouts.master')
-@section('title', __('index.monthly_payroll'))
-@section('action', __('index.monthly_payroll'))
+@section('title', __('index.payroll_center'))
+@section('action', __('index.payroll_center_current_run'))
 @section('styles')
     <link rel="stylesheet" href="{{ asset('assets/css/monthly-payroll.css') }}?v={{ filemtime(public_path('assets/css/monthly-payroll.css')) }}">
 @endsection
 @section('main-content')
 <section class="content monthly-payroll-page" data-monthly-payroll-page data-error="{{ __('index.salary_refresh_error') }}">
     @include('admin.section.flash_message')
+    @include('admin.payroll.center.tabs')
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 monthly-payroll-heading">
         <div><h4 class="mb-1">{{ __('index.monthly_payroll') }}</h4><p class="text-muted small mb-0">{{ __('index.monthly_payroll_source') }}</p></div>
         <div class="d-flex gap-2">
-            <a class="btn btn-outline-primary btn-sm" href="{{ route('admin.monthly-payroll.index', ['view' => 'list', 'year' => substr($filters['month'], 0, 4), 'branch_id' => $filters['branch_id']]) }}">
-                <i data-feather="list" aria-hidden="true"></i> Saved Payroll Lists
-            </a>
             <a class="btn btn-primary btn-sm" href="{{ route('admin.payroll-queue.index', ['month' => $filters['month'], 'branch_id' => $filters['branch_id']]) }}">
                 <i data-feather="users" class="me-1"></i>{{ __('index.payroll_queue_system') }}
             </a>
             @can('manage_monthly_rest_days')<a class="btn btn-outline-primary btn-sm" href="{{ route('admin.monthly-rest-days.index') }}"><i data-feather="settings" class="me-1"></i>{{ __('rest_days.title') }}</a>@endcan
             @can('view_payroll_list')<a class="btn btn-outline-primary btn-sm" href="{{ route('admin.employee-salary.payroll') }}">{{ __('index.monthly_payroll_manage') }}</a>@endcan
+            @can('edit_payroll')
+                <button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#monthlyPayrollImportModal">
+                    <i data-feather="upload" class="me-1"></i>Import ប្រាក់ខែ
+                </button>
+            @endcan
+            @can('view_payroll_list')
+                <a class="btn btn-outline-success btn-sm" href="{{ route('admin.employee-salary.increment-import.index') }}">
+                    <i data-feather="trending-up" class="me-1"></i>Import &amp; Compare
+                </a>
+            @endcan
         </div>
     </div>
+    @include('admin.payroll.monthly.import-modal')
     @include('admin.payroll.monthly.period-navigation')
     @include('admin.payroll.monthly.summary')
     <form method="get" action="{{ route('admin.monthly-payroll.index') }}" id="monthlyPayrollFilters" data-default-month="{{ now()->format('Y-m') }}">

@@ -145,7 +145,9 @@ class MonthlyPayrollRecordService
         $start = Carbon::createFromFormat('!Y-m', $month)->startOfMonth();
         $period = [$start->toDateString(), $start->copy()->endOfMonth()->toDateString()];
         $days = DB::table('users')->join('attendances', 'attendances.user_id', '=', 'users.id')
-            ->where('users.branch_id', $branch->id)->where('users.is_active', 1)->where('users.status', 'verified')->whereNull('users.deleted_at')
+            ->where('users.branch_id', $branch->id)
+            ->when(empty($options['include_inactive']), fn ($q) => $q->where('users.is_active', 1)->where('users.status', 'verified'))
+            ->whereNull('users.deleted_at')
             ->where(fn ($query) => $query->whereNull('users.joining_date')->orWhere('users.joining_date', '<=', $period[1]))
             ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('employee_salaries')->whereColumn('employee_salaries.employee_id', 'users.id'))
             ->where('attendances.attendance_status', 1)->whereBetween('attendances.attendance_date', $period)

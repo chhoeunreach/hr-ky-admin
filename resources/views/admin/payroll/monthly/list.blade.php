@@ -1,6 +1,6 @@
 @extends('layouts.master')
-@section('title', __('index.monthly_payroll_lists'))
-@section('action', __('index.monthly_payroll_lists'))
+@section('title', __('index.payroll_center'))
+@section('action', __('index.payroll_center_history'))
 @section('styles')
     <link rel="stylesheet" href="{{ asset('assets/css/monthly-payroll.css') }}?v={{ filemtime(public_path('assets/css/monthly-payroll.css')) }}">
     <link rel="stylesheet" href="{{ asset('assets/css/department-directory.css') }}?v={{ filemtime(public_path('assets/css/department-directory.css')) }}">
@@ -65,6 +65,7 @@
 @section('main-content')
 <section class="content monthly-payroll-page saved-payroll-page">
     @include('admin.section.flash_message')
+    @include('admin.payroll.center.tabs')
     <details class="card border-0 shadow-sm mb-3 department-filter-panel" open>
       <summary class="p-3 saved-filter-toggle"><i data-feather="filter"></i> Filters</summary>
     <form method="get" action="{{ route('admin.monthly-payroll.index') }}" class="p-3 saved-toolbar">
@@ -77,7 +78,7 @@
             <a class="btn btn-outline-secondary" href="{{ route('admin.monthly-payroll.index', ['view' => 'list', 'year' => $year]) }}">Reset</a>
         </div>
     </form></details>
-    <div class="card border-0 shadow-sm"><div class="card-header department-list-heading"><div class="saved-list-title"><i data-feather="layers"></i> Saved Payroll Lists <span class="saved-count">{{ $lists->total() }}</span></div><a class="department-add-button" href="{{ route('admin.monthly-payroll.index', ['view' => 'generate', 'month' => $year.'-'.date('m')]) }}"><i data-feather="plus"></i> Generate Payroll</a></div>
+    <div class="card border-0 shadow-sm"><div class="card-header department-list-heading"><div class="saved-list-title"><i data-feather="layers"></i> {{ __('index.payroll_center_history') }} <span class="saved-count">{{ $lists->total() }}</span></div>@can('generate_payroll')<a class="department-add-button" href="{{ route('admin.monthly-payroll.index', ['view' => 'generate', 'month' => $year.'-'.date('m')]) }}"><i data-feather="plus"></i> Generate Payroll</a>@endcan</div>
         <div class="department-toolbar saved-table-toolbar"><div class="department-toolbar-left"><div class="department-entry-control"><span class="text-muted">Show</span><select class="saved-entries" aria-label="Entries per page"><option>12</option><option>25</option><option>50</option></select><span class="text-muted">entries</span></div><div class="department-export-group"><a class="department-tool-button" href="{{ route('admin.monthly-payroll.index', ['view'=>'list','year'=>$year]) }}"><i data-feather="copy"></i> Copy</a><a class="department-tool-button" href="{{ route('admin.monthly-payroll.index', ['view'=>'list','year'=>$year]) }}"><i data-feather="file-text"></i> Export CSV</a><a class="department-tool-button" href="{{ route('admin.monthly-payroll.index', ['view'=>'list','year'=>$year]) }}"><i data-feather="file-text"></i> Export Excel</a><a class="department-tool-button" target="_blank" href="{{ route('admin.monthly-payroll.index', ['view'=>'list','year'=>$year]) }}"><i data-feather="printer"></i> Print</a></div></div><div class="saved-table-search"><input class="form-control" placeholder="Search ..." aria-label="Search saved payroll"></div></div>
     <div class="card-body pt-0">
         <div class="table-responsive"><table class="table align-middle monthly-payroll-year-table saved-payroll-table">
@@ -110,14 +111,15 @@
                         <td class="text-end">{{ $record->currency.number_format((float) $list['summary']['gross'], 2) }}</td>
                         <td class="text-end fw-semibold">{{ $record->currency.number_format((float) $list['summary']['net'], 2) }}</td>
                         <td>
-                            @php $statusCounts = collect($record->rows)->pluck('attributes.status')->countBy(); $status = $statusCounts->keys()->sort()->implode(', '); @endphp
+                            @php $statusCounts = $list['statuses']; $status = $statusCounts->keys()->sort()->implode(', '); @endphp
                             <span class="badge bg-secondary">{{ $status ?: 'unknown' }}</span>
                             @can('edit_payroll')
-                                @if(!$statusCounts->has('paid'))
+                                {{-- Paid payslips are never changed; the rest of a partly paid list still can be. --}}
+                                @if($statusCounts->except('paid')->isNotEmpty())
                                     <form method="post" action="{{ route('admin.monthly-payroll.records.status', $record->id) }}" class="mt-2 d-flex gap-1">
                                         @csrf
                                         <select name="status" class="form-select form-select-sm" aria-label="Change payroll status">
-                                            @foreach(['generated', 'review', 'locked', 'canceled'] as $option)<option value="{{ $option }}" @selected($status === $option)>{{ ucfirst($option) }}</option>@endforeach
+                                            @foreach(['generated', 'review', 'locked', 'canceled'] as $option)<option value="{{ $option }}" @selected($statusCounts->except('paid')->keys()->first() === $option)>{{ ucfirst($option) }}</option>@endforeach
                                         </select>
                                         <button class="btn btn-outline-secondary btn-sm" type="submit">Save</button>
                                     </form>
@@ -127,24 +129,40 @@
                         <td><span>{{ $record->generated_by_name ?: '—' }}</span></td>
                         <td class="payroll-actions"><div class="d-flex gap-2 flex-wrap">
                             <a class="btn btn-primary btn-sm" href="{{ route('admin.monthly-payroll.index', $link) }}">មើលពេញ <span class="d-none d-md-inline">({{ __('index.monthly_payroll_list_view') }})</span></a>
+                            @php
+                                // Same rule as MonthlyPayrollRecordService::deleteRecord: only generated or canceled payslips may be removed.
+                                $lockedCount = $statusCounts->except(['generated', 'canceled'])->sum();
+                                $lockedReason = __('index.monthly_payroll_regenerate_blocked', ['count' => $lockedCount]);
+                            @endphp
                             @can('delete_payroll')
-                                <form method="post" action="{{ route('admin.monthly-payroll.records.destroy', $record->id) }}" onsubmit="return confirm('Delete this saved payroll list? Canceled payslips will be permanently removed. This cannot be undone.');">
-                                    @csrf @method('DELETE')
-                                    <button class="btn btn-outline-danger btn-sm" type="submit">Delete</button>
-                                </form>
+                                @if($lockedCount)
+                                    <span class="d-inline-block" tabindex="0" title="{{ $lockedReason }}"><button class="btn btn-outline-danger btn-sm" type="button" disabled>Delete</button></span>
+                                @else
+                                    <form method="post" action="{{ route('admin.monthly-payroll.records.destroy', $record->id) }}" onsubmit="return confirm('Delete this saved payroll list? Canceled payslips will be permanently removed. This cannot be undone.');">
+                                        @csrf @method('DELETE')
+                                        <button class="btn btn-outline-danger btn-sm" type="submit">Delete</button>
+                                    </form>
+                                @endif
                             @endcan
+                            @if($list['paid_payslips']->isNotEmpty())
+                                <button type="button" class="btn btn-outline-dark btn-sm" data-bs-toggle="modal" data-bs-target="#revertPayments{{ $record->id }}">
+                                    <i data-feather="rotate-ccw" style="width:13px;height:13px"></i> Revert payment ({{ $list['paid_payslips']->count() }})
+                                </button>
+                            @endif
                             @can('export_monthly_payroll')
                                 <a class="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener" href="{{ route('admin.monthly-payroll.index', $link + ['export' => 'print']) }}">{{ __('index.print') }}</a>
                                 <a class="btn btn-outline-secondary btn-sm" href="{{ route('admin.monthly-payroll.index', $link + ['export' => 'excel']) }}">Excel</a>
                             @endcan
-                            @can('delete_payroll')
-                                @if(!$statusCounts->has('paid'))
+                            @if(\Illuminate\Support\Facades\Gate::allows('generate_payroll') && \Illuminate\Support\Facades\Gate::allows('delete_payroll'))
+                                @if($lockedCount)
+                                    <span class="d-inline-block" tabindex="0" title="{{ $lockedReason }}"><button class="btn btn-outline-warning btn-sm" type="button" disabled>Regenerate</button></span>
+                                @else
                                     <form method="post" action="{{ route('admin.monthly-payroll.regenerate', $record->id) }}">
                                         @csrf
                                         <button class="btn btn-outline-warning btn-sm" type="submit">Regenerate</button>
                                     </form>
                                 @endif
-                            @endcan
+                            @endif
                         </div></td>
                     </tr>
                 @empty
@@ -153,6 +171,53 @@
             </tbody>
         </table></div>
         {{ $lists->links() }}
+        {{-- Admin only (the service fills paid_payslips for administrators only). --}}
+        @foreach($lists as $list)
+            @continue($list['paid_payslips']->isEmpty())
+            @php $record = $list['record']; @endphp
+            <div class="modal fade" id="revertPayments{{ $record->id }}" tabindex="-1" aria-labelledby="revertPaymentsTitle{{ $record->id }}" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <form method="post" action="{{ route('admin.monthly-payroll.records.revert-payments', $record->id) }}" class="modal-content"
+                          onsubmit="return confirm('Revert the selected payments? The payslips go back to Locked and the employees can be paid again from the payroll queue.');">
+                        @csrf
+                        <div class="modal-header">
+                            <h5 class="modal-title" id="revertPaymentsTitle{{ $record->id }}">Revert payment · {{ $list['number'] }}</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="alert alert-warning small mb-3">
+                                Use this only when the salary was <strong>not actually paid</strong> or must be paid again.
+                                Each selected payslip goes back to <strong>Locked</strong>, its queue ticket is reopened,
+                                and any loan or TADA the payment settled becomes unsettled again.
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <strong class="small">Paid payslips</strong>
+                                <label class="small mb-0"><input type="checkbox" class="form-check-input me-1" checked
+                                    onchange="this.closest('form').querySelectorAll('[name=&quot;payslip_ids[]&quot;]').forEach(c => c.checked = this.checked)">Select all</label>
+                            </div>
+                            <ul class="list-group mb-3">
+                                @foreach($list['paid_payslips'] as $paid)
+                                    <li class="list-group-item d-flex align-items-center gap-2 py-2">
+                                        <input class="form-check-input m-0" type="checkbox" name="payslip_ids[]" value="{{ $paid->id }}" id="revert{{ $paid->id }}" checked>
+                                        <label class="flex-grow-1 mb-0 small" for="revert{{ $paid->id }}">
+                                            {{ $paid->employee?->name ?? 'Employee #'.$paid->employee_id }}
+                                            <span class="text-muted">· #{{ $paid->id }} · paid {{ \Illuminate\Support\Carbon::parse($paid->paid_on)->format('Y-m-d') }}</span>
+                                        </label>
+                                        <strong class="small">{{ $record->currency.number_format((float) $paid->net_salary, 2) }}</strong>
+                                    </li>
+                                @endforeach
+                            </ul>
+                            <label class="form-label small fw-semibold" for="revertReason{{ $record->id }}">Reason <span class="text-danger">*</span></label>
+                            <textarea class="form-control" id="revertReason{{ $record->id }}" name="reason" rows="2" minlength="5" maxlength="500" required placeholder="e.g. Marked paid by mistake, salary not handed over"></textarea>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-danger btn-sm">Revert payment</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        @endforeach
     </div></div>
 </section>
 @endsection

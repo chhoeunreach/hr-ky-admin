@@ -1,6 +1,6 @@
 @extends('layouts.master')
-@section('title', __('payroll_dashboard.title'))
-@section('action', __('payroll_dashboard.title'))
+@section('title', __('index.payroll_center'))
+@section('action', __('index.payroll_center_overview'))
 @section('styles')
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -357,9 +357,25 @@
       #hr-payroll-clone .print-sheet :is(th, td) { font-size: 8pt; padding: 3px; white-space: normal; }
       #hr-payroll-clone .print-sheet { border: none !important; padding: 0 !important; }
     }
+    /* Branch filter: All, one or several branches. */
+    #hr-payroll-clone .branch-filter { position: relative; }
+    #hr-payroll-clone .branch-filter > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; min-width: 170px; justify-content: space-between; user-select: none; }
+    #hr-payroll-clone .branch-filter > summary::-webkit-details-marker { display: none; }
+    #hr-payroll-clone .branch-filter > summary::after { content: '▾'; font-size: 11px; color: #64748b; }
+    #hr-payroll-clone .branch-filter[open] > summary { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59,130,246,.12); }
+    #hr-payroll-clone .branch-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 270px; padding: 10px; background: #fff; border: 1px solid #dbe3ee; border-radius: 10px; box-shadow: 0 12px 28px rgba(15,23,42,.14); }
+    #hr-payroll-clone .branch-menu input[type=search] { width: 100%; margin-bottom: 8px; }
+    #hr-payroll-clone .branch-list { max-height: 240px; overflow-y: auto; margin: 0 -4px; }
+    #hr-payroll-clone .branch-menu label { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 6px; font-size: 13px; cursor: pointer; margin: 0; }
+    #hr-payroll-clone .branch-menu label:hover { background: #f1f5f9; }
+    #hr-payroll-clone .branch-menu .branch-all { font-weight: 600; border-bottom: 1px solid #e2e8f0; border-radius: 0; padding-bottom: 8px; margin-bottom: 4px; }
+    #hr-payroll-clone .branch-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid #e2e8f0; }
+    #hr-payroll-clone .branch-count { font-size: 12px; color: #64748b; }
+    @media print { #hr-payroll-clone .branch-filter { display: none; } }
   </style>
 @endsection
 @section('main-content')
+@include('admin.payroll.center.tabs')
 <div id="hr-payroll-clone">
   <header class="topbar">
     <div class="topbar-inner">
@@ -574,13 +590,69 @@
       window.location.href = url.href;
     }
     function setDeptSearch(v) { deptSearch = v; render(); const inp = document.getElementById('dept-search'); if (inp) { inp.focus(); inp.setSelectionRange(v.length, v.length); } }
-    function filterBranches(select) {
+    // Branch filter: no branch selected in the URL means All branches.
+    const branchOptions = state.branchOptions || [];
+    const selectedBranchIds = (state.selectedBranchIds || []).map(Number);
+    function branchFilterLabel() {
+      if (!selectedBranchIds.length || selectedBranchIds.length >= branchOptions.length) return 'All branches';
+      if (selectedBranchIds.length === 1) return (branchOptions.find(b => b.id === selectedBranchIds[0]) || {}).name || '1 branch';
+      return selectedBranchIds.length + ' branches';
+    }
+    function branchFilterHtml() {
+      if (branchOptions.length <= 1) {
+        return branchOptions.length ? '<span class="ctrl">'+esc(branchOptions[0].name)+'</span>' : '';
+      }
+      const all = !selectedBranchIds.length;
+      const items = branchOptions.map(b => '<label data-branch-name="'+esc(b.name.toLowerCase())+'"><input type="checkbox" class="form-check-input m-0" value="'+b.id+'" '
+        + (all || selectedBranchIds.includes(b.id) ? 'checked' : '')+' onchange="syncBranchAll(this)"> '+esc(b.name)+'</label>').join('');
+      return '<details class="branch-filter" id="branch-filter"><summary class="ctrl" title="Filter by branch">'+esc(branchFilterLabel())+'</summary>'
+        + '<div class="branch-menu">'
+        + (branchOptions.length > 6 ? '<input type="search" class="ctrl" placeholder="Search branch" oninput="searchBranches(this.value)">' : '')
+        + '<label class="branch-all"><input type="checkbox" class="form-check-input m-0" data-branch-all '+(all ? 'checked' : '')+' onchange="toggleAllBranches(this.checked)"> All branches</label>'
+        + '<div class="branch-list">'+items+'</div>'
+        + '<div class="branch-actions"><span class="branch-count" id="branch-count"></span>'
+        + '<span><button type="button" class="btn" onclick="toggleAllBranches(true)">Reset</button> '
+        + '<button type="button" class="btn btn-primary" onclick="applyBranches()">Apply</button></span></div>'
+        + '</div></details>';
+    }
+    function branchBoxes() { return Array.from(document.querySelectorAll('#branch-filter .branch-list input')); }
+    function updateBranchCount() {
+      const checked = branchBoxes().filter(box => box.checked).length;
+      const counter = document.getElementById('branch-count');
+      if (counter) counter.textContent = checked === branchOptions.length ? 'All selected' : checked + ' of ' + branchOptions.length + ' selected';
+    }
+    function toggleAllBranches(checked) {
+      branchBoxes().forEach(box => { box.checked = checked; });
+      const allBox = document.querySelector('#branch-filter [data-branch-all]');
+      if (allBox) allBox.checked = checked;
+      updateBranchCount();
+    }
+    function syncBranchAll() {
+      const boxes = branchBoxes();
+      const allBox = document.querySelector('#branch-filter [data-branch-all]');
+      if (allBox) allBox.checked = boxes.every(box => box.checked);
+      updateBranchCount();
+    }
+    function searchBranches(term) {
+      const value = term.trim().toLowerCase();
+      document.querySelectorAll('#branch-filter .branch-list label').forEach(label => {
+        label.style.display = label.dataset.branchName.includes(value) ? '' : 'none';
+      });
+    }
+    function applyBranches() {
+      const ids = branchBoxes().filter(box => box.checked).map(box => box.value);
+      if (!ids.length) { alert('Select at least one branch.'); return; }
       const url = new URL(window.location.href);
       url.searchParams.delete('branch_id');
-      url.searchParams.delete('branch_ids[]');
-      Array.from(select.selectedOptions).forEach(option => url.searchParams.append('branch_ids[]', option.value));
+      Array.from(url.searchParams.keys()).filter(key => key.startsWith('branch_ids')).forEach(key => url.searchParams.delete(key));
+      if (ids.length < branchOptions.length) ids.forEach(id => url.searchParams.append('branch_ids[]', id));
       window.location.href = url.href;
     }
+    document.addEventListener('click', event => {
+      const filter = document.getElementById('branch-filter');
+      if (filter && filter.open && !filter.contains(event.target)) filter.open = false;
+    });
+    document.addEventListener('toggle', event => { if (event.target.id === 'branch-filter' && event.target.open) updateBranchCount(); }, true);
     function cycleDeptSort() { deptSort = deptSort === "staff_count" ? "gross_salary" : "staff_count"; render(); }
     function slicePath(cx, cy, r, sDeg, eDeg) {
       const sw = eDeg - sDeg;
@@ -704,6 +776,7 @@
         + '</div><div class="meta-controls">'
         + '<select class="ctrl" onchange="setMonth(this.value)">'+Array.from({length:12},function(_,i){return i+1;}).map(function(m){ return '<option value="'+m+'" '+(m===state.month?'selected':'')+'>Month '+m+'</option>'; }).join('')+'</select>'
         + '<input class="ctrl mono" style="width:76px;" type="number" min="2020" max="2040" value="'+state.year+'" onchange="setYear(this.value)"/>'
+        + branchFilterHtml()
         + '<div class="seg"><button type="button" class="'+(lang==='km'?'active':'')+'" onclick="setLang(\'km\')">ខ្មែរ</button><button type="button" class="'+(lang==='both'?'active':'')+'" onclick="setLang(\'both\')">ខ្មែរ + EN</button></div>'
         + '</div></section>';
       const branches = table('Branch Salary Ledger · តារាងប្រាក់ខែតាមសាខា',state.branches,branchColumns);
@@ -727,8 +800,7 @@
       if (activeTab==='departments') {
         const rows = state.departments.filter(row=>row.dept_name.toLowerCase().includes(deptSearch.toLowerCase()));
         rows.sort((a,b)=>b[deptSort]-a[deptSort]);
-        const controls = '<select class="ctrl" multiple size="1" onchange="filterBranches(this)">'+state.branches.map(b=>'<option value="'+b.branch_id+'" selected>'+esc(b.branch_name)+'</option>').join('')+'</select>'
-          + '<input id="dept-search" class="ctrl" placeholder="Search department" value="'+esc(deptSearch)+'" oninput="setDeptSearch(this.value)">'
+        const controls = '<input id="dept-search" class="ctrl" placeholder="Search department" value="'+esc(deptSearch)+'" oninput="setDeptSearch(this.value)">'
           + '<button class="btn" onclick="cycleDeptSort()">Sort by '+(deptSort==='staff_count'?'gross':'staff')+'</button>';
         body = kpi + table('Department Payroll Breakdown · ផ្នែក',rows,deptColumns,controls);
       }
