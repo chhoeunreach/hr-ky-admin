@@ -287,7 +287,7 @@ class MonthlyPayrollController extends Controller
     {
         $this->authorize('view_monthly_payroll');
         $this->authorize('edit_payroll');
-        $data = $request->validate(['status' => ['required', 'in:generated,review,locked,canceled']]);
+        $data = $request->validate(['status' => ['required', 'in:generated,review,locked,paid,canceled']]);
         $record = MonthlyPayrollRecord::findOrFail($recordId);
         abort_unless(AppHelper::canAccessBranch($record->branch_id), 403);
         // Update the payslips this saved list contains; History reads its status from them.

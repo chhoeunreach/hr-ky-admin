@@ -18,9 +18,11 @@
         @include('admin.payroll.employeeSalary.common.breadcrumb')
 
         <div class="card mb-4">
-            <div class="card-header">
+            <div class="card-header d-flex justify-content-between align-items-center" style="cursor: pointer;" data-bs-toggle="collapse" data-bs-target="#employeeSalaryFilterBody" aria-expanded="false">
                 <h6 class="card-title mb-0"><i class="link-icon me-2" data-feather="filter"></i>{{ __('index.employee_salary_filter') }}</h6>
+                <i data-feather="chevron-down" aria-hidden="true"></i>
             </div>
+            <div id="employeeSalaryFilterBody" class="collapse">
             @if(request()->filled('employee_id'))
                 <div class="card-body pb-0 d-flex flex-wrap gap-2">
                     @can('employee.profile.view')
@@ -91,6 +93,14 @@
                             @endforeach
                         </select>
                     </div>
+                    <div class="col-lg-2 col-md-6">
+                        <label for="employeeStatusFilter" class="form-label">Employee Status</label>
+                        <select class="form-select" id="employeeStatusFilter" name="employee_status">
+                            <option value="all" @selected(($filterParameters['employee_status'] ?? '1') === 'all')>{{ __('index.all') }}</option>
+                            <option value="1" @selected(($filterParameters['employee_status'] ?? '1') === '1')>{{ __('index.active') }}</option>
+                            <option value="0" @selected(($filterParameters['employee_status'] ?? '1') === '0')>{{ __('index.inactive') }}</option>
+                        </select>
+                    </div>
                 </div>
 
                 <div class="directory-filter-actions">
@@ -98,6 +108,7 @@
                     <button type="submit" class="btn btn-primary">{{ __('index.department_apply_filters') }}</button>
                 </div>
             </form>
+            </div>
         </div>
 
 

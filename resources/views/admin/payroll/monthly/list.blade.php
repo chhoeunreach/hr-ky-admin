@@ -119,7 +119,7 @@
                                     <form method="post" action="{{ route('admin.monthly-payroll.records.status', $record->id) }}" class="mt-2 d-flex gap-1">
                                         @csrf
                                         <select name="status" class="form-select form-select-sm" aria-label="Change payroll status">
-                                            @foreach(['generated', 'review', 'locked', 'canceled'] as $option)<option value="{{ $option }}" @selected($statusCounts->except('paid')->keys()->first() === $option)>{{ ucfirst($option) }}</option>@endforeach
+                                            @foreach(['generated', 'review', 'locked', 'paid', 'canceled'] as $option)<option value="{{ $option }}" @selected($statusCounts->except('paid')->keys()->first() === $option)>{{ ucfirst($option) }}</option>@endforeach
                                         </select>
                                         <button class="btn btn-outline-secondary btn-sm" type="submit">Save</button>
                                     </form>
@@ -130,13 +130,20 @@
                         <td class="payroll-actions"><div class="d-flex gap-2 flex-wrap">
                             <a class="btn btn-primary btn-sm" href="{{ route('admin.monthly-payroll.index', $link) }}">មើលពេញ <span class="d-none d-md-inline">({{ __('index.monthly_payroll_list_view') }})</span></a>
                             @php
-                                // Same rule as MonthlyPayrollRecordService::deleteRecord: only generated or canceled payslips may be removed.
-                                $lockedCount = $statusCounts->except(['generated', 'canceled'])->sum();
+                                $lockedCount = (int) $statusCounts->get('paid', 0);
                                 $lockedReason = __('index.monthly_payroll_regenerate_blocked', ['count' => $lockedCount]);
                             @endphp
                             @can('delete_payroll')
-                                @if($lockedCount)
-                                    <span class="d-inline-block" tabindex="0" title="{{ $lockedReason }}"><button class="btn btn-outline-danger btn-sm" type="button" disabled>Delete</button></span>
+                                @if($list['paid_payslips']->isNotEmpty())
+                                    <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#revertPayments{{ $record->id }}" title="មានបុគ្គលិកបានបើកប្រាក់រួច៖ សូម Mark Unpaid ជាមុនសិន">
+                                        Delete
+                                    </button>
+                                @elseif($lockedCount)
+                                    <form method="post" action="{{ route('admin.monthly-payroll.records.status', $record->id) }}" class="d-inline" onsubmit="return confirm('ប្ដូរស្ថានភាពប័ណ្ណប្រាក់ខែទាំង {{ $lockedCount }} ទៅជា Generated ដើម្បីអាចលុបបាន?');">
+                                        @csrf
+                                        <input type="hidden" name="status" value="generated">
+                                        <button class="btn btn-outline-warning btn-sm" type="submit" title="{{ $lockedReason }}">Unlock to Delete ({{ $lockedCount }})</button>
+                                    </form>
                                 @else
                                     <form method="post" action="{{ route('admin.monthly-payroll.records.destroy', $record->id) }}" onsubmit="return confirm('Delete this saved payroll list? Canceled payslips will be permanently removed. This cannot be undone.');">
                                         @csrf @method('DELETE')

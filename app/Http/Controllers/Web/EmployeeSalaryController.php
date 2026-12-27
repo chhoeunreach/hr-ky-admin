@@ -102,6 +102,7 @@ class EmployeeSalaryController extends Controller
             'office_time_id' => ['nullable', 'array'], 'office_time_id.*' => ['integer', 'min:1'],
             'employee_name' => ['nullable', 'string', 'max:200'], 'q' => ['nullable', 'string', 'max:200'],
             'payment_type' => ['nullable', 'in:monthly,weekly'], 'salary_status' => ['nullable', 'in:configured,missing'],
+            'employee_status' => ['nullable', 'in:all,1,0'],
             'per_page' => ['nullable', 'in:10,25,50,100,all'], 'export' => ['nullable', 'in:csv,excel,print,pdf,json'],
             'sort' => ['nullable', \Illuminate\Validation\Rule::in(array_keys(UserRepository::SALARY_SORTS))], 'direction' => ['nullable', 'in:asc,desc'],
             'orientation' => ['nullable', 'in:portrait,landscape'], 'columns' => ['nullable', 'array', 'min:1'],
@@ -124,6 +125,7 @@ class EmployeeSalaryController extends Controller
                 'office_time_ids' => $officeTimeIds ? $this->resolveOfficeTimeIds($officeTimeIds) : null,
                 'q' => trim((string) $request->input('q', '')),
                 'payment_type' => $request->input('payment_type'), 'salary_status' => $request->input('salary_status'),
+                'employee_status' => $request->input('employee_status', '1'),
                 'per_page' => $request->input('per_page') ?: '25', 'exporting' => $request->filled('export'),
                 'sort' => $request->input('sort') ?: 'employee', 'direction' => $request->input('direction') ?: 'asc',
             ];

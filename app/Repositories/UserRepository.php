@@ -540,7 +540,7 @@ class UserRepository
     {
 
 
-       $query = $this->salaryDirectoryEmployees()
+       $query = $this->salaryDirectoryEmployees($filterParameters['employee_status'] ?? '1')
             ->select(
                 'users.id as employee_id',
                 'users.name as employee_name',
@@ -594,13 +594,12 @@ class UserRepository
        return $query->paginate((int) $filterParameters['per_page'])->withQueryString();
     }
 
-    private function salaryDirectoryEmployees(): Builder
+    private function salaryDirectoryEmployees(string $employeeStatus = '1'): Builder
     {
         return User::query()
-            ->join('roles', 'users.role_id', 'roles.id')
-            ->where('users.is_active', self::IS_ACTIVE)
-            ->where('users.status', self::STATUS_VERIFIED)
-            ->where('roles.name', '!=', self::ADMIN);
+            ->leftJoin('roles', 'users.role_id', 'roles.id')
+            ->when($employeeStatus === '1', fn ($q) => $q->where('users.is_active', self::IS_ACTIVE))
+            ->when($employeeStatus === '0', fn ($q) => $q->where('users.is_active', 0));
     }
 
     public function salaryOfficeTimeOptions($branchId = null, $departmentId = null)
