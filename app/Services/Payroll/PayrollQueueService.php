@@ -29,7 +29,7 @@ class PayrollQueueService
     public const DEDUCTION_FIELDS = ['leave', 'late_undertime', 'salary_advance', 'installment', 'penalty', 'other'];
 
     public const EARNING_FIELDS = [
-        'basic_salary', 'sell', 'iron', 'material', 'attendance_bonus', 'punctuality_bonus',
+        'basic_salary', 'increase', 'sell', 'iron', 'material', 'attendance_bonus', 'punctuality_bonus',
         'overtime', 'other_commission', 'general_bonus',
     ];
 
@@ -453,7 +453,8 @@ class PayrollQueueService
                 if ($field === 'general_bonus') {
                     $updates['bonus'] = $amount;
                 } else {
-                    $adjustments[$group][$field] = $amount;
+                    // The monthly payroll reads the increase from the report amounts.
+                    $adjustments[$field === 'increase' ? 'report' : $group][$field] = $amount;
                     if ($group === 'earnings') {
                         $adjustments['gross_delta'] = round(($adjustments['gross_delta'] ?? 0) + $delta, 2);
                     }
@@ -559,6 +560,15 @@ class PayrollQueueService
             $basicSalary = $unadjustedGross - $overtimeAmount - (float) $payslip->bonus;
             if ($basicSalary < 0) $basicSalary = $unadjustedGross;
         }
+        $increase = 0.0;
+        if (!$manual) {
+            $split = app(MonthlyPayrollReportService::class)->salarySplit($payslip);
+            $increase = (float) $split['increase'];
+            if ($increase > 0 && $split['basic_salary'] !== null) $basicSalary = (float) $split['basic_salary'];
+        }
+        $imported = $adjustments['report'] ?? [];
+        $increase = (float) ($imported['increase'] ?? $increase);
+        $earlyPunctuality = (float) ($imported['early'] ?? $earlyPunctuality);
 
         // Commissions from SellOutReport for this month
         $monthDate = Carbon::createFromFormat('!Y-m', $session->month);
@@ -576,6 +586,7 @@ class PayrollQueueService
         $commissionIron = 0.0;
         $commissionMaterial = 0.0;
         $commissionOther = 0.0;
+        $commissionRepair = 0.0;
 
         foreach ($sales as $sale) {
             $type = mb_strtolower(trim((string) $sale->service_type));
@@ -586,10 +597,15 @@ class PayrollQueueService
                 $commissionIron += $amt;
             } elseif (in_array($type, ['សម្ភារ', 'material', 'materials'], true)) {
                 $commissionMaterial += $amt;
+            } elseif (in_array($type, ['fix', 'repair', 'ជួសជុល'], true)) {
+                $commissionRepair += $amt;
             } else {
                 $commissionOther += $amt;
             }
         }
+
+        // Repair and posting have no row of their own here.
+        $commissionOther += (float) ($imported['repair'] ?? $commissionRepair) + (float) ($imported['post'] ?? 0);
 
         $generalBonus = (float) $payslip->bonus;
         $grossTotal = (float) $payslip->gross_salary;
@@ -612,6 +628,7 @@ class PayrollQueueService
         $deductions['total'] = round(array_sum($deductions), 2);
         $earnings = array_replace([
             'basic_salary' => round($basicSalary, 2),
+            'increase' => round($increase, 2),
             'overtime' => round($overtimeAmount, 2),
             'sell' => round($commissionSell, 2),
             'iron' => round($commissionIron, 2),
@@ -621,7 +638,8 @@ class PayrollQueueService
             'punctuality_bonus' => round($earlyPunctuality, 2),
             'general_bonus' => round($generalBonus, 2),
         ], $adjustments['earnings'] ?? []);
-        $earnings['gross_total'] = round($grossTotal, 2);
+        // An imported total is the pay after deductions, so gross is the sum of the rows once amounts were adjusted.
+        $earnings['gross_total'] = round($adjustments ? array_sum($earnings) : $grossTotal, 2);
         $lockedFields = $payslip->advance_salary > 0 ? ['salary_advance'] : [];
         $netSalary = round($netSalary, 2);
 
@@ -636,6 +654,8 @@ class PayrollQueueService
             'deductions' => $deductions,
             'earnings' => $earnings,
             'net_salary' => $netSalary,
+            // Rounding of an imported total, or an amount without a row, so that the rows add up to net pay.
+            'difference' => round($netSalary - $earnings['gross_total'] + $deductions['total'], 2),
             'locked_fields' => $lockedFields,
             'revision' => hash('sha256', json_encode([$ticket->id, $payslip->id, $deductions, $earnings, $netSalary, $lockedFields])),
             'can_quick_update' => $canQuickUpdate,

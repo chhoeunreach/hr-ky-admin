@@ -467,6 +467,15 @@ class MonthlyPayrollReportService
         ];
     }
 
+    /** Basic salary and this month's increase as the monthly payroll shows them. Null when they are not known. */
+    public function salarySplit(EmployeePayslip $payslip): array
+    {
+        // The display attributes must not reach a payslip that is saved later.
+        $payslip = clone $payslip;
+        $this->loadSalaryParts([$payslip], Carbon::parse($payslip->salary_from)->endOfMonth());
+        return $this->salaryBreakdown($payslip);
+    }
+
     private function salaryBreakdown(EmployeePayslip $payslip): array
     {
         $values = [

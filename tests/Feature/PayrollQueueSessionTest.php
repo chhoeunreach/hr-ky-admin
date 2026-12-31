@@ -533,6 +533,46 @@ class PayrollQueueSessionTest extends TestCase
         $this->get(route('admin.payroll-queue.print-slip', $ticket->id))->assertOk()->assertSee('A-001');
     }
 
+    public function test_imported_salary_rows_add_up_to_net_pay(): void
+    {
+        $this->createPayrollPaymentTables();
+        $session = PayrollQueueSession::create(['session_code' => 'PQS-IMPORT', 'branch_id' => 1, 'month' => '2026-12',
+            'title' => 'December payroll', 'qr_token' => Str::random(32)]);
+        DB::table('employee_payslips')->insert(['id' => 1, 'employee_id' => 1, 'salary_from' => '2026-12-01',
+            'gross_salary' => 430, 'net_salary' => 430,
+            'queue_payroll_adjustments' => json_encode(['report' => ['increase' => 30], 'earnings' => ['basic_salary' => 400], 'gross_delta' => 430])]);
+        $ticket = $session->tickets()->create(['employee_id' => 1, 'ticket_number' => 'A-001', 'joined_at' => now(),
+            'status' => 'serving', 'counter_number' => 1]);
+        $this->actingAs((new Admin)->forceFill(['id' => 1]), 'admin');
+        $url = route('admin.payroll-queue.breakdown', $ticket->id);
+        $update = route('admin.payroll-queue.quick-update', $ticket->id);
+        $revision = $this->getJson($url)->assertOk()->assertJsonPath('data.earnings.basic_salary', 400)
+            ->assertJsonPath('data.earnings.increase', 30)->assertJsonPath('data.earnings.gross_total', 430)
+            ->assertJsonPath('data.difference', 0)->json('data.revision');
+        $this->postJson($update, ['amounts' => ['increase' => 50], 'expected_revision' => $revision])->assertOk()
+            ->assertJsonPath('data.earnings.increase', 50)->assertJsonPath('data.earnings.basic_salary', 400)
+            ->assertJsonPath('data.net_salary', 450);
+        $this->assertEquals(50, json_decode(DB::table('employee_payslips')->value('queue_payroll_adjustments'), true)['report']['increase']);
+
+        // The imported total 136 is the pay after leave, loan and cut: 292.55 - 156.77 = 135.78.
+        DB::table('employee_payslips')->update(['gross_salary' => 136, 'net_salary' => 136, 'advance_salary' => 100,
+            'queue_payroll_adjustments' => json_encode(['report' => ['increase' => 10, 'pay' => 16.77],
+                'earnings' => ['basic_salary' => 250, 'sell' => 23.25, 'iron' => 7.8, 'material' => 1.5],
+                'deductions' => ['leave' => 16.77, 'other' => 40], 'gross_delta' => 136])]);
+        $this->getJson($url)->assertJsonPath('data.earnings.gross_total', 292.55)->assertJsonPath('data.deductions.total', 156.77)
+            ->assertJsonPath('data.net_salary', 136)->assertJsonPath('data.difference', 0.22);
+        $ticket->update(['status' => 'paid', 'paid_at' => now()]);
+        $this->get(route('admin.payroll-queue.print-slip', $ticket->id))->assertOk()->assertSee('Salary Increase')->assertSee('+$0.22');
+        $ticket->update(['status' => 'serving', 'paid_at' => null]);
+
+        // An increase entered in the system is part of the generated gross and is shown apart too.
+        DB::table('employee_salaries')->insert(['employee_id' => 1, 'monthly_basic_salary' => 420]);
+        DB::table('salary_revise_histories')->insert(['employee_id' => 1, 'date_from' => '2026-12-05', 'increment_amount' => 240]);
+        DB::table('employee_payslips')->update(['gross_salary' => 420, 'net_salary' => 420, 'advance_salary' => 0, 'queue_payroll_adjustments' => null]);
+        $this->getJson($url)->assertJsonPath('data.earnings.basic_salary', 400)->assertJsonPath('data.earnings.increase', 20)
+            ->assertJsonPath('data.earnings.gross_total', 420)->assertJsonPath('data.difference', 0);
+    }
+
     public function test_employee_can_join_and_be_paid_without_a_preexisting_payslip(): void
     {
         $this->createPayrollPaymentTables();
@@ -621,6 +661,21 @@ class PayrollQueueSessionTest extends TestCase
             $table->string('service_type');
             $table->decimal('commission');
             $table->timestamps();
+        });
+        Schema::create('employee_salaries', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('employee_id');
+            $table->decimal('monthly_basic_salary')->default(0);
+            $table->decimal('monthly_fixed_allowance')->default(0);
+        });
+        Schema::create('salary_revise_histories', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('employee_id');
+            $table->date('date_from')->nullable();
+            $table->boolean('date_automatic')->default(false);
+            $table->decimal('increment_amount')->default(0);
+            $table->decimal('base_monthly_salary')->nullable();
+            $table->decimal('base_monthly_allowance')->nullable();
         });
         Schema::create('monthly_payroll_records', function (Blueprint $table) {
             $table->string('month');

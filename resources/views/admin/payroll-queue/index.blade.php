@@ -750,6 +750,10 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('modalTotalEarnings').textContent = gross;
         document.getElementById('modalTotalGrossBadge').textContent = gross;
         document.getElementById('modalNetSalaryDisplay').textContent = '$' + Number(data.net_salary).toFixed(2);
+        const difference = Number(data.difference ?? 0);
+        const differenceRow = document.getElementById('modalPayrollDifference');
+        differenceRow.hidden = difference === 0;
+        differenceRow.textContent = 'បង្គត់ / ផ្សេងៗ (Rounding / Other): ' + (difference < 0 ? '-$' : '+$') + Math.abs(difference).toFixed(2);
         savePayroll.hidden = true;
         const notes = [];
         if (data.quick_update_blocked_reason) {

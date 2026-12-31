@@ -140,6 +140,13 @@
                                                        min="0" max="999999999" step="0.01" required hidden disabled>
                                             </li>
                                             <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                                                <label for="modalEarnIncreaseInput" class="mb-0">📈 តម្លើង (Salary Increase)</label>
+                                                <span class="fw-bold text-success" id="modalEarnIncrease">+$0.00</span>
+                                                <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
+                                                       id="modalEarnIncreaseInput" data-payroll-group="earnings" data-payroll-field="increase" data-payroll-display="modalEarnIncrease"
+                                                       min="0" max="999999999" step="0.01" required hidden disabled>
+                                            </li>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
                                                 <label for="modalEarnSellInput" class="mb-0">🏷️ កម្រៃជើងសារ លក់ (Sales)</label>
                                                 <span class="fw-bold text-success" id="modalEarnSell">+$0.00</span>
                                                 <input type="number" class="form-control form-control-sm text-end w-auto" style="max-width: 7rem"
@@ -220,6 +227,7 @@
                                 <i class="link-icon me-1" data-feather="check"></i> ប្រាក់ខែសុទ្ធជាក់ស្តែងត្រូវបើក (Net Salary Payable)
                             </div>
                             <div class="display-5 fw-bold text-success" id="modalNetSalaryDisplay">$0.00</div>
+                            <div class="small text-muted" id="modalPayrollDifference" hidden></div>
                         </div>
 
                         {{-- Payment Method & Date --}}

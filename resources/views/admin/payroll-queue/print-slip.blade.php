@@ -90,6 +90,12 @@
                 <td>ប្រាក់ខែគោល (Basic)</td>
                 <td class="text-end">${{ number_format($breakdown['earnings']['basic_salary'] ?? 0, 2) }}</td>
             </tr>
+            @if(($breakdown['earnings']['increase'] ?? 0) > 0)
+                <tr>
+                    <td>តម្លើង (Salary Increase)</td>
+                    <td class="text-end">+${{ number_format($breakdown['earnings']['increase'], 2) }}</td>
+                </tr>
+            @endif
             @if(($breakdown['earnings']['sell'] ?? 0) > 0)
                 <tr>
                     <td>កម្រៃជើងសារ លក់ (Sales)</td>
@@ -186,6 +192,12 @@
                 <td>សរុបប្រាក់កាត់ (Total Deductions)</td>
                 <td class="text-end" style="color: #dc3545;">-${{ number_format($breakdown['deductions']['total'] ?? 0, 2) }}</td>
             </tr>
+            @if(($breakdown['difference'] ?? 0) != 0)
+                <tr>
+                    <td>បង្គត់ / ផ្សេងៗ (Rounding / Other)</td>
+                    <td class="text-end">{{ $breakdown['difference'] < 0 ? '-' : '+' }}${{ number_format(abs($breakdown['difference']), 2) }}</td>
+                </tr>
+            @endif
         </table>
     @endif
 
