@@ -9,7 +9,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Overrides generated monthly payroll amounts with values from a spreadsheet.
- * A blank cell keeps the generated value. Filled gross, net and total deduction
+ * A blank cell keeps the generated value, except a blank commission beside a filled total, which is 0. Filled gross, net and total deduction
  * cells are used exactly; when blank they follow the other imported amounts.
  */
 class MonthlyPayrollImportService
@@ -23,7 +23,7 @@ class MonthlyPayrollImportService
     /** Amount columns of the downloaded template, in order. Other FIELDS are still accepted in an uploaded file.
      *  advance_salary is shown for reference only. */
     private const TEMPLATE_FIELDS = [
-        'rest', 'penalty', 'leave_days', 'pay', 'advance_salary', 'deduction', 'attendance_bonus', 'sell', 'iron', 'material',
+        'basic_salary', 'increase', 'rest', 'penalty', 'leave_days', 'pay', 'advance_salary', 'deduction', 'attendance_bonus', 'sell', 'iron', 'material',
         'repair', 'post', 'bonus', 'gross_salary', 'net_salary',
     ];
     private const TEMPLATE_LABELS = ['repair' => 'fix'];
@@ -31,6 +31,7 @@ class MonthlyPayrollImportService
     /** Earnings that the report and payroll queue already read from queue_payroll_adjustments. */
     private const SHARED_EARNINGS = ['basic_salary', 'overtime', 'attendance_bonus', 'sell', 'iron', 'material'];
     private const REPORT_EARNINGS = ['increase', 'early', 'post', 'repair'];
+    private const COMMISSIONS = ['sell', 'iron', 'material'];
     private const DAYS = ['present_days', 'leave_days', 'rest'];
     private const DEDUCTION_KEYS = [
         'unpaid_absence' => 'leave', 'late_undertime' => 'late_undertime', 'salary_advance' => 'salary_advance',
@@ -75,7 +76,7 @@ class MonthlyPayrollImportService
         foreach ($payloads as $payload) if (empty($payload['already_saved'])) $openBranches[] = (int) $payload['branch_id'];
         foreach ($payloads as $payload) $previous += $payload['imports'] ?? [];
 
-        $imports = $errors = $seen = [];
+        $imports = $errors = $seen = $ignoredLoans = [];
         $imported = $skipped = 0;
         foreach (array_slice($sheet, $headerIndex + 1, null, true) as $index => $cells) {
             $line = $index + 1;
@@ -117,11 +118,21 @@ class MonthlyPayrollImportService
             $loanColumn = array_search('advance_salary', $headers, true);
             $loan = $loanColumn === false ? null : $this->number($cells[$loanColumn] ?? null);
             if ($loan !== null && $loan !== round((float) ($employee['loan'] ?? 0), 2)) {
+                $ignoredLoans[$employee['id']] = $loan;
                 $ignored['advance_salary'] = $this->reports->columns()['advance_salary']['label'];
             }
             if (!$values) continue;
+            // A total from the file already says what was paid, so a blank commission cell means none.
+            if (isset($values['gross_salary']) || isset($values['net_salary'])) {
+                $values += array_fill_keys(array_intersect(self::COMMISSIONS, $headers), 0.0);
+            }
             // Amounts imported earlier stay when this file has no column for them. Totals recalculate instead.
             $values += array_diff_key($previous[$employee['id']] ?? [], array_flip([...$headers, ...self::TOTALS]));
+            // Kept only to check the totals of the file; apply() never changes a loan.
+            if (isset($ignoredLoans[$employee['id']])) $values['advance_salary'] = $ignoredLoans[$employee['id']];
+            // Saving records an imported increase in the salary history, so an unchanged one is not an import.
+            if (isset($values['increase']) && !isset($previous[$employee['id']]['increase'])
+                && $values['increase'] === round((float) ($employee['increase'] ?? 0), 2)) unset($values['increase']);
             if ($employee['new'] && !isset($values['basic_salary']) && !isset($values['net_salary'])) {
                 $errors[] = __('index.monthly_payroll_import_new_needs_salary', ['row' => $line, 'employee' => $label]);
                 continue;
@@ -217,6 +228,35 @@ class MonthlyPayrollImportService
         ]);
     }
 
+    /**
+     * Check an imported row: salary + increase + never off + sell + iron + material + incentive
+     * - leave - loan - cut = total. Files round the total to whole amounts, so up to 0.50 is not a mistake.
+     *
+     * @return array{ok: bool, expected: float, total: float, difference: float, rounded: bool, never_off: float, loan: float, cut: float, system_loan: ?float}
+     */
+    public function verify(array $values, array $import): array
+    {
+        $value = fn (string $field) => (float) ($values[$field] ?? 0);
+        $fileTotal = isset($import['gross_salary']) || isset($import['net_salary']);
+        $deductedLoan = (float) ($values['deduction_breakdown']['salary_advance'] ?? 0);
+        // A total from the file already has the loan taken off; a calculated one only what the payslip deducts.
+        $loan = $fileTotal ? (float) ($import['advance_salary'] ?? $value('advance_salary')) : $deductedLoan;
+        // កាត់ in a file stands apart from leave and loans, but the calculated deduction includes them.
+        $cut = (float) ($import['deduction'] ?? max(0, $value('deduction') - $value('pay') - $deductedLoan));
+        $neverOff = $value('attendance_bonus') + (float) ($values['rest_day_details']['extra_amount'] ?? 0);
+        $expected = round($value('basic_salary') + $value('increase') + $neverOff + $value('sell') + $value('iron')
+            + $value('material') + $value('bonus') - $value('pay') - $loan - $cut, 2);
+        // Without an imported total, gross is the amount before deductions and net is the result.
+        $total = round($value(isset($import['gross_salary']) ? 'gross_salary' : 'net_salary'), 2);
+        $difference = round($total - $expected, 2);
+        $rounded = $fileTotal && $difference != 0 && abs($difference) <= .5 && floor($total) === $total;
+        return [
+            'ok' => abs($difference) < .01 || $rounded, 'expected' => $expected, 'total' => $total,
+            'difference' => $difference, 'rounded' => $rounded, 'never_off' => $neverOff, 'loan' => $loan, 'cut' => $cut,
+            'system_loan' => $fileTotal && isset($import['advance_salary']) ? $value('advance_salary') : null,
+        ];
+    }
+
     private function baseSalary(EmployeePayslip $payslip): float
     {
         return round((float) $payslip->gross_salary - (float) ($payslip->queue_payroll_adjustments['gross_delta'] ?? 0), 2);
@@ -308,6 +348,7 @@ class MonthlyPayrollImportService
                     'username' => mb_strtolower(trim((string) ($row['employee']['username'] ?? ''))),
                     'employee_code' => mb_strtolower(trim((string) ($row['employee']['employee_code'] ?? ''))),
                     'editable' => empty($payload['already_saved']) && in_array($row['attributes']['status'] ?? null, self::EDITABLE, true),
+                    'increase' => $row['values']['increase'] ?? 0,
                     'loan' => $row['values']['advance_salary'] ?? 0,
                     // A payslip created by an earlier import still has no generated salary behind it.
                     'new' => in_array($id, $payload['created_ids'] ?? [], true),

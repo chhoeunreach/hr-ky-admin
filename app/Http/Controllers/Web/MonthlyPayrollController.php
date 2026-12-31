@@ -187,16 +187,19 @@ class MonthlyPayrollController extends Controller
             $imports = $result['imports'][(int) $payload['branch_id']] ?? [];
             if (!$imports) continue;
 
-            $sysBasicByEmp = [];
+            $sysBasicByEmp = $sysIncreaseByEmp = [];
             foreach ($payload['rows'] ?? [] as $row) {
                 $eid = (int) ($row['attributes']['employee_id'] ?? 0);
                 if ($eid) {
                     $sysBasicByEmp[$eid] = round((float) ($row['values']['basic_salary'] ?? 0), 2);
+                    $sysIncreaseByEmp[$eid] = (float) ($row['values']['increase'] ?? 0);
                 }
             }
 
             foreach ($imports as $eid => &$imp) {
-                if (isset($imp['basic_salary'])) {
+                // Without a basic salary in the system, or with an increase of this month, both columns are used as typed.
+                $asTyped = ($sysBasicByEmp[(int) $eid] ?? 0.0) <= 0 || ($imp['increase'] ?? $sysIncreaseByEmp[(int) $eid] ?? 0) > 0;
+                if (isset($imp['basic_salary']) && !$asTyped) {
                     $excelBasic = round((float) $imp['basic_salary'], 2);
                     $sysBasic = $sysBasicByEmp[(int) $eid] ?? 0.0;
                     unset($imp['basic_salary']); // Do not overwrite system basic_salary

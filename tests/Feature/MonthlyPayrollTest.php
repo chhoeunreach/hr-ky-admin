@@ -102,6 +102,7 @@ class MonthlyPayrollTest extends TestCase
             ['user_id'=>21,'service_type'=>'Sell','commission'=>900,'created_at'=>'2026-10-10 12:00:00'],
         ]);
         Route::get('/_test/monthly-payroll', [MonthlyPayrollController::class,'index']);
+        Route::post('/_test/monthly-payroll/import', [MonthlyPayrollController::class,'importDirect']);
         Route::post('/_test/monthly-payroll/generate', [MonthlyPayrollController::class,'generate']);
         Route::get('/_test/monthly-payroll/preview/{token}', [MonthlyPayrollController::class,'preview']);
         Route::get('/_test/monthly-payroll/preview/{token}/import-template', [MonthlyPayrollController::class,'importTemplate']);
@@ -1292,7 +1293,7 @@ class MonthlyPayrollTest extends TestCase
         $before = $this->previewValues($token, 20);
         $path = $this->get('/_test/monthly-payroll/preview/'.$token.'/import-template')->assertOk()->baseResponse->getFile()->getPathname();
         $sheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path)->getActiveSheet()->toArray();
-        $this->assertSame(['username', 'ឈ្មោះខ្មែរ', 'សម្រាក', 'ពិន័យ', 'សុំច្បាប់', 'ប្រាក់', 'ខ្ចីលុយ', 'កាត់', 'មិនឈប់', 'លក់', 'អ៊ុង',
+        $this->assertSame(['username', 'ឈ្មោះខ្មែរ', 'ប្រាក់ខែគោល', 'តម្លើង', 'សម្រាក', 'ពិន័យ', 'សុំច្បាប់', 'ប្រាក់', 'ខ្ចីលុយ', 'កាត់', 'មិនឈប់', 'លក់', 'អ៊ុង',
             'សម្ភារ', 'fix', 'ផុស', 'លើកទឹកចិត្ត', 'ប្រាក់សរុប', 'ប្រាក់ត្រូវបើក'], $sheet[0]);
         $upload = new \Illuminate\Http\UploadedFile($path, 'payroll.xlsx', null, null, true);
         $this->post('/_test/monthly-payroll/preview/'.$token.'/import', ['file' => $upload], ['Accept' => 'application/json'])->assertRedirect();
@@ -1304,6 +1305,110 @@ class MonthlyPayrollTest extends TestCase
         $after = $this->previewValues($token, 20);
         $this->assertEquals([7, $before['advance_salary'], $before['net_salary'] + 7 - (float) $before['repair']],
             [$after['repair'], $after['advance_salary'], $after['net_salary']]);
+    }
+
+    public function test_an_unchanged_increase_is_not_imported_again(): void
+    {
+        $payload = ['branch_id' => 1, 'rows' => [[
+            'attributes' => ['employee_id' => 20, 'status' => 'generated'], 'employee' => ['username' => 'ky20'],
+            'values' => ['basic_salary' => 300, 'increase' => 20],
+        ]]];
+        $parse = fn ($increase, $extra = []) => app(\App\Services\Payroll\MonthlyPayrollImportService::class)
+            ->parse([['username', 'basic_salary', 'តម្លើង'], ['ky20', 300, $increase]], [$payload + $extra])['imports'][1][20];
+        $this->assertSame(['basic_salary' => 300.0], $parse(20));
+        $this->assertSame(['basic_salary' => 300.0, 'increase' => 35.0], $parse(35));
+        $this->assertSame(['basic_salary' => 300.0, 'increase' => 20.0], $parse(20, ['imports' => [20 => ['increase' => 20.0]]]));
+    }
+
+    public function test_direct_import_of_an_unknown_basic_salary_does_not_double_the_pay(): void
+    {
+        array_push($this->abilities, 'edit_payroll', 'generate_payroll');
+        $this->allowMonthlyGeneration(2);
+        $file = \Illuminate\Http\UploadedFile::fake()->createWithContent('payroll.csv', "username,basic_salary\nky20,420\n");
+        $response = $this->post('/_test/monthly-payroll/import', ['month' => '2026-10', 'branch_id' => 1, 'file' => $file],
+            ['Accept' => 'application/json'])->assertRedirect();
+        $values = $this->previewValues(basename(parse_url($response->headers->get('Location'), PHP_URL_PATH)), 20);
+        $this->assertEquals([420, 420, 410], [$values['basic_salary'], $values['gross_salary'], $values['net_salary']]);
+        $this->assertEmpty($values['increase']);
+    }
+
+    public function test_direct_import_keeps_basic_salary_and_increase_apart(): void
+    {
+        Schema::drop('salary_revise_histories');
+        Schema::create('salary_revise_histories', function (Blueprint $table) {
+            $table->id(); $table->softDeletes();
+            foreach ((new \App\Models\SalaryReviseHistory())->getFillable() as $field) $table->string($field)->nullable();
+        });
+        DB::table('users')->insert(['id' => 50, 'name' => 'No salary', 'username' => 'ky50', 'branch_id' => 1]);
+        DB::table('employee_salaries')->insert(['employee_id' => 20, 'monthly_basic_salary' => 400]);
+        array_push($this->abilities, 'edit_payroll', 'generate_payroll');
+        $this->allowMonthlyGeneration(5);
+        $import = function (string $rows) {
+            $file = \Illuminate\Http\UploadedFile::fake()->createWithContent('payroll.csv', "username,ប្រាក់ខែគោល,តម្លើង,មិនឈប់\n".$rows);
+            $response = $this->post('/_test/monthly-payroll/import', ['month' => '2026-10', 'branch_id' => 1, 'file' => $file],
+                ['Accept' => 'application/json'])->assertRedirect();
+            return basename(parse_url($response->headers->get('Location'), PHP_URL_PATH));
+        };
+        $parts = fn ($token, $id) => array_map('floatval', array_values(array_intersect_key(
+            array_replace(['basic_salary' => 0, 'increase' => 0, 'gross_salary' => 0], $this->previewValues($token, $id)),
+            ['basic_salary' => 1, 'increase' => 1, 'gross_salary' => 1])));
+        // Only a higher basic salary: the difference from the system is this month's increase.
+        $this->assertSame([400.0, 50.0, 450.0], $parts($import("ky20,450,,\n"), 20));
+        $token = $import("ky50,220,20,20\nky20,380,20,\n");
+        $this->assertSame([220.0, 20.0, 260.0], $parts($token, 50));
+        $this->assertSame([380.0, 20.0, 400.0], $parts($token, 20));
+        $root = sys_get_temp_dir().'/monthly-import-layout-'.bin2hex(random_bytes(5));
+        mkdir($root.'/layouts', 0777, true);
+        file_put_contents($root.'/layouts/master.blade.php', '@yield("main-content")');
+        $this->app['view']->getFinder()->prependLocation($root);
+        try {
+            $this->get('/_test/monthly-payroll/preview/'.$token)->assertOk()->assertSee('verificationFullModal', false)
+                ->assertSee('<td class="text-end text-nowrap">220.00<span class="text-success"> + 20.00</span></td>', false)
+                ->assertSee('data-search="ky50  no salary" data-status="ok"', false);
+        } finally {
+            unlink($root.'/layouts/master.blade.php'); rmdir($root.'/layouts'); rmdir($root);
+        }
+        $this->postJson('/_test/monthly-payroll/preview/'.$token.'/save')->assertRedirect();
+        $history = \App\Models\SalaryReviseHistory::where('employee_id', 50)->sole();
+        $this->assertEquals([220, 20, 240], [$history->base_salary, $history->increment_amount, $history->revised_salary]);
+    }
+
+    public function test_imported_totals_are_checked_with_the_full_pay_formula(): void
+    {
+        $verify = fn ($values, $import) => app(\App\Services\Payroll\MonthlyPayrollImportService::class)->verify($values, $import);
+        $row = ['basic_salary' => 220, 'increase' => 20, 'attendance_bonus' => 20, 'gross_salary' => 260, 'net_salary' => 260];
+        $this->assertTrue($verify($row, ['gross_salary' => 260.0])['ok']);
+        // Leave, loan and cut are separate, and the file total is rounded from 135.78.
+        $row = ['basic_salary' => 250, 'increase' => 10, 'sell' => 23.25, 'iron' => 7.8, 'material' => 1.5, 'pay' => 16.77,
+            'advance_salary' => 100, 'deduction' => 40, 'gross_salary' => 136, 'net_salary' => 136];
+        $check = $verify($row, ['deduction' => 40.0, 'gross_salary' => 136.0]);
+        $this->assertSame([true, true, 135.78], [$check['ok'], $check['rounded'], $check['expected']]);
+        $this->assertFalse($verify(['gross_salary' => 137] + $row, ['deduction' => 40.0, 'gross_salary' => 137.0])['ok']);
+        // A loan that is only in the file explains the total and is reported.
+        $row = ['basic_salary' => 435, 'increase' => 15, 'advance_salary' => 0, 'gross_salary' => 400, 'net_salary' => 400];
+        $this->assertFalse($verify($row, ['gross_salary' => 400.0])['ok']);
+        $check = $verify($row, ['gross_salary' => 400.0, 'advance_salary' => 50.0]);
+        $this->assertSame([true, 0.0], [$check['ok'], $check['system_loan']]);
+        // Calculated totals: the deduction already contains leave and the loan that was deducted.
+        $row = ['basic_salary' => 400, 'pay' => 10, 'advance_salary' => 100, 'deduction' => 65, 'gross_salary' => 400, 'net_salary' => 335,
+            'deduction_breakdown' => ['salary_advance' => 50]];
+        $this->assertTrue($verify($row, ['bonus' => 0.0])['ok']);
+    }
+
+    public function test_blank_commission_cells_are_zero_only_beside_an_imported_total(): void
+    {
+        $this->abilities[] = 'edit_payroll';
+        $this->allowMonthlyGeneration(4);
+        $token = $this->previewToken();
+        // Employee 20 has 3.5 sell and 0.2 iron from the sales reports.
+        $this->import($token, [['username', 'លក់', 'bonus', 'net_salary'], ['ky20', '', '12', '']])->assertRedirect();
+        $this->assertEquals(3.5, $this->previewValues($token, 20)['sell']);
+        $this->import($token, [['username', 'លក់', 'net_salary'], ['ky20', '', '193']])->assertRedirect();
+        $values = $this->previewValues($token, 20);
+        $this->assertEquals([0, .2, 193], [$values['sell'], $values['iron'], $values['net_salary']]);
+        $this->postJson('/_test/monthly-payroll/preview/'.$token.'/save')->assertRedirect();
+        $this->assertEquals(193, $this->october(20)->net_salary);
+        $this->assertEquals(0, collect(MonthlyPayrollRecord::firstOrFail()->rows)->firstWhere('employee.id', 20)['values']['sell']);
     }
 
     public function test_import_adds_an_employee_that_generation_left_out(): void

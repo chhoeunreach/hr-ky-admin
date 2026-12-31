@@ -41,18 +41,22 @@
                     $v = $row['values'] ?? [];
                     $basic = round((float) ($v['basic_salary'] ?? 0), 2);
                     $inc = round((float) ($v['increase'] ?? 0), 2);
-                    $gross = round((float) ($v['gross_salary'] ?? 0), 2);
                     $net = round((float) ($v['net_salary'] ?? 0), 2);
-                    $expected = round($basic + $inc, 2);
-                    $diffGross = round($gross - $expected, 2);
-                    $diffNet = round($net - $gross, 2);
-                    $isOk = abs($diffGross) < 0.01 && abs($diffNet) < 0.01;
+                    $check = app(\App\Services\Payroll\MonthlyPayrollImportService::class)->verify($v, $bp['imports'][$empId] ?? []);
+                    $diffNet = round($net - $check['total'], 2);
+                    $isOk = $check['ok'] && abs($diffNet) < 0.01;
+                    $signed = fn ($amount) => ($amount > 0 ? '+' : '') . number_format($amount, 2);
                     $reasons = [];
-                    if (abs($diffGross) >= 0.01) {
-                        $reasons[] = 'ប្រាក់សរុប (' . number_format($gross, 2) . ') ≠ ប្រាក់គោល+តម្លើង (' . number_format($expected, 2) . ') · ខុសគ្នា: ' . ($diffGross > 0 ? '+' : '') . number_format($diffGross, 2);
+                    if (!$check['ok']) {
+                        $reasons[] = 'ប្រាក់សរុប (' . number_format($check['total'], 2) . ') ≠ តាមរូបមន្ត (' . number_format($check['expected'], 2) . ') · ខុសគ្នា: ' . $signed($check['difference']);
                     }
                     if (abs($diffNet) >= 0.01) {
-                        $reasons[] = 'ប្រាក់ត្រូវបើក (' . number_format($net, 2) . ') ≠ ប្រាក់សរុប (' . number_format($gross, 2) . ') · ខុសគ្នា: ' . ($diffNet > 0 ? '+' : '') . number_format($diffNet, 2);
+                        $reasons[] = 'ប្រាក់ត្រូវបើក (' . number_format($net, 2) . ') ≠ ប្រាក់សរុប (' . number_format($check['total'], 2) . ') · ខុសគ្នា: ' . $signed($diffNet);
+                    }
+                    if (!$reasons) $reasons[] = 'OK';
+                    if ($check['rounded']) $reasons[] = 'បង្គត់ ' . $signed($check['difference']);
+                    if ($check['system_loan'] !== null) {
+                        $reasons[] = 'ខ្ចីលុយក្នុង File (' . number_format($check['loan'], 2) . ') ≠ ក្នុងប្រព័ន្ធ (' . number_format($check['system_loan'], 2) . ')';
                     }
                     $verifications[] = [
                         'code' => $row['employee']['employee_code'] ?? '',
@@ -69,17 +73,17 @@
                         'overtime' => $v['overtime'] ?? 0,
                         'rest' => $v['rest'] ?? 0,
                         'leave_pay' => trim(($v['leave_days'] ?? 0) . ' / ' . number_format((float) ($v['pay'] ?? 0), 2)),
-                        'loan' => $v['advance_salary'] ?? ($v['loan'] ?? 0),
-                        'deduction' => $v['deduction'] ?? 0,
-                        'attendance_bonus' => $v['attendance_bonus'] ?? 0,
+                        'loan' => $check['loan'],
+                        'deduction' => $check['cut'],
+                        'attendance_bonus' => $check['never_off'],
                         'sell' => $v['sell'] ?? 0,
                         'iron' => $v['iron'] ?? 0,
                         'material' => $v['material'] ?? 0,
                         'bonus' => $v['bonus'] ?? 0,
-                        'gross' => $gross,
+                        'gross' => $check['total'],
                         'net' => $net,
                         'ok' => $isOk,
-                        'reason' => $isOk ? 'OK' : implode('; ', $reasons),
+                        'reason' => implode('; ', $reasons),
                     ];
                 }
             }
@@ -101,6 +105,7 @@
                             </select>
                             <button type="button" id="verificationResetFilter" class="btn btn-outline-secondary btn-sm">សម្អាត</button>
                         </div>
+                        <div class="px-3 py-2 small text-muted border-bottom">ប្រាក់ខែគោល + តម្លើង + មិនឈប់ + លក់ + អ៊ុត + សម្ភារ + លើកទឹកចិត្ត − ច្បាប់&amp;ប្រាក់ − ខ្ចីលុយ − កាត់ = ប្រាក់សរុប</div>
                         <div class="modal-body p-0">
                             <div class="table-responsive">
                                 <table class="table table-sm table-bordered mb-0 align-middle" id="verificationTable">
@@ -140,7 +145,7 @@
                                                 <td>@if($item['avatar'])<img src="{{ $item['avatar'] }}" alt="" class="rounded-circle" width="24" height="24">@else - @endif</td>
                                                 <td>{{ $item['name'] }}</td>
                                                 <td>{{ $item['tenure'] ?: '-' }}</td>
-                                                <td class="text-end">{{ number_format($item['basic'] + $item['increase'], 2) }}</td>
+                                                <td class="text-end text-nowrap">{{ number_format($item['basic'], 2) }}@if($item['increase'] > 0)<span class="text-success"> + {{ number_format($item['increase'], 2) }}</span>@endif</td>
                                                 <td class="text-end">{{ $item['present_days'] }}</td>
                                                 <td class="text-end">{{ number_format((float) $item['early'], 2) }}</td>
                                                 <td class="text-end">{{ number_format((float) $item['late'], 2) }}</td>
