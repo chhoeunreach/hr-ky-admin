@@ -1282,6 +1282,30 @@ class MonthlyPayrollTest extends TestCase
         $this->assertEquals(77, $this->october(100)->net_salary);
     }
 
+    public function test_template_has_only_the_requested_columns_and_keeps_an_earlier_imported_salary(): void
+    {
+        DB::table('users')->insert(['id' => 50, 'name' => 'No attendance', 'username' => 'ky50', 'branch_id' => 1]);
+        $this->abilities[] = 'edit_payroll';
+        $this->allowMonthlyGeneration(4);
+        $token = $this->previewToken();
+        $this->import($token, [['username', 'basic_salary', 'bonus'], ['ky50', '300', '10'], ['ky20', '420', '']])->assertRedirect();
+        $before = $this->previewValues($token, 20);
+        $path = $this->get('/_test/monthly-payroll/preview/'.$token.'/import-template')->assertOk()->baseResponse->getFile()->getPathname();
+        $sheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path)->getActiveSheet()->toArray();
+        $this->assertSame(['username', 'ឈ្មោះខ្មែរ', 'សម្រាក', 'ពិន័យ', 'សុំច្បាប់', 'ប្រាក់', 'ខ្ចីលុយ', 'កាត់', 'មិនឈប់', 'លក់', 'អ៊ុង',
+            'សម្ភារ', 'fix', 'ផុស', 'លើកទឹកចិត្ត', 'ប្រាក់សរុប', 'ប្រាក់ត្រូវបើក'], $sheet[0]);
+        $upload = new \Illuminate\Http\UploadedFile($path, 'payroll.xlsx', null, null, true);
+        $this->post('/_test/monthly-payroll/preview/'.$token.'/import', ['file' => $upload], ['Accept' => 'application/json'])->assertRedirect();
+        $this->assertEquals(310, $this->previewValues($token, 50)['net_salary']);
+        $this->assertEquals($before, $this->previewValues($token, 20));
+        $this->assertStringNotContainsString('ខ្ចីលុយ', session('success'));
+        $this->import($token, [['username', 'ខ្ចីលុយ', 'fix'], ['ky20', '999', '7']])->assertRedirect()
+            ->assertSessionHas('success', fn ($message) => str_contains($message, 'ខ្ចីលុយ'));
+        $after = $this->previewValues($token, 20);
+        $this->assertEquals([7, $before['advance_salary'], $before['net_salary'] + 7 - (float) $before['repair']],
+            [$after['repair'], $after['advance_salary'], $after['net_salary']]);
+    }
+
     public function test_import_adds_an_employee_that_generation_left_out(): void
     {
         DB::table('users')->insert([

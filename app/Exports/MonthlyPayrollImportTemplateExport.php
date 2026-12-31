@@ -33,7 +33,7 @@ class MonthlyPayrollImportTemplateExport extends DefaultValueBinder implements F
 
     public function styles(Worksheet $sheet): array
     {
-        $sheet->freezePane('D2');
+        $sheet->freezePane('C2');
         return [1 => ['font' => ['bold' => true]]];
     }
 }

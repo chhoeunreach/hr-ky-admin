@@ -131,12 +131,17 @@ report labels or the column keys.
   gross and net by the difference.
 - Filled ប្រាក់សរុប, ប្រាក់ត្រូវបើក and កាត់ cells are used exactly. They are blank
   in the downloaded file so that they recalculate.
-- ខ្ចីលុយ is never imported; it comes from released loans.
+- ខ្ចីលុយ is never imported; it comes from released loans. The downloaded file shows
+  it for reference, and a changed amount is reported as an unused column.
 - A verified, active employee of a previewed branch who was left out (for example
   without attendance) is added when ប្រាក់ខែគោល or ប្រាក់ត្រូវបើក is given.
 - Saved, locked and paid payroll is skipped. Any invalid row rejects the file.
-- A later file replaces only the employees it contains. A new preview starts
-  without imports.
+- A later file replaces only the employees it contains. Amounts imported earlier
+  stay when the later file has no column for them, except totals. A new preview
+  starts without imports.
+- The downloaded file has only username, ឈ្មោះខ្មែរ and the columns from សម្រាក to
+  ប្រាក់ត្រូវបើក; ជួសជុល is headed `fix` there. Other report columns, such as ប្រាក់ខែគោល, can
+  still be added by hand.
 
 Save writes the imported amounts to the payslip (`queue_payroll_adjustments`,
 gross, net and bonus) and to the monthly record, whose options list

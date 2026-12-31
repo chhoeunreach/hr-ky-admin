@@ -20,6 +20,13 @@ class MonthlyPayrollImportService
         'leave_days', 'pay', 'deduction', 'attendance_bonus', 'sell', 'iron', 'material', 'repair', 'post',
         'bonus', 'gross_salary', 'net_salary',
     ];
+    /** Amount columns of the downloaded template, in order. Other FIELDS are still accepted in an uploaded file.
+     *  advance_salary is shown for reference only. */
+    private const TEMPLATE_FIELDS = [
+        'rest', 'penalty', 'leave_days', 'pay', 'advance_salary', 'deduction', 'attendance_bonus', 'sell', 'iron', 'material',
+        'repair', 'post', 'bonus', 'gross_salary', 'net_salary',
+    ];
+    private const TEMPLATE_LABELS = ['repair' => 'fix'];
     private const TOTALS = ['deduction', 'gross_salary', 'net_salary'];
     /** Earnings that the report and payroll queue already read from queue_payroll_adjustments. */
     private const SHARED_EARNINGS = ['basic_salary', 'overtime', 'attendance_bonus', 'sell', 'iron', 'material'];
@@ -37,23 +44,20 @@ class MonthlyPayrollImportService
     public function template(array $payloads): array
     {
         $columns = $this->reports->columns();
-        $headings = ['username', $columns['employee_code']['label'], $columns['employee']['label'],
-            $columns['branch']['label'], $columns['department']['label']];
-        foreach (self::FIELDS as $field) $headings[] = $columns[$field]['label'];
+        $headings = ['username', $columns['employee']['label']];
+        foreach (self::TEMPLATE_FIELDS as $field) $headings[] = self::TEMPLATE_LABELS[$field] ?? $columns[$field]['label'];
         $rows = [];
         foreach ($payloads as $payload) {
             if (!empty($payload['already_saved'])) continue;
             foreach ($payload['rows'] as $row) {
                 if (!in_array($row['attributes']['status'] ?? null, self::EDITABLE, true)) continue;
                 $values = $row['values'];
-                $values['basic_salary'] ??= $this->baseSalary((new EmployeePayslip())->forceFill($row['attributes']));
                 // Totals stay blank so they recalculate, unless they were imported as fixed amounts.
                 foreach (self::TOTALS as $field) {
                     $values[$field] = $payload['imports'][$row['attributes']['employee_id']][$field] ?? null;
                 }
-                $line = [(string) ($row['employee']['username'] ?? ''), (string) ($row['employee']['employee_code'] ?? ''),
-                    (string) ($row['employee']['name'] ?? ''), (string) ($values['branch'] ?? ''), (string) ($values['department'] ?? '')];
-                foreach (self::FIELDS as $field) $line[] = isset($values[$field]) ? round((float) $values[$field], 2) : null;
+                $line = [(string) ($row['employee']['username'] ?? ''), (string) ($row['employee']['name'] ?? '')];
+                foreach (self::TEMPLATE_FIELDS as $field) $line[] = isset($values[$field]) ? round((float) $values[$field], 2) : null;
                 $rows[] = $line;
             }
         }
@@ -67,8 +71,9 @@ class MonthlyPayrollImportService
     {
         [$headerIndex, $headers, $ignored] = $this->headers($sheet);
         $employees = $this->previewEmployees($payloads);
-        $openBranches = [];
+        $openBranches = $previous = [];
         foreach ($payloads as $payload) if (empty($payload['already_saved'])) $openBranches[] = (int) $payload['branch_id'];
+        foreach ($payloads as $payload) $previous += $payload['imports'] ?? [];
 
         $imports = $errors = $seen = [];
         $imported = $skipped = 0;
@@ -108,7 +113,15 @@ class MonthlyPayrollImportService
             }
             $seen[$employee['id']] = true;
             if (!$employee['editable']) { $skipped++; continue; }
+            // Loans come from the loan ledger, so say so when the file has another amount.
+            $loanColumn = array_search('advance_salary', $headers, true);
+            $loan = $loanColumn === false ? null : $this->number($cells[$loanColumn] ?? null);
+            if ($loan !== null && $loan !== round((float) ($employee['loan'] ?? 0), 2)) {
+                $ignored['advance_salary'] = $this->reports->columns()['advance_salary']['label'];
+            }
             if (!$values) continue;
+            // Amounts imported earlier stay when this file has no column for them. Totals recalculate instead.
+            $values += array_diff_key($previous[$employee['id']] ?? [], array_flip([...$headers, ...self::TOTALS]));
             if ($employee['new'] && !isset($values['basic_salary']) && !isset($values['net_salary'])) {
                 $errors[] = __('index.monthly_payroll_import_new_needs_salary', ['row' => $line, 'employee' => $label]);
                 continue;
@@ -233,11 +246,12 @@ class MonthlyPayrollImportService
     /** @return array{0: int, 1: array<int, string>, 2: string[]} heading row, field per column, unused headings */
     private function headers(array $sheet): array
     {
-        $aliases = ['username' => 'username', 'ឈ្មោះអ្នកប្រើ' => 'username', 'code' => 'employee_code'];
+        $aliases = ['username' => 'username', 'ឈ្មោះអ្នកប្រើ' => 'username', 'code' => 'employee_code',
+            ...array_flip(self::TEMPLATE_LABELS)];
         $known = [];
         foreach ($this->reports->columns() as $key => $column) {
             $known[$this->heading($column['label'])] = $known[$key] = true;
-            if (in_array($key, ['employee_code', ...self::FIELDS], true)) {
+            if (in_array($key, ['employee_code', 'advance_salary', ...self::FIELDS], true)) {
                 $aliases[$this->heading($column['label'])] = $aliases[$key] = $key;
             }
         }
@@ -294,6 +308,7 @@ class MonthlyPayrollImportService
                     'username' => mb_strtolower(trim((string) ($row['employee']['username'] ?? ''))),
                     'employee_code' => mb_strtolower(trim((string) ($row['employee']['employee_code'] ?? ''))),
                     'editable' => empty($payload['already_saved']) && in_array($row['attributes']['status'] ?? null, self::EDITABLE, true),
+                    'loan' => $row['values']['advance_salary'] ?? 0,
                     // A payslip created by an earlier import still has no generated salary behind it.
                     'new' => in_array($id, $payload['created_ids'] ?? [], true),
                 ];
