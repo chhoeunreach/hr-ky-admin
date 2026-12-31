@@ -386,10 +386,8 @@ class PayrollQueueController extends Controller
             'session' => $session,
         ])->render();
 
-        $panelsHtml = view('admin.payroll-queue.partials.waiting-paid-panels', [
+        $panelsHtml = view('admin.payroll-queue.partials.waiting-panel', [
             'waiting_tickets' => $queueData['waiting_tickets'],
-            'paid_tickets' => $queueData['paid_tickets'],
-            'stats' => $queueData['stats'],
             'session' => $session,
         ])->render();
 
@@ -431,15 +429,16 @@ class PayrollQueueController extends Controller
             'session' => $session,
         ])->render();
 
-        $panelsHtml = view('admin.payroll-queue.partials.waiting-paid-panels', [
+        $panelsHtml = view('admin.payroll-queue.partials.waiting-panel', [
             'waiting_tickets' => $queueData['waiting_tickets'],
-            'paid_tickets' => $queueData['paid_tickets'],
-            'stats' => $queueData['stats'],
             'session' => $session,
         ])->render();
         $inviteEmployeesHtml = view('admin.payroll-queue.partials.invite-status-rows', [
             'invite_employees' => $allEmployees,
             'session' => $session,
+        ])->render();
+        $paidEmployeesHtml = view('admin.payroll-queue.partials.paid-rows', [
+            'paid_tickets' => $queueData['paid_tickets'],
         ])->render();
         $chooseEmployeesHtml = view('admin.payroll-queue.partials.choose-employee-list', [
             'invite_employees' => $allEmployees,
@@ -450,6 +449,7 @@ class PayrollQueueController extends Controller
             'counters_html' => $countersHtml,
             'panels_html' => $panelsHtml,
             'invite_employees_html' => $inviteEmployeesHtml,
+            'paid_employees_html' => $paidEmployeesHtml,
             'choose_employees_html' => $chooseEmployeesHtml,
             'stats' => $queueData['stats'],
             'counters' => array_values($queueData['counters']),
@@ -730,7 +730,7 @@ class PayrollQueueController extends Controller
             'joinUrl' => route('payroll-queue.join', ['token' => $session->qr_token]),
             'pending_employees' => $pendingEmployees,
             'in_room_tickets' => $inRoomTickets,
-            'done_tickets' => $queueData['paid_tickets'],
+            'done_tickets' => $queueData['paid_tickets']->take(50),
         ]));
     }
 
@@ -779,6 +779,24 @@ class PayrollQueueController extends Controller
         $employees = User::with(['branch', 'department'])->where('status', 'verified')->where('is_active', 1)
             ->whereIn('id', $roster->keys())->orderBy('name')->get();
         return $this->decorateSessionEmployees($employees, $session, $roster);
+    }
+
+    /** Extra Excel columns for the employees-to-pay table, loaded only when it is exported. */
+    public function employeeExportColumns(int $sessionId): JsonResponse
+    {
+        $session = PayrollQueueSession::findOrFail($sessionId);
+        $this->authorizeQueueSession($session);
+        $employees = $this->getInviteEmployees($session);
+        $branchIds = $employees->pluck('branch_id')->unique()->filter(fn ($id) => AppHelper::canAccessBranch($id))->all();
+        $employeeIds = $employees->whereIn('branch_id', $branchIds)->pluck('id')->all();
+
+        return response()->json([
+            'success' => true,
+            'columns' => [[
+                'label' => __('index.net_salary_payable'),
+                'values' => (object) $this->queueService->netSalaries($session, $employeeIds),
+            ]],
+        ]);
     }
 
     private function decorateSessionEmployees($employees, PayrollQueueSession $session, $roster = null)

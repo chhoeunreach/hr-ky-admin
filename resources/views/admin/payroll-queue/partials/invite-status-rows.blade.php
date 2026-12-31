@@ -13,7 +13,7 @@
         $eventTime = $employee->queue_ticket?->joined_at
             ?? ($employee->invite_sent_at ? \Illuminate\Support\Carbon::parse($employee->invite_sent_at) : null);
     @endphp
-    <tr>
+    <tr data-directory-key="{{ $employee->id }}">
         <td class="text-muted">{{ $index + 1 }}</td>
         <td data-sort-value="{{ $employee->english_name ?: $employee->name }}">
             <div class="d-flex align-items-center">

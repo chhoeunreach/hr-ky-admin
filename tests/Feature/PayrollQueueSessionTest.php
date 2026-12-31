@@ -768,7 +768,6 @@ class PayrollQueueSessionTest extends TestCase
         $page = $this->get(route('admin.payroll-queue.index', ['sessionId' => $session->id]))->getContent();
         $this->assertStringContainsString('data-directory-table="queueInviteTable"', $page);
         $this->assertStringContainsString('<tbody id="inviteEmployeesContainer">', $page);
-        if ($dump = getenv('PQ_DUMP')) file_put_contents($dump, $page);
 
         // Straight to a counter, ahead of anyone waiting.
         $this->postJson($url, ['employee_id' => 1])->assertOk()->assertJsonPath('ticket.status', 'waiting');
@@ -787,7 +786,7 @@ class PayrollQueueSessionTest extends TestCase
         $html = $this->getJson(route('admin.payroll-queue.live-status', ['sessionId' => $session->id]))
             ->assertOk()->json('choose_employees_html');
         $rows = $this->getJson(route('admin.payroll-queue.live-status', ['sessionId' => $session->id]))->json('invite_employees_html');
-        $this->assertStringStartsWith('<tr>', trim($rows));
+        $this->assertStringStartsWith('<tr data-directory-key=', trim($rows));
         $this->assertStringNotContainsString('<table', $rows);
         $this->assertStringContainsString('data-employee-id="3"', $html);
         $this->assertStringNotContainsString('data-employee-id="1"', $html);
@@ -799,6 +798,75 @@ class PayrollQueueSessionTest extends TestCase
 
         $session->update(['status' => 'paused']);
         $this->postJson($url, ['employee_id' => 3])->assertStatus(422);
+    }
+
+    public function test_excel_columns_give_the_net_salary_payable_for_the_session_month(): void
+    {
+        Schema::create('employee_payslips', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('employee_id');
+            $t->string('salary_cycle')->default('monthly');
+            $t->date('salary_from');
+            $t->string('status');
+            $t->decimal('net_salary', 12, 2);
+        });
+        foreach (range(2, 5) as $id) {
+            DB::table('users')->insert(['id' => $id, 'branch_id' => 1, 'name' => "Employee $id", 'username' => "emp$id"]);
+        }
+        $slip = fn ($id, $employee, $from, $status, $net) => DB::table('employee_payslips')->insert([
+            'id' => $id, 'employee_id' => $employee, 'salary_from' => $from, 'status' => $status, 'net_salary' => $net,
+        ]);
+        $slip(1, 1, '2026-10-01', 'generated', 999);
+        $slip(2, 1, '2026-11-01', 'generated', 450.25);
+        $slip(3, 2, '2026-11-01', 'generated', 100);
+        $slip(4, 2, '2026-11-01', 'paid', 200);
+        $slip(5, 3, '2026-11-01', 'generated', 300);
+        $slip(6, 3, '2026-11-01', 'review', 350);
+        $session = PayrollQueueSession::create([
+            'session_code' => 'PQS-NET', 'company_id' => 1, 'branch_id' => 1, 'month' => '2026-11',
+            'title' => 'Net', 'qr_token' => Str::random(32), 'status' => 'open', 'max_active_serving' => 2,
+        ]);
+        $ticket = ['session_id' => $session->id, 'status' => 'waiting'];
+        PayrollQueueTicket::create($ticket + ['employee_id' => 3, 'ticket_number' => 'A-001', 'payslip_id' => 6]);
+        PayrollQueueTicket::create($ticket + ['employee_id' => 4, 'ticket_number' => 'A-002', 'manual_payroll' => ['net_salary' => 75.5]]);
+
+        $columns = $this->getJson(route('admin.payroll-queue.employees.export-columns', ['sessionId' => $session->id]))
+            ->assertOk()->json('columns');
+        $this->assertSame(__('index.net_salary_payable'), $columns[0]['label']);
+        // Employee 5 has no payroll yet, so is left out rather than exported as zero.
+        $this->assertEquals([1 => 450.25, 2 => 200, 3 => 350, 4 => 75.5], $columns[0]['values']);
+
+        $this->get(route('admin.payroll-queue.index', ['sessionId' => $session->id]))->assertOk()
+            ->assertSee('data-directory-key="1"', false)->assertDontSee('450.25');
+    }
+
+    public function test_paid_list_has_a_toolbar_and_holds_every_paid_employee(): void
+    {
+        $session = PayrollQueueSession::create([
+            'session_code' => 'PQS-PAID', 'company_id' => 1, 'branch_id' => 1, 'month' => '2026-11',
+            'title' => 'Paid', 'qr_token' => Str::random(32), 'status' => 'open', 'max_active_serving' => 2,
+        ]);
+        Schema::create('payment_methods', fn (Blueprint $t) => $t->id());
+        foreach (range(1, 60) as $i) {
+            PayrollQueueTicket::create([
+                'session_id' => $session->id, 'employee_id' => 1, 'ticket_number' => sprintf('A-%03d', $i),
+                'status' => 'paid', 'paid_at' => now()->addMinutes($i), 'net_amount_paid' => 1000 + $i,
+            ]);
+        }
+
+        $page = $this->get(route('admin.payroll-queue.index', ['sessionId' => $session->id]))->assertOk()
+            ->assertSee('data-directory-table="queuePaidTable"', false)
+            ->assertSee('<tbody id="paidEmployeesContainer">', false)->getContent();
+        $this->assertSame(60, substr_count($page, 'btn-print-slip"'));
+
+        $live = $this->getJson(route('admin.payroll-queue.live-status', ['sessionId' => $session->id]))->assertOk();
+        $this->assertSame(60, substr_count($live->json('paid_employees_html'), 'btn-print-slip"'));
+        $this->assertStringNotContainsString('<table', $live->json('paid_employees_html'));
+        $this->assertStringContainsString('queueWaitingTable', $live->json('panels_html'));
+        $this->assertStringNotContainsString('queuePaidTable', $live->json('panels_html'));
+
+        $this->get(route('admin.payroll-queue.display', ['sessionId' => $session->id]))->assertOk()
+            ->assertViewHas('done_tickets', fn ($tickets) => $tickets->count() === 50);
     }
 
     public function test_voice_stream_endpoint(): void

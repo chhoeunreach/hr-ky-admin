@@ -217,12 +217,26 @@
             }
             return {headers:visible.map(column => column.label), rows: finalRows};
         };
+        // Adds server-supplied columns to an Excel export, matched to rows by data-directory-key.
+        const addExcelColumns = async data => {
+            const response = await fetch(tools.dataset.directoryExcelColumnsUrl, {credentials:'same-origin', headers:{Accept:'application/json'}});
+            if (!response.ok) throw new Error('Unable to load export columns');
+            const payload = await response.json();
+            if (!payload.success || !Array.isArray(payload.columns)) throw new Error('Invalid export columns');
+            payload.columns.forEach(column => {
+                data.headers.push(column.label);
+                data.rows.forEach((row, index) => row.push(column.values[data.keys[index]] ?? ''));
+            });
+        };
         const currentResults = () => {
             const visible = columns.filter(column => !hidden.has(column.index));
-            const rows = [...table.tBodies[0].rows]
-                .filter(row => row.cells.length === headingCells.length && !row.querySelector('td[colspan]') && row.dataset.directoryFiltered === undefined)
-                .map(row => visible.map(column => textOf(row.cells[column.index])));
-            return {headers:visible.map(column => column.label), rows};
+            const results = [...table.tBodies[0].rows]
+                .filter(row => row.cells.length === headingCells.length && !row.querySelector('td[colspan]') && row.dataset.directoryFiltered === undefined);
+            return {
+                headers: visible.map(column => column.label),
+                rows: results.map(row => visible.map(column => textOf(row.cells[column.index]))),
+                keys: results.map(row => row.dataset.directoryKey),
+            };
         };
         const customExportData = async () => {
             syncSearch();
@@ -278,6 +292,7 @@
                 let data;
                 if (client) {
                     data = currentResults();
+                    if (format === 'excel' && tools.dataset.directoryExcelColumnsUrl) await addExcelColumns(data);
                 } else if (['copy','csv','excel'].includes(format) && exportUrl) {
                     data = await customExportData();
                 } else if (format === 'print') {

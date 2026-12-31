@@ -1,6 +1,6 @@
 @once
     <link rel="stylesheet" href="{{ asset('assets/css/directory-table-tools.css') }}?v={{ filemtime(public_path('assets/css/directory-table-tools.css')) }}">
-    <script defer src="{{ asset('assets/js/directory-workbook.js') }}?v=1"></script>
+    <script defer src="{{ asset('assets/js/directory-workbook.js') }}?v=2"></script>
     <script defer src="{{ asset('assets/js/directory-table-tools.js') }}?v={{ filemtime(public_path('assets/js/directory-table-tools.js')) }}"></script>
 @endonce
 <div class="directory-list-heading">
@@ -13,7 +13,7 @@
         @endif
     @endif
 </div>
-<div class="directory-tools no-print" data-directory-table="{{ $directoryTable }}" data-directory-form="{{ $directoryForm }}" data-directory-live="{{ $directoryLive ? 'true' : 'false' }}" data-directory-search-key="{{ $directorySearchKey }}" data-directory-title="{{ $directoryTitle }}" data-directory-working="{{ __('index.loading') }}" data-directory-failed="{{ __('index.directory_export_failed') }}" data-directory-copied="{{ __('index.directory_copy_success') }}" data-directory-yes="{{ __('index.yes') }}" data-directory-no="{{ __('index.no') }}" data-directory-active="{{ __('index.active') }}" data-directory-inactive="{{ __('index.inactive') }}" data-directory-export-url="{{ $directoryExportUrl ?? '' }}" data-directory-client="{{ ($directoryClient ?? false) ? 'true' : 'false' }}">
+<div class="directory-tools no-print" data-directory-table="{{ $directoryTable }}" data-directory-form="{{ $directoryForm }}" data-directory-live="{{ $directoryLive ? 'true' : 'false' }}" data-directory-search-key="{{ $directorySearchKey }}" data-directory-title="{{ $directoryTitle }}" data-directory-working="{{ __('index.loading') }}" data-directory-failed="{{ __('index.directory_export_failed') }}" data-directory-copied="{{ __('index.directory_copy_success') }}" data-directory-yes="{{ __('index.yes') }}" data-directory-no="{{ __('index.no') }}" data-directory-active="{{ __('index.active') }}" data-directory-inactive="{{ __('index.inactive') }}" data-directory-export-url="{{ $directoryExportUrl ?? '' }}" data-directory-excel-columns-url="{{ $directoryExcelColumnsUrl ?? '' }}" data-directory-client="{{ ($directoryClient ?? false) ? 'true' : 'false' }}">
     <div class="directory-entry-control">
         <label for="{{ $directoryPageSizeId ?? 'per_page' }}">{{ __('index.show') }}</label>
         <select id="{{ $directoryPageSizeId ?? 'per_page' }}" name="per_page" form="{{ $directoryForm }}" class="form-select form-select-sm">

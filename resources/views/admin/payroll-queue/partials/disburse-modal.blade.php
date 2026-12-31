@@ -224,7 +224,7 @@
                         {{-- Net Salary Highlight Card --}}
                         <div class="card bg-success bg-opacity-10 border-success mb-4 text-center py-3">
                             <div class="text-uppercase small fw-bold text-success mb-1">
-                                <i class="link-icon me-1" data-feather="check"></i> ប្រាក់ខែសុទ្ធជាក់ស្តែងត្រូវបើក (Net Salary Payable)
+                                <i class="link-icon me-1" data-feather="check"></i> {{ __('index.net_salary_payable') }}
                             </div>
                             <div class="display-5 fw-bold text-success" id="modalNetSalaryDisplay">$0.00</div>
                             <div class="small text-muted" id="modalPayrollDifference" hidden></div>

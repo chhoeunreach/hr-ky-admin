@@ -2330,6 +2330,7 @@ return [
     'print_payslip' => 'បោះពុម្ពប័ណ្ណបើកប្រាក់ខែ',
     'no_tickets_paid_yet' => 'មិនទាន់មានបុគ្គលិកបើកប្រាក់ខែរួចរាល់នៅឡើយទេ',
     'employees_to_pay' => 'បុគ្គលិកដែលត្រូវបើកប្រាក់ខែ',
+    'net_salary_payable' => 'ប្រាក់ខែសុទ្ធជាក់ស្តែងត្រូវបើក (Net Salary Payable)',
     'send_or_show_qr' => 'ផ្ញើ QR / បង្ហាញ QR',
     'track_invite_and_scan_status' => 'តាមដានស្ថានភាពការអញ្ជើញ និងការស្កេន QR សម្រាប់វគ្គ :month',
     'scanned_at_time' => 'ស្កេន៖ :time',

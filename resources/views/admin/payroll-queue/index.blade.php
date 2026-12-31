@@ -13,7 +13,7 @@
         }
 
         /* Let the toolbar menus open past a short table. */
-        .payroll-queue-list.payroll-invite-list {
+        .payroll-queue-list.payroll-managed-list {
             overflow: visible;
         }
 
@@ -251,7 +251,7 @@
     </div>
 
     {{-- Panel 2: Queue Lists (Waiting List & Paid Successfully) --}}
-    <div id="waitingPaidPanelsContainer">
+    <div>
         @include('admin.payroll-queue.partials.waiting-paid-panels', [
             'waiting_tickets' => $waiting_tickets,
             'paid_tickets' => $paid_tickets,
@@ -471,8 +471,8 @@ document.addEventListener('DOMContentLoaded', function () {
     const queueSearchTerms = {};
 
     function applyQueueSearch(tableId) {
-        if (tableId === 'queueInviteTable') {
-            renderInviteTable();
+        if (managedTables[tableId]) {
+            managedTables[tableId].render();
             return;
         }
         const table = document.getElementById(tableId);
@@ -493,51 +493,61 @@ document.addEventListener('DOMContentLoaded', function () {
         if (count) count.textContent = visible.toLocaleString();
     }
 
-    // Search and paging for the employees-to-pay table; sorting comes from directory-table-tools.js
-    const inviteTable = document.getElementById('queueInviteTable');
-    const invitePageSize = document.getElementById('queueInvitePageSize');
-    let invitePage = 1;
+    // Search and paging for tables that hold every row; sorting comes from directory-table-tools.js
+    const managedTables = {};
 
-    function renderInviteTable() {
-        const term = (queueSearchTerms.queueInviteTable || '').trim().toLowerCase();
-        const rows = [...inviteTable.tBodies[0].rows].filter(row => !row.querySelector('td[colspan]'));
-        const matches = rows.filter(function (row) {
-            const match = !term || row.textContent.toLowerCase().includes(term);
-            row.toggleAttribute('data-directory-filtered', !match);
-            row.style.display = 'none';
-            return match;
+    function setUpManagedTable(tableId) {
+        const table = document.getElementById(tableId);
+        const card = table.closest('.payroll-managed-list');
+        const pageSize = card.querySelector('select[name="per_page"]');
+        const range = card.querySelector('[data-table-range]');
+        const previous = card.querySelector('[data-table-page="-1"]');
+        const next = card.querySelector('[data-table-page="1"]');
+        const count = card.querySelector('[data-directory-count]');
+        let page = 1;
+
+        function render() {
+            const term = (queueSearchTerms[tableId] || '').trim().toLowerCase();
+            const rows = [...table.tBodies[0].rows].filter(row => !row.querySelector('td[colspan]'));
+            const matches = rows.filter(function (row) {
+                const match = !term || row.textContent.toLowerCase().includes(term);
+                row.toggleAttribute('data-directory-filtered', !match);
+                row.style.display = 'none';
+                return match;
+            });
+            const size = pageSize.value === 'all' ? Math.max(matches.length, 1) : Number(pageSize.value);
+            const pages = Math.max(Math.ceil(matches.length / size), 1);
+            page = Math.min(Math.max(page, 1), pages);
+            const start = (page - 1) * size;
+            const shown = matches.slice(start, start + size);
+            shown.forEach(row => { row.style.display = ''; });
+
+            count.textContent = matches.length.toLocaleString();
+            range.textContent = (shown.length ? (start + 1) + '–' + (start + shown.length) : '0') + ' / ' + matches.length;
+            previous.disabled = page <= 1;
+            next.disabled = page >= pages;
+        }
+
+        function showFirstPage() {
+            page = 1;
+            render();
+        }
+
+        table.addEventListener('directory:sorted', showFirstPage);
+        if (window.jQuery) window.jQuery(pageSize).on('change', showFirstPage);
+        else pageSize.addEventListener('change', showFirstPage);
+        previous.addEventListener('click', function () { page--; render(); });
+        next.addEventListener('click', function () { page++; render(); });
+        card.querySelector('form').addEventListener('submit', function (e) {
+            e.preventDefault();
+            refreshLiveStatus();
         });
-        const size = invitePageSize.value === 'all' ? Math.max(matches.length, 1) : Number(invitePageSize.value);
-        const pages = Math.max(Math.ceil(matches.length / size), 1);
-        invitePage = Math.min(Math.max(invitePage, 1), pages);
-        const start = (invitePage - 1) * size;
-        const shown = matches.slice(start, start + size);
-        shown.forEach(row => { row.style.display = ''; });
-
-        document.querySelector('[data-directory-count="queueInviteTable"]').textContent = matches.length.toLocaleString();
-        document.getElementById('queueInviteRange').textContent =
-            (shown.length ? (start + 1) + '–' + (start + shown.length) : '0') + ' / ' + matches.length;
-        document.querySelector('[data-invite-page="-1"]').disabled = invitePage <= 1;
-        document.querySelector('[data-invite-page="1"]').disabled = invitePage >= pages;
+        managedTables[tableId] = {render, showFirstPage};
+        render();
     }
 
-    function showFirstInvitePage() {
-        invitePage = 1;
-        renderInviteTable();
-    }
-
-    inviteTable.addEventListener('directory:sorted', showFirstInvitePage);
-    if (window.jQuery) window.jQuery(invitePageSize).on('change', showFirstInvitePage);
-    else invitePageSize.addEventListener('change', showFirstInvitePage);
-    document.querySelectorAll('[data-invite-page]').forEach(button => button.addEventListener('click', function () {
-        invitePage += Number(button.dataset.invitePage);
-        renderInviteTable();
-    }));
-    document.getElementById('queueInviteForm').addEventListener('submit', function (e) {
-        e.preventDefault();
-        refreshLiveStatus();
-    });
-    renderInviteTable();
+    setUpManagedTable('queueInviteTable');
+    setUpManagedTable('queuePaidTable');
 
     function restoreQueueSearch() {
         Object.keys(queueSearchTerms).forEach(function (tableId) {
@@ -559,8 +569,8 @@ document.addEventListener('DOMContentLoaded', function () {
         const table = card ? card.querySelector('table[id]') : null;
         if (!table) return;
         queueSearchTerms[table.id] = input.value;
-        if (table.id === 'queueInviteTable') invitePage = 1;
-        applyQueueSearch(table.id);
+        if (managedTables[table.id]) managedTables[table.id].showFirstPage();
+        else applyQueueSearch(table.id);
     });
 
     document.addEventListener('click', function (e) {
@@ -578,7 +588,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (data.success) {
                     for (const [id, html] of Object.entries({
                         servingCountersContainer: data.counters_html,
-                        waitingPaidPanelsContainer: data.panels_html,
+                        waitingPanelContainer: data.panels_html,
+                        paidEmployeesContainer: data.paid_employees_html,
                         inviteEmployeesContainer: data.invite_employees_html,
                         chooseEmployeesContainer: data.choose_employees_html,
                     })) {
@@ -587,10 +598,11 @@ document.addEventListener('DOMContentLoaded', function () {
                             && !container.querySelector(':focus, .dropdown-menu.show')) {
                             container.innerHTML = html;
                             container.dataset.renderedHtml = html;
-                            if (id === 'inviteEmployeesContainer') {
+                            const managed = managedTables[container.closest('table')?.id];
+                            if (managed) {
                                 // Restores hidden columns and the chosen sort on the new rows.
                                 document.dispatchEvent(new CustomEvent('directory:updated'));
-                                renderInviteTable();
+                                managed.render();
                             }
                         }
                     }
@@ -600,6 +612,10 @@ document.addEventListener('DOMContentLoaded', function () {
                         document.getElementById('statTotalWaiting').textContent = data.stats.total_waiting + ' នាក់';
                         document.getElementById('statTotalServing').textContent = data.stats.total_serving + ' / ' + data.counters.length + ' តុ';
                         document.getElementById('statTotalPaid').textContent = data.stats.total_paid + ' នាក់ ($' + Number(data.stats.total_amount_paid).toFixed(2) + ')';
+                    }
+                    if (data.stats) {
+                        document.getElementById('queuePaidTotal').textContent = '$' + Number(data.stats.total_amount_paid)
+                            .toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
                     }
                     reInitFeather();
                     restoreQueueSearch();
@@ -724,7 +740,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     container.dataset.renderedHtml = data.counters_html;
                 }
                 if (data.panels_html) {
-                    const pContainer = document.getElementById('waitingPaidPanelsContainer');
+                    const pContainer = document.getElementById('waitingPanelContainer');
                     pContainer.innerHTML = data.panels_html;
                     pContainer.dataset.renderedHtml = data.panels_html;
                 }
@@ -771,6 +787,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (btnPrintSlip) {
             e.preventDefault();
             const ticketId = btnPrintSlip.dataset.ticketId;
+            btnPrintSlip.blur(); // A focused row would hold back live updates.
             window.open(paymentUrl('print', ticketId), '_blank', 'width=550,height=750');
             return;
         }

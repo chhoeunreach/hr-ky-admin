@@ -265,7 +265,6 @@ class PayrollQueueService
             ->where('status', 'paid')
             ->orderBy('paid_at', 'desc')
             ->orderBy('id', 'desc')
-            ->take(50)
             ->get();
 
         // Stats
@@ -695,6 +694,40 @@ class PayrollQueueService
             'has_saved_monthly_report' => $hasSavedMonthlyReport,
             'payment_methods' => $paymentMethods,
         ];
+    }
+
+    /**
+     * Net salary payable per employee id, as the disbursement window would show it.
+     * Employees without a payslip or manually entered payroll are left out.
+     */
+    public function netSalaries(PayrollQueueSession $session, array $employeeIds): array
+    {
+        $month = Carbon::createFromFormat('!Y-m', $session->month);
+        $payslips = EmployeePayslip::withoutGlobalScope('branch')
+            ->whereIn('employee_id', $employeeIds)
+            ->where('salary_cycle', 'monthly')
+            ->whereBetween('salary_from', [$month->toDateString(), $month->copy()->endOfMonth()->toDateString()])
+            ->orderBy('id')
+            ->get(['id', 'employee_id', 'status', 'net_salary'])
+            ->groupBy('employee_id');
+        $tickets = PayrollQueueTicket::where('session_id', $session->id)->whereIn('employee_id', $employeeIds)
+            ->get()->keyBy('employee_id');
+
+        $salaries = [];
+        foreach ($employeeIds as $employeeId) {
+            $ticket = $tickets->get($employeeId);
+            $options = $payslips->get($employeeId, collect());
+            // Same order of preference as resolveSessionPayslip().
+            $paid = $options->firstWhere('status', PayslipStatusEnum::paid->value);
+            $linked = $ticket?->payslip_id ? $options->firstWhere('id', $ticket->payslip_id) : null;
+            $payslip = $ticket?->status === 'paid' ? ($linked ?? $paid) : ($paid ?? $linked);
+            $net = ($payslip ?? $options->first())?->net_salary ?? $ticket?->manual_payroll['net_salary'] ?? null;
+            if ($net !== null) {
+                $salaries[$employeeId] = round((float) $net, 2);
+            }
+        }
+
+        return $salaries;
     }
 
     private function resolveSessionPayslip(PayrollQueueTicket $ticket, bool $lock = false): ?EmployeePayslip

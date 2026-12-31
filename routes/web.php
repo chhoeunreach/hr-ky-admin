@@ -627,6 +627,7 @@ Route::group([
         Route::post('payroll-queue/{sessionId}/employees', [PayrollQueueController::class, 'addSessionEmployee'])->whereNumber('sessionId')->name('payroll-queue.employees.store');
         Route::put('payroll-queue/{sessionId}/employees/{employeeId}', [PayrollQueueController::class, 'updateSessionEmployee'])->whereNumber('sessionId')->whereNumber('employeeId')->name('payroll-queue.employees.update');
         Route::delete('payroll-queue/{sessionId}/employees/{employeeId}', [PayrollQueueController::class, 'removeSessionEmployee'])->whereNumber('sessionId')->whereNumber('employeeId')->name('payroll-queue.employees.destroy');
+        Route::get('payroll-queue/{sessionId}/employees/export-columns', [PayrollQueueController::class, 'employeeExportColumns'])->whereNumber('sessionId')->name('payroll-queue.employees.export-columns');
         Route::get('payroll-queue/{sessionId}/live-status', [PayrollQueueController::class, 'liveStatus'])->name('payroll-queue.live-status');
         Route::post('payroll-queue/{sessionId}/call-next', [PayrollQueueController::class, 'callNext'])->name('payroll-queue.call-next');
         Route::post('payroll-queue/{sessionId}/choose-employee', [PayrollQueueController::class, 'chooseEmployee'])->whereNumber('sessionId')->name('payroll-queue.choose-employee');

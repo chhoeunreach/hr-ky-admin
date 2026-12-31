@@ -1,4 +1,4 @@
-<div class="card border-0 shadow-sm payroll-queue-list payroll-invite-list">
+<div class="card border-0 shadow-sm payroll-queue-list payroll-managed-list">
     {{-- The shared toolbar submits this form for its refresh button. --}}
     <form id="queueInviteForm" action="{{ route('admin.payroll-queue.index') }}" method="GET" hidden>
         <input type="hidden" name="sessionId" value="{{ $session->id }}">
@@ -20,6 +20,7 @@
         'directoryCurrentSize' => '25',
         'directoryLive' => true,
         'directoryClient' => true,
+        'directoryExcelColumnsUrl' => route('admin.payroll-queue.employees.export-columns', ['sessionId' => $session->id]),
     ])
     <div class="px-3 py-2 small text-muted">{{ __('index.track_invite_and_scan_status', ['month' => $session->month]) }}</div>
     <div class="card-body p-0">
@@ -41,9 +42,9 @@
             </table>
         </div>
         <div class="d-flex align-items-center justify-content-end gap-2 p-3 border-top no-print">
-            <span class="small text-muted me-auto" id="queueInviteRange" aria-live="polite"></span>
-            <button type="button" class="directory-tool-button" data-invite-page="-1" aria-label="{{ __('index.previous') }}"><i data-feather="chevron-left"></i></button>
-            <button type="button" class="directory-tool-button" data-invite-page="1" aria-label="{{ __('index.next') }}"><i data-feather="chevron-right"></i></button>
+            <span class="small text-muted me-auto" data-table-range aria-live="polite"></span>
+            <button type="button" class="directory-tool-button" data-table-page="-1" aria-label="{{ __('index.previous') }}"><i data-feather="chevron-left"></i></button>
+            <button type="button" class="directory-tool-button" data-table-page="1" aria-label="{{ __('index.next') }}"><i data-feather="chevron-right"></i></button>
         </div>
     </div>
 </div>

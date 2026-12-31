@@ -2259,6 +2259,7 @@ return [
     'print_payslip' => 'Print Payslip',
     'no_tickets_paid_yet' => 'No employees have completed salary disbursement yet.',
     'employees_to_pay' => 'Employees Eligible for Payday',
+    'net_salary_payable' => 'Net Salary Payable',
     'send_or_show_qr' => 'Send QR / Show QR',
     'track_invite_and_scan_status' => 'Track invitation and QR scan status for session :month',
     'scanned_at_time' => 'Scanned: :time',
