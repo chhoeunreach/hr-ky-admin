@@ -3616,7 +3616,6 @@ return [
     'monthly_payroll_import_empty' => 'ឯកសារមិនមានតម្លៃប្រាក់ខែសម្រាប់នាំចូលទេ។',
     'monthly_payroll_import_more_errors' => 'និងកំហុស :count ទៀត។',
     'monthly_payroll_import_bad_total' => 'ប្រាក់សរុប ឬប្រាក់ត្រូវបើករបស់ :employee មិនត្រឹមត្រូវ (:amount)។',
-    'monthly_payroll_import_deduction_below_advance' => 'កាត់សរុបរបស់ :employee មិនអាចតិចជាងប្រាក់ខែបើកមុនដែលត្រូវសងទេ។',
     'monthly_payroll_import_multiple_payslips' => 'បុគ្គលិក ID :employee មានប័ណ្ណប្រាក់ខែលើសពីមួយក្នុងខែនេះ មិនអាចនាំចូលបានទេ។',
     'warning_same_branch_required' => 'សូមជ្រើសរើសបុគ្គលិក និងផ្នែកក្នុងសាខាតែមួយ។ សូមបង្កើតការព្រមានដាច់ដោយឡែកសម្រាប់សាខានីមួយៗ។',
     'warning_print_title' => 'លិខិតព្រមានបុគ្គលិក',

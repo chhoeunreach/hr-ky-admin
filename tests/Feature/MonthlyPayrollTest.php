@@ -1411,6 +1411,27 @@ class MonthlyPayrollTest extends TestCase
         $this->assertEquals(0, collect(MonthlyPayrollRecord::firstOrFail()->rows)->firstWhere('employee.id', 20)['values']['sell']);
     }
 
+    public function test_imported_cut_is_separate_from_leave_and_the_salary_advance(): void
+    {
+        // 20 absence and a 100 salary advance are deducted before the import.
+        $this->october(20)->update(['advance_salary' => 100, 'net_salary' => 290]);
+        $this->abilities[] = 'edit_payroll';
+        $this->allowMonthlyGeneration(4);
+        $token = $this->previewToken();
+        // A cut below the advance is accepted: 400 + 10 bonus - 15 leave - 100 advance - 30 cut.
+        $this->import($token, [['username', 'ប្រាក់', 'កាត់'], ['ky20', '15', '30']])->assertRedirect();
+        $values = $this->previewValues($token, 20);
+        $this->assertEquals([100, 145], [$values['deduction_breakdown']['salary_advance'], $values['deduction']]);
+        $this->assertEquals(290 + 120 - 145, $values['net_salary']);
+        $row = app(MonthlyPayrollReportService::class)->sheetRow($values, $this->october(20), '$');
+        $this->assertSame(['$30.00', '$15.00'], [$row['cut']['text'], $row['leave']['second']]);
+        // No cut at all keeps the leave and the advance.
+        $this->import($token, [['username', 'ប្រាក់', 'កាត់'], ['ky20', '15', '0']])->assertRedirect();
+        $this->assertEquals(115, $this->previewValues($token, 20)['deduction']);
+        $this->postJson('/_test/monthly-payroll/preview/'.$token.'/save')->assertRedirect();
+        $this->assertEquals(100, $this->october(20)->advance_salary);
+    }
+
     public function test_import_adds_an_employee_that_generation_left_out(): void
     {
         DB::table('users')->insert([

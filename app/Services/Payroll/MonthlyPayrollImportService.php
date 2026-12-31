@@ -9,8 +9,8 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Overrides generated monthly payroll amounts with values from a spreadsheet.
- * A blank cell keeps the generated value, except a blank commission beside a filled total, which is 0. Filled gross, net and total deduction
- * cells are used exactly; when blank they follow the other imported amounts.
+ * A blank cell keeps the generated value, except a blank commission beside a filled total, which is 0. Filled gross, net and cut (កាត់, without
+ * unpaid leave and loans) cells are used exactly; when blank they follow the other imported amounts.
  */
 class MonthlyPayrollImportService
 {
@@ -204,7 +204,7 @@ class MonthlyPayrollImportService
         // ប្រាក់ is the unpaid-leave part of the absence deduction.
         if ($changed('pay')) $after['unpaid_absence'] = max(0, $after['unpaid_absence'] + $import['pay'] - (float) ($current['pay'] ?? 0));
         foreach (['late', 'early_out', 'pay'] as $field) if ($changed($field)) $adjustments['report'][$field] = $import[$field];
-        if (isset($import['deduction'])) $after = $this->matchTotal($after, $import['deduction'], $payslip);
+        if (isset($import['deduction'])) $after = $this->matchCut($after, $import['deduction'], (float) ($import['pay'] ?? $current['pay'] ?? 0));
         foreach (self::DEDUCTION_KEYS as $category => $key) {
             if (round($after[$category], 2) !== round($before[$category], 2)) $adjustments['deductions'][$key] = round($after[$category], 2);
         }
@@ -262,23 +262,21 @@ class MonthlyPayrollImportService
         return round((float) $payslip->gross_salary - (float) ($payslip->queue_payroll_adjustments['gross_delta'] ?? 0), 2);
     }
 
-    /** Make the categories add up to the imported total without touching a settled salary advance. */
-    private function matchTotal(array $amounts, float $total, EmployeePayslip $payslip): array
+    /** Set the cut (every deduction except unpaid leave and the salary advance) to the imported amount. */
+    private function matchCut(array $amounts, float $cut, float $leave): array
     {
-        $difference = round($total - array_sum($amounts), 2);
+        // Unpaid leave is part of the absence deduction and has its own column.
+        $leave = min(max(0, $leave), max(0, $amounts['unpaid_absence']));
+        $difference = round($cut - (array_sum($amounts) - $leave - $amounts['salary_advance']), 2);
         if ($difference >= 0) {
             $amounts['other'] += $difference;
             return $amounts;
         }
-        $categories = ['other', 'installment', 'unpaid_absence', 'late_undertime', 'warning'];
-        if ((float) $payslip->advance_salary <= 0) $categories[] = 'salary_advance';
-        foreach ($categories as $category) {
-            $reduction = min(max(0, $amounts[$category]), -$difference);
+        foreach (['other', 'installment', 'unpaid_absence', 'late_undertime', 'warning'] as $category) {
+            $available = max(0, $amounts[$category] - ($category === 'unpaid_absence' ? $leave : 0));
+            $reduction = min($available, -$difference);
             $amounts[$category] = round($amounts[$category] - $reduction, 2);
             $difference = round($difference + $reduction, 2);
-        }
-        if ($difference < 0) {
-            throw ValidationException::withMessages(['file' => __('index.monthly_payroll_import_deduction_below_advance', ['employee' => $payslip->employee?->name])]);
         }
         return $amounts;
     }

@@ -131,6 +131,8 @@ report labels or the column keys.
   gross and net by the difference.
 - Filled ប្រាក់សរុប, ប្រាក់ត្រូវបើក and កាត់ cells are used exactly. They are blank
   in the downloaded file so that they recalculate.
+- កាត់ is the cut only: ប្រាក់ (unpaid leave) and ខ្ចីលុយ are deducted beside it, as on
+  the pay sheet. The salary advance on the payslip never changes.
 - A blank លក់, អ៊ុង or សម្ភារ cell counts as 0 when the row has ប្រាក់សរុប or
   ប្រាក់ត្រូវបើក. A file without the column keeps the generated value.
 - ខ្ចីលុយ is never imported; it comes from released loans. The downloaded file shows
