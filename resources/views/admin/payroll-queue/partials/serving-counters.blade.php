@@ -88,6 +88,9 @@
                             <button type="button" class="btn btn-outline-primary btn-sm w-100 fw-bold btn-call-next" data-counter="{{ $counterNum }}">
                                 <i class="link-icon me-1" data-feather="arrow-right-circle"></i> {{ __('index.call_next') }}
                             </button>
+                            <button type="button" class="btn btn-outline-success btn-sm w-100 fw-bold mt-1" data-bs-toggle="modal" data-bs-target="#chooseEmployeeModal" data-counter="{{ $counterNum }}">
+                                <i class="link-icon me-1" data-feather="user-plus"></i> {{ __('index.choose_employee') }}
+                            </button>
                         </div>
                     @endif
                 </div>

@@ -437,9 +437,12 @@ class PayrollQueueController extends Controller
             'stats' => $queueData['stats'],
             'session' => $session,
         ])->render();
-        $inviteEmployeesHtml = view('admin.payroll-queue.partials.invite-status-list', [
+        $inviteEmployeesHtml = view('admin.payroll-queue.partials.invite-status-rows', [
             'invite_employees' => $allEmployees,
             'session' => $session,
+        ])->render();
+        $chooseEmployeesHtml = view('admin.payroll-queue.partials.choose-employee-list', [
+            'invite_employees' => $allEmployees,
         ])->render();
 
         return response()->json([
@@ -447,6 +450,7 @@ class PayrollQueueController extends Controller
             'counters_html' => $countersHtml,
             'panels_html' => $panelsHtml,
             'invite_employees_html' => $inviteEmployeesHtml,
+            'choose_employees_html' => $chooseEmployeesHtml,
             'stats' => $queueData['stats'],
             'counters' => array_values($queueData['counters']),
             'waiting_tickets' => $queueData['waiting_tickets']->map(fn ($t) => [
@@ -526,6 +530,34 @@ class PayrollQueueController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'បានហៅសំបុត្រ ' . $ticket->ticket_number . ' មកកាន់តុទី ' . $counterNumber,
+            'ticket' => $ticket,
+        ]);
+    }
+
+    /** Call an employee who has not joined the waiting list, or add them to it. */
+    public function chooseEmployee(Request $request, int $sessionId): JsonResponse
+    {
+        $session = PayrollQueueSession::findOrFail($sessionId);
+        $this->authorizeQueueSession($session);
+        $data = $request->validate([
+            'employee_id' => ['required', 'integer', 'exists:users,id'],
+            'counter_number' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $employee = User::withoutGlobalScope('branch')->findOrFail($data['employee_id']);
+        abort_unless(AppHelper::canAccessBranch($employee->branch_id), 403);
+        $counterNumber = isset($data['counter_number']) ? (int) $data['counter_number'] : null;
+
+        try {
+            $ticket = $this->queueService->chooseEmployee($session, $employee->id, $counterNumber);
+        } catch (DomainException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $counterNumber === null
+                ? __('index.employee_added_to_waiting', ['ticket' => $ticket->ticket_number])
+                : __('index.employee_called_to_counter', ['ticket' => $ticket->ticket_number, 'counter' => $counterNumber]),
             'ticket' => $ticket,
         ]);
     }

@@ -291,7 +291,45 @@ class PayrollQueueService
     /** Call the selected waiting ticket, or the first ticket in line. */
     public function callNext(PayrollQueueSession $session, int $counterNumber, ?int $ticketId = null): ?PayrollQueueTicket
     {
-        $ticket = DB::transaction(function () use ($session, $counterNumber, $ticketId) {
+        $ticket = $this->assignTicketToCounter($session, $counterNumber, $ticketId);
+
+        if ($ticket) {
+            $this->notifyEmployeeCalled($ticket);
+        }
+
+        return $ticket;
+    }
+
+    /**
+     * Queue an employee chosen by the operator and, when a counter is given, call them there.
+     * Nothing is saved if the counter cannot take them.
+     */
+    public function chooseEmployee(PayrollQueueSession $session, int $employeeId, ?int $counterNumber = null): PayrollQueueTicket
+    {
+        $ticket = DB::transaction(function () use ($session, $employeeId, $counterNumber) {
+            $result = $this->joinQueue($session->qr_token, $employeeId);
+            if ($result['status'] === 'already_paid') {
+                throw new DomainException(__('index.employee_already_paid'));
+            }
+            if ($result['ticket']->status !== 'waiting') {
+                throw new DomainException(__('index.employee_not_available_for_queue'));
+            }
+
+            return $counterNumber === null
+                ? $result['ticket']
+                : $this->assignTicketToCounter($session, $counterNumber, $result['ticket']->id);
+        }, 3);
+
+        if ($counterNumber !== null) {
+            $this->notifyEmployeeCalled($ticket);
+        }
+
+        return $ticket;
+    }
+
+    private function assignTicketToCounter(PayrollQueueSession $session, int $counterNumber, ?int $ticketId): ?PayrollQueueTicket
+    {
+        return DB::transaction(function () use ($session, $counterNumber, $ticketId) {
             $session = PayrollQueueSession::whereKey($session->id)->lockForUpdate()->firstOrFail();
             if ($session->status !== 'open') {
                 throw new DomainException('This payroll queue session is paused or closed.');
@@ -323,12 +361,6 @@ class PayrollQueueService
 
             return $ticket;
         }, 3);
-
-        if ($ticket) {
-            $this->notifyEmployeeCalled($ticket);
-        }
-
-        return $ticket;
     }
 
     private function notifyEmployeeCalled(PayrollQueueTicket $ticket): void

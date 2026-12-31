@@ -11,6 +11,9 @@
                 <span class="badge bg-warning text-dark px-3 py-2 rounded-pill fw-semibold">
                     {{ __('index.waiting') }}: {{ $waiting_tickets->count() }} {{ __('index.persons') }}
                 </span>
+                <button type="button" class="directory-add border-0" data-bs-toggle="modal" data-bs-target="#chooseEmployeeModal">
+                    <i data-feather="user-plus"></i> {{ __('index.choose_employee') }}
+                </button>
             </div>
             <div class="directory-tools no-print">
                 <div class="directory-search">

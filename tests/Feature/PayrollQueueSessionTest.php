@@ -740,6 +740,67 @@ class PayrollQueueSessionTest extends TestCase
         $this->assertEquals(3, $session->fresh()->max_active_serving);
     }
 
+    public function test_admin_can_choose_an_employee_who_is_not_in_the_waiting_list(): void
+    {
+        Schema::create('employee_payslips', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('employee_id');
+            $t->string('salary_cycle')->default('monthly');
+            $t->date('salary_from');
+            $t->string('status');
+            $t->timestamps();
+        });
+        foreach ([2, 3, 4] as $id) {
+            DB::table('users')->insert(['id' => $id, 'branch_id' => 1, 'name' => "Employee $id", 'username' => "emp$id"]);
+        }
+        DB::table('employee_payslips')->insert([
+            'employee_id' => 4, 'salary_from' => '2026-11-01', 'status' => 'paid',
+        ]);
+        $session = PayrollQueueSession::create([
+            'session_code' => 'PQS-CHOOSE', 'company_id' => 1, 'branch_id' => 1, 'month' => '2026-11',
+            'title' => 'Choose', 'qr_token' => Str::random(32), 'status' => 'open', 'max_active_serving' => 2,
+        ]);
+        $url = route('admin.payroll-queue.choose-employee', ['sessionId' => $session->id]);
+
+        $this->get(route('admin.payroll-queue.index', ['sessionId' => $session->id]))->assertOk()
+            ->assertSee('id="chooseEmployeeModal"', false)->assertSee('data-employee-id="2"', false);
+
+        $page = $this->get(route('admin.payroll-queue.index', ['sessionId' => $session->id]))->getContent();
+        $this->assertStringContainsString('data-directory-table="queueInviteTable"', $page);
+        $this->assertStringContainsString('<tbody id="inviteEmployeesContainer">', $page);
+        if ($dump = getenv('PQ_DUMP')) file_put_contents($dump, $page);
+
+        // Straight to a counter, ahead of anyone waiting.
+        $this->postJson($url, ['employee_id' => 1])->assertOk()->assertJsonPath('ticket.status', 'waiting');
+        $this->postJson($url, ['employee_id' => 2, 'counter_number' => 1])->assertOk()
+            ->assertJsonPath('ticket.status', 'calling')->assertJsonPath('ticket.counter_number', 1);
+
+        // A busy or unknown counter must not leave a ticket behind.
+        $this->postJson($url, ['employee_id' => 3, 'counter_number' => 1])->assertStatus(422);
+        $this->postJson($url, ['employee_id' => 3, 'counter_number' => 9])->assertStatus(422);
+        $this->assertDatabaseMissing('payroll_queue_tickets', ['employee_id' => 3]);
+
+        // Already at a counter, or already paid.
+        $this->postJson($url, ['employee_id' => 2])->assertStatus(422);
+        $this->postJson($url, ['employee_id' => 4])->assertStatus(422);
+
+        $html = $this->getJson(route('admin.payroll-queue.live-status', ['sessionId' => $session->id]))
+            ->assertOk()->json('choose_employees_html');
+        $rows = $this->getJson(route('admin.payroll-queue.live-status', ['sessionId' => $session->id]))->json('invite_employees_html');
+        $this->assertStringStartsWith('<tr>', trim($rows));
+        $this->assertStringNotContainsString('<table', $rows);
+        $this->assertStringContainsString('data-employee-id="3"', $html);
+        $this->assertStringNotContainsString('data-employee-id="1"', $html);
+        $this->assertStringNotContainsString('data-employee-id="2"', $html);
+
+        // Skipped employees can be chosen again.
+        PayrollQueueTicket::where('employee_id', 2)->update(['status' => 'skipped', 'counter_number' => null]);
+        $this->postJson($url, ['employee_id' => 2, 'counter_number' => 2])->assertOk()->assertJsonPath('ticket.counter_number', 2);
+
+        $session->update(['status' => 'paused']);
+        $this->postJson($url, ['employee_id' => 3])->assertStatus(422);
+    }
+
     public function test_voice_stream_endpoint(): void
     {
         // 1. Without text returns 400

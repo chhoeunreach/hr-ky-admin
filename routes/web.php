@@ -629,6 +629,7 @@ Route::group([
         Route::delete('payroll-queue/{sessionId}/employees/{employeeId}', [PayrollQueueController::class, 'removeSessionEmployee'])->whereNumber('sessionId')->whereNumber('employeeId')->name('payroll-queue.employees.destroy');
         Route::get('payroll-queue/{sessionId}/live-status', [PayrollQueueController::class, 'liveStatus'])->name('payroll-queue.live-status');
         Route::post('payroll-queue/{sessionId}/call-next', [PayrollQueueController::class, 'callNext'])->name('payroll-queue.call-next');
+        Route::post('payroll-queue/{sessionId}/choose-employee', [PayrollQueueController::class, 'chooseEmployee'])->whereNumber('sessionId')->name('payroll-queue.choose-employee');
         Route::post('payroll-queue/ticket/{ticketId}/recall', [PayrollQueueController::class, 'recallTicket'])->name('payroll-queue.recall');
         Route::post('payroll-queue/ticket/{ticketId}/skip', [PayrollQueueController::class, 'skipTicket'])->name('payroll-queue.skip');
         Route::get('payroll-queue/ticket/{ticketId}/breakdown', [PayrollQueueController::class, 'getPayslipBreakdown'])->name('payroll-queue.breakdown');

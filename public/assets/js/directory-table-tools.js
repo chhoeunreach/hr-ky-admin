@@ -7,6 +7,8 @@
         const status = tools.querySelector('[data-directory-status]'), search = tools.querySelector('input[type=search]');
         const live = tools.dataset.directoryLive === 'true';
         const exportUrl = tools.dataset.directoryExportUrl;
+        // Client tables already hold every row; rows excluded by search are marked data-directory-filtered.
+        const client = tools.dataset.directoryClient === 'true';
         const headingCells = [...table.tHead.rows[0].cells];
         const columns = headingCells.map((cell, index) => ({index, label: cell.textContent.trim() || '#', action: cell.hasAttribute('data-directory-actions')})).filter(column => !column.action);
         // The last column contains record actions and remains available at every size.
@@ -218,7 +220,7 @@
         const currentResults = () => {
             const visible = columns.filter(column => !hidden.has(column.index));
             const rows = [...table.tBodies[0].rows]
-                .filter(row => row.cells.length === headingCells.length && !row.querySelector('td[colspan]'))
+                .filter(row => row.cells.length === headingCells.length && !row.querySelector('td[colspan]') && row.dataset.directoryFiltered === undefined)
                 .map(row => visible.map(column => textOf(row.cells[column.index])));
             return {headers:visible.map(column => column.label), rows};
         };
@@ -274,7 +276,9 @@
             try {
                 if (['print','pdf'].includes(format) && !popup) throw new Error('Popup blocked');
                 let data;
-                if (['copy','csv','excel'].includes(format) && exportUrl) {
+                if (client) {
+                    data = currentResults();
+                } else if (['copy','csv','excel'].includes(format) && exportUrl) {
                     data = await customExportData();
                 } else if (format === 'print') {
                     try { data = await allResults(); }

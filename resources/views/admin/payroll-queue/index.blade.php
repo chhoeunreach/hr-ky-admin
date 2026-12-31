@@ -12,6 +12,11 @@
             border: 1px solid #e2e8f0 !important;
         }
 
+        /* Let the toolbar menus open past a short table. */
+        .payroll-queue-list.payroll-invite-list {
+            overflow: visible;
+        }
+
         .payroll-queue-list .directory-list-heading {
             min-height: 64px;
             padding: 16px 20px;
@@ -254,7 +259,7 @@
             'session' => $session,
         ])
     </div>
-    <div id="inviteEmployeesContainer" class="mt-4">
+    <div class="mt-4">
         @include('admin.payroll-queue.partials.invite-status-list', ['invite_employees' => $invite_employees, 'session' => $session])
     </div>
 </div>
@@ -360,6 +365,36 @@
 {{-- Disburse Salary Modal --}}
 @include('admin.payroll-queue.partials.disburse-modal')
 
+{{-- Choose an employee who is not in the waiting list --}}
+<div class="modal fade" id="chooseEmployeeModal" tabindex="-1" aria-labelledby="chooseEmployeeModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content payroll-queue-list">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title fw-bold" id="chooseEmployeeModalLabel">{{ __('index.choose_employee') }}</h5>
+                    <small class="text-muted">{{ __('index.choose_employee_desc') }}</small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-3">
+                    <div class="col-md-5">
+                        <label class="form-label" for="chooseEmployeeCounter">{{ __('index.send_employee_to') }}</label>
+                        <select id="chooseEmployeeCounter" class="form-select"></select>
+                    </div>
+                    <div class="col-md-7 directory-search">
+                        <label class="form-label" for="queueChooseSearch">{{ __('index.search') }}</label>
+                        <input type="search" id="queueChooseSearch" class="form-control" placeholder="{{ __('index.search') }} …" autocomplete="off">
+                    </div>
+                </div>
+                <div id="chooseEmployeesContainer" class="table-responsive">
+                    @include('admin.payroll-queue.partials.choose-employee-list', ['invite_employees' => $invite_employees])
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
 @endsection
 
 @section('scripts')
@@ -375,6 +410,7 @@ document.addEventListener('DOMContentLoaded', function () {
     @endif
     const liveStatusUrl = "{{ route('admin.payroll-queue.live-status', ['sessionId' => $session->id]) }}";
     const callNextUrl = "{{ route('admin.payroll-queue.call-next', ['sessionId' => $session->id]) }}";
+    const chooseEmployeeUrl = @js(route('admin.payroll-queue.choose-employee', ['sessionId' => $session->id]));
     const updateCountersUrl = "{{ route('admin.payroll-queue.sessions.update-counters', ['sessionId' => $session->id]) }}";
 
     document.querySelectorAll('select[name="branch_id"]').forEach(branch => {
@@ -435,6 +471,10 @@ document.addEventListener('DOMContentLoaded', function () {
     const queueSearchTerms = {};
 
     function applyQueueSearch(tableId) {
+        if (tableId === 'queueInviteTable') {
+            renderInviteTable();
+            return;
+        }
         const table = document.getElementById(tableId);
         if (!table) return;
         const term = (queueSearchTerms[tableId] || '').trim().toLowerCase();
@@ -452,6 +492,52 @@ document.addEventListener('DOMContentLoaded', function () {
         const count = document.querySelector('[data-directory-count="' + tableId + '"]');
         if (count) count.textContent = visible.toLocaleString();
     }
+
+    // Search and paging for the employees-to-pay table; sorting comes from directory-table-tools.js
+    const inviteTable = document.getElementById('queueInviteTable');
+    const invitePageSize = document.getElementById('queueInvitePageSize');
+    let invitePage = 1;
+
+    function renderInviteTable() {
+        const term = (queueSearchTerms.queueInviteTable || '').trim().toLowerCase();
+        const rows = [...inviteTable.tBodies[0].rows].filter(row => !row.querySelector('td[colspan]'));
+        const matches = rows.filter(function (row) {
+            const match = !term || row.textContent.toLowerCase().includes(term);
+            row.toggleAttribute('data-directory-filtered', !match);
+            row.style.display = 'none';
+            return match;
+        });
+        const size = invitePageSize.value === 'all' ? Math.max(matches.length, 1) : Number(invitePageSize.value);
+        const pages = Math.max(Math.ceil(matches.length / size), 1);
+        invitePage = Math.min(Math.max(invitePage, 1), pages);
+        const start = (invitePage - 1) * size;
+        const shown = matches.slice(start, start + size);
+        shown.forEach(row => { row.style.display = ''; });
+
+        document.querySelector('[data-directory-count="queueInviteTable"]').textContent = matches.length.toLocaleString();
+        document.getElementById('queueInviteRange').textContent =
+            (shown.length ? (start + 1) + '–' + (start + shown.length) : '0') + ' / ' + matches.length;
+        document.querySelector('[data-invite-page="-1"]').disabled = invitePage <= 1;
+        document.querySelector('[data-invite-page="1"]').disabled = invitePage >= pages;
+    }
+
+    function showFirstInvitePage() {
+        invitePage = 1;
+        renderInviteTable();
+    }
+
+    inviteTable.addEventListener('directory:sorted', showFirstInvitePage);
+    if (window.jQuery) window.jQuery(invitePageSize).on('change', showFirstInvitePage);
+    else invitePageSize.addEventListener('change', showFirstInvitePage);
+    document.querySelectorAll('[data-invite-page]').forEach(button => button.addEventListener('click', function () {
+        invitePage += Number(button.dataset.invitePage);
+        renderInviteTable();
+    }));
+    document.getElementById('queueInviteForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        refreshLiveStatus();
+    });
+    renderInviteTable();
 
     function restoreQueueSearch() {
         Object.keys(queueSearchTerms).forEach(function (tableId) {
@@ -473,6 +559,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const table = card ? card.querySelector('table[id]') : null;
         if (!table) return;
         queueSearchTerms[table.id] = input.value;
+        if (table.id === 'queueInviteTable') invitePage = 1;
         applyQueueSearch(table.id);
     });
 
@@ -493,12 +580,18 @@ document.addEventListener('DOMContentLoaded', function () {
                         servingCountersContainer: data.counters_html,
                         waitingPaidPanelsContainer: data.panels_html,
                         inviteEmployeesContainer: data.invite_employees_html,
+                        chooseEmployeesContainer: data.choose_employees_html,
                     })) {
                         const container = document.getElementById(id);
                         if (container.dataset.renderedHtml !== html
                             && !container.querySelector(':focus, .dropdown-menu.show')) {
                             container.innerHTML = html;
                             container.dataset.renderedHtml = html;
+                            if (id === 'inviteEmployeesContainer') {
+                                // Restores hidden columns and the chosen sort on the new rows.
+                                document.dispatchEvent(new CustomEvent('directory:updated'));
+                                renderInviteTable();
+                            }
                         }
                     }
                     
@@ -547,6 +640,44 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         return data;
     }
+
+    // Choose an employee who is not in the waiting list
+    const chooseModalEl = document.getElementById('chooseEmployeeModal');
+    const chooseCounter = document.getElementById('chooseEmployeeCounter');
+
+    chooseModalEl.addEventListener('show.bs.modal', function (e) {
+        const counterLabel = @js(__('index.call_to_counter_number', ['counter' => '__counter__']));
+        chooseCounter.replaceChildren(new Option(@js(__('index.add_to_waiting_list')), ''));
+        // Only free counters show a "Call Next" button.
+        document.querySelectorAll('#servingCountersContainer .btn-call-next').forEach(function (button) {
+            const counter = button.dataset.counter;
+            chooseCounter.add(new Option(counterLabel.replace('__counter__', counter), counter));
+        });
+        chooseCounter.value = e.relatedTarget?.dataset.counter || '';
+        if (chooseCounter.selectedIndex < 0) chooseCounter.value = '';
+    });
+
+    chooseModalEl.addEventListener('click', async function (e) {
+        const button = e.target.closest('.btn-choose-employee');
+        if (!button || chooseModalEl.dataset.busy) return;
+        const counter = chooseCounter.value;
+        chooseModalEl.dataset.busy = '1';
+        button.disabled = true;
+        try {
+            await postQueueAction(chooseEmployeeUrl, {employee_id: button.dataset.employeeId, counter_number: counter || null});
+            if (counter) {
+                playChime();
+                bootstrap.Modal.getInstance(chooseModalEl)?.hide();
+            }
+        } catch (error) {
+            alert(error.message);
+            button.disabled = false;
+        } finally {
+            delete chooseModalEl.dataset.busy;
+        }
+        button.blur();
+        refreshLiveStatus();
+    });
 
     document.addEventListener('click', async function (e) {
         // Counter setting toggle (1 or more than 1)
